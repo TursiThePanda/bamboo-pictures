@@ -25,6 +25,7 @@ while [ -n "$todo" ]; do
   new=
   for n in $(objdump -p $todo | sed -n 's/.*DLL Name: //p' | sort -u); do
     if [ -e "/ucrt64/bin/$n" ] && [ ! -e "$app/$n" ]; then cp "/ucrt64/bin/$n" "$app/"; new="$new $app/$n"; fi
+    case $n in api-ms-*|ext-ms-*) ;; *) [ -e "$app/$n" ] || [ -e "/c/Windows/System32/$n" ] || { echo "Missing library: $n"; exit 1; };; esac
   done
   todo=$new
 done

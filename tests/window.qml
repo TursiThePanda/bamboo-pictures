@@ -83,6 +83,7 @@ TestCase {
         lib.scope = "all"
     }
     function press(text, where) { // clicks a button or a menu row that lies over the window
+        grabImage(app.contentItem) // draws one frame: rows of a menu get their places only then, late with software drawing
         const f = i => { for (const c of i.children ?? []) { if (c.visible && c.text === text && c.clicked) return c; const r = f(c); if (r) return r } return null }
         const b = f(where ?? app.Overlay.overlay); if (!b) { check(false, "no " + text); return }
         mouseClick(b, b.width / 2, b.height / 2); wait(200)

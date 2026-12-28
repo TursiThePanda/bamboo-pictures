@@ -2,7 +2,7 @@
 # Builds and tests the Windows version. Runs in the MSYS2 UCRT64 shell:
 #   scripts/build-windows.sh <folder for the build>     then scripts/pack-windows.sh
 # Packages (prefix mingw-w64-ucrt-x86_64-): gcc cmake ninja qt6-base qt6-declarative qt6-shadertools qt6-svg
-#   qt6-imageformats exiv2 kimageformats
+#   qt6-imageformats exiv2 kimageformats libheif libavif libjxl libraw
 set -e
 src=$(cd "$(dirname "$0")/.." && pwd)
 out=$1

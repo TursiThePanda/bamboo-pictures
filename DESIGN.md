@@ -334,6 +334,12 @@ Measured on an RTX 5070 Ti in a hidden session, 1920 x 1200: with 50 000 picture
 linked) scrolling holds 60 frames a second at every speed, search takes about 70 ms. Rare longer frames come
 also when nothing moves, so they belong to the hidden session. A real screen, a trackpad pinch and
 a library of 50 000 different pictures were not tried.
+Read from real files on Linux and Windows: JPEG, PNG, GIF, BMP, TIFF, WebP, HEIC, AVIF, JPEG XL. RAW files were not
+tried on either. A decoder that is missing leaves its files out without a word, so `tests/formats.qml` asks for each kind.
+Windows was tried in the VM only, with software drawing in a session without a screen.
+Windows package: 191 MB unpacked, 69 MB as .zip, 43 MB as .7z. The biggest parts are Unicode data of ICU (32 MB) and
+encoders which libheif and libavif bring along (x265 22 MB, SVT-AV1 8 MB, rav1e 3 MB) and which 0.1 never uses. Own
+builds of these libraries without encoders would save them. Conversion to HEIC or AVIF would need some of them.
 Put off: decoding in a separate process, sidecar files, frosted glass on the Mac.
 
 ## Publishing

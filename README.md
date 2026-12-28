@@ -14,6 +14,13 @@ The program runs on a system with the same Qt 6 version as the container. Tests 
 
     scripts/test-window.sh <folder with pictures> <folder for results>
 
+## Build on Windows
+
+In the MSYS2 UCRT64 shell; the packages are listed in the first script.
+
+    scripts/build-windows.sh <folder for the build>
+    scripts/pack-windows.sh <folder for the build>
+
 ## Licence
 
 GPL-3.0-or-later, see [LICENSE](LICENSE).
