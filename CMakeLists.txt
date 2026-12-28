@@ -32,12 +32,12 @@ qt_add_qml_module(bamboo-pictures
   VERSION 1.0
   RESOURCE_PREFIX /qt/qml
   NO_PLUGIN
-  SOURCES src/Library.h src/Library.cpp
+  SOURCES src/Library.h src/Library.cpp src/Glyphs.h src/Glyphs.cpp
   QML_FILES qml/Main.qml qml/Sidebar.qml qml/NavRow.qml qml/SectionHeader.qml qml/Gallery.qml qml/Tile.qml
             qml/Viewer.qml qml/Glyph.qml qml/IconButton.qml qml/TextButton.qml qml/Picture.qml
             qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/Theme.qml qml/ActionMenu.qml qml/MenuRow.qml)
 qt_add_shaders(bamboo-pictures "shaders" PREFIX "/" FILES shaders/picture.frag)
-qt_add_resources(bamboo-pictures "assets" PREFIX "/" FILES assets/bamboo-pictures-light.png)
+qt_add_resources(bamboo-pictures "assets" PREFIX "/" FILES assets/bamboo-pictures.png)
 target_link_libraries(bamboo-pictures PRIVATE core Qt6::QuickControls2 Qt6::Svg)
 if(UNIX AND NOT APPLE)
   find_package(Qt6 REQUIRED COMPONENTS DBus)
@@ -48,3 +48,14 @@ enable_testing()
 qt_add_executable(core-tests tests/core_tests.cpp src/Library.h src/Library.cpp)
 target_link_libraries(core-tests PRIVATE core Qt6::Test)
 add_test(NAME core COMMAND core-tests)
+
+# Windows and Linux have the bare bamboo frame, only macOS its rounded tile.
+if(WIN32)
+  enable_language(RC)
+  target_sources(bamboo-pictures PRIVATE assets/bamboo-pictures.rc)
+elseif(UNIX AND NOT APPLE)
+  include(GNUInstallDirs)
+  install(TARGETS bamboo-pictures RUNTIME)
+  install(FILES packaging/cz.red-panda.bamboo-pictures.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES assets/bamboo-pictures.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps RENAME cz.red-panda.bamboo-pictures.svg)
+endif()

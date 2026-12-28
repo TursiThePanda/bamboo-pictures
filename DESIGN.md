@@ -30,6 +30,8 @@ of Bamboo Files, not a replacement for its picture viewer.
 - Several pictures at once: rotate, and resize by percent.
 - Grouping by date: hour, day, week, month, year.
 - Default view: tiles laid out by each picture's shape, with a thin gap. Other views can be chosen.
+- Icon: a picture in a bamboo frame. On Windows and Linux only the frame on a transparent background; the rounded
+  tile behind it is for macOS alone.
 - Colours and font follow the system: the KDE colour scheme, the Windows accent colour, the macOS appearance.
   The bamboo green stays only in the icon; the fixed greens and greys of the mock-up are not used.
 - Pointing at a picture shows its file name and path.
@@ -341,6 +343,8 @@ All of these but AlternativeTo are for the Mac only. Windows and Linux need list
 - Swift for the Mac plus separate Windows and Linux apps: three user interfaces to write and test.
 - Tauri 2 (Lap uses it and proves it works): on Linux it depends on the WebKitGTK of the distribution,
   so speed and picture handling vary between machines. Second choice if the Qt trial fails.
+- .NET for Windows (David asked 2026-12-28): a second program with its own interface, so every function and every
+  bug twice. The Qt version already takes colours and font from Windows.
 - Flutter: its renderer runs on all three desktops, but no photo manager precedent was found and
   the native parts (decoding, phone, colour) would be C++ anyway.
 - Extending the viewer in Bamboo Files: it would stay on the Mac and make a file manager heavier.

@@ -1,3 +1,4 @@
+#include "Glyphs.h"
 #include "Library.h"
 #include "Metadata.h"
 #include "Thumbnails.h"
@@ -31,7 +32,9 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Bamboo Pictures"));
     QGuiApplication::setApplicationVersion(QStringLiteral(BAMBOO_VERSION));
     QGuiApplication::setDesktopFileName(QStringLiteral("cz.red-panda.bamboo-pictures"));
-    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/assets/bamboo-pictures-light.png")));
+#ifndef Q_OS_MACOS // there the bundle has its own
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/assets/bamboo-pictures.png")));
+#endif
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QImageReader::setAllocationLimit(1024); // MB, large panoramas
 
@@ -63,6 +66,7 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
     shots.engine = &engine;
     if (args.isSet(script)) engine.rootContext()->setContextProperty(QStringLiteral("shots"), &shots);
+    engine.addImageProvider(QStringLiteral("glyph"), new Glyphs);
     engine.addImageProvider(QStringLiteral("picture"), new Thumbnails(cache));
     engine.setInitialProperties({{"library", QVariant::fromValue(&library)}, {"script", args.isSet(script) ? QUrl::fromLocalFile(QFileInfo(args.value(script)).absoluteFilePath()) : QUrl()}});
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);

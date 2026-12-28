@@ -39,10 +39,10 @@ TestCase {
         mouseClick(app.contentItem, p.x, p.y); wait(30)
         check(view.active && view.grow > 0 && view.grow < 1, "opening is animated: " + view.grow.toFixed(2)); shot("opening")
         wait(400); check(view.grow === 1, "open"); wait(600); shot("open")
-        mouseClick(app.contentItem, 640, 400); wait(300); check(view.bare, "a click hides the controls"); shot("bare")
-        mouseClick(app.contentItem, 640, 400); wait(250); check(!view.bare, "the next click shows them")
+        mouseClick(app.contentItem, app.width / 2, app.height / 2); wait(300); check(view.bare, "a click hides the controls"); shot("bare")
+        mouseClick(app.contentItem, app.width / 2, app.height / 2); wait(250); check(!view.bare, "the next click shows them")
         mouseWheel(app.contentItem, 800, 300, 0, 480); wait(50); check(view.zoom > 1.2, "wheel zooms: " + view.zoom.toFixed(2)); shot("zoom")
-        mouseDrag(app.contentItem, 640, 400, 80, 60); wait(50); check(!view.bare && (view.shift.x !== 0 || view.shift.y !== 0), "dragging moves the picture and keeps the controls")
+        mouseDrag(app.contentItem, app.width / 2, app.height / 2, 80, 60); wait(50); check(!view.bare && (view.shift.x !== 0 || view.shift.y !== 0), "dragging moves the picture and keeps the controls")
         key(Qt.Key_Right); check(view.index === 2 && view.zoom === 1, "right arrow")
         key(Qt.Key_I); wait(200); shot("details"); key(Qt.Key_Escape); check(view.active, "Escape closes the details first")
         key(Qt.Key_S); check(lib.starredCount === 1, "star from the viewer")
@@ -76,15 +76,15 @@ TestCase {
         lib.theme = "light"; wait(300); shot("light"); lib.theme = "dark"
         const q = tileAt(2); mouseClick(app.contentItem, q.x, q.y, Qt.RightButton); wait(250); shot("menu"); press("Add or Remove Star")
         check(lib.starredCount === 0, "right-click menu takes the star away: " + lib.starredCount); lib.star(2)
-        click(4, Qt.ControlModifier); mouseClick(app.contentItem, 232 + 524, 748); wait(250); shot("albums"); press("Mountains")
+        lib.clearSelection(); click(2, Qt.ControlModifier); press("Add to Album…", app.contentItem); shot("albums"); press("Mountains")
         check(lib.albumTree[0].count === 3, "Add to Album from the bar: " + lib.albumTree.map(x => x.name + " " + x.count)); check(lib.selected === 0, "the selection is cleared after it")
         mouseClick(app.contentItem, 80, albumRowY(), Qt.RightButton); wait(250); press("Delete Album…"); wait(250); shot("delete"); press("Delete Album"); wait(200); check(lib.albumTree.length === 0, "album deleted with those inside: " + lib.albumTree.length); check(lib.total === lib.count, "no picture was lost")
         lib.scope = "starred"; wait(200); check(lib.count === 1, "starred")
         lib.scope = "all"
     }
-    function press(text) { // clicks a button or a menu row that lies over the window
+    function press(text, where) { // clicks a button or a menu row that lies over the window
         const f = i => { for (const c of i.children ?? []) { if (c.visible && c.text === text && c.clicked) return c; const r = f(c); if (r) return r } return null }
-        const b = f(app.Overlay.overlay); if (!b) { check(false, "no " + text); return }
+        const b = f(where ?? app.Overlay.overlay); if (!b) { check(false, "no " + text); return }
         mouseClick(b, b.width / 2, b.height / 2); wait(200)
     }
     function albumRowY() { const f = i => { for (const c of i.children ?? []) { if (c.text === "Mountains" && c.canAdd) return c; const r = f(c); if (r) return r } return null }; return f(app.sidebar).mapToItem(app.contentItem, 0, 14).y }

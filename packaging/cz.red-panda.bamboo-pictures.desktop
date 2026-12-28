@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Bamboo Pictures
+Comment=Look at pictures and sort them into albums
+Exec=bamboo-pictures
+Icon=cz.red-panda.bamboo-pictures
+Categories=Graphics;Photography;Viewer;Qt;
+StartupWMClass=cz.red-panda.bamboo-pictures

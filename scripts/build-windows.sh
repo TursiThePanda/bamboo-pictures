@@ -13,6 +13,8 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir "$out/build" --output-on-failure
 rm -rf "$app"; mkdir -p "$app"
 cp "$out/build/bamboo-pictures.exe" "$src/LICENSE" "$app/"
 windeployqt6 --release --no-translations --qmldir "$src/qml" "$app/bamboo-pictures.exe" >"$out/deploy.log" 2>&1 || { tail -20 "$out/deploy.log"; exit 1; }
+# Qt from MSYS2 looks for these in share/qt6, the packed folder has them beside the program.
+printf '[Paths]\nPrefix = .\nPlugins = .\nQmlImports = qml\n' > "$app/qt.conf"
 # The picture plug-ins of KDE (HEIC, AVIF, JPEG XL, RAW) and every library outside Windows itself.
 mkdir -p "$app/imageformats"
 cp /ucrt64/share/qt6/plugins/imageformats/kimg_*.dll "$app/imageformats/"
