@@ -3,10 +3,13 @@ import QtQuick.Controls.Basic
 
 MenuItem {
     id: root
+    property int inset: 14
+    property bool more: false // opens another menu
     implicitWidth: 220
     implicitHeight: visible ? 30 : 0
     height: implicitHeight
     padding: 0
-    contentItem: Text { leftPadding: 14; rightPadding: 14; text: root.text; textFormat: Text.PlainText; color: root.highlighted ? Theme.accentInk : root.enabled ? Theme.ink : Theme.dim; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+    contentItem: Text { leftPadding: root.inset; rightPadding: 14; text: root.text; textFormat: Text.PlainText; color: root.highlighted ? Theme.accentInk : root.enabled ? Theme.ink : Theme.dim; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+    arrow: Glyph { visible: root.more; x: root.width - 26; anchors.verticalCenter: parent?.verticalCenter; size: 12; name: "next"; color: root.highlighted ? Theme.accentInk : Theme.dim }
     background: Item { Rectangle { anchors { fill: parent; leftMargin: 5; rightMargin: 5 } radius: 6; color: root.highlighted ? Theme.accent : "transparent" } }
 }

@@ -109,10 +109,17 @@ TestCase {
         for (let n = 0; n < 6; ++n) { mouseWheel(app.contentItem, 700, 400, 0, -120); wait(20) }
         wait(250); check(pane.contentY > 1.5 * pane.height, "six fast ones much further: " + pane.contentY); pane.contentY = 0
         lib.mode = "tiles"; wait(200)
-        lib.scope = "folder:" + lib.roots[0]; wait(200); const deep = lib.count, toggle = named(app.sidebar, "subfolders"), rowCount = lib.folderRows[0].count
-        mouseClick(toggle, 150, 12); wait(300); shot("no-subfolders"); check(!lib.subfolders && lib.count < deep && lib.folderRows[0].count === lib.count, "a folder without its subfolders: " + deep + " " + lib.count)
-        mouseClick(toggle, 150, 12); wait(200); check(lib.subfolders && lib.count === deep && lib.folderRows[0].count === rowCount, "and with them again")
-        lib.scope = "all"; wait(100); check(!toggle.enabled, "the choice is for folders only")
+        lib.scope = "folder:" + lib.roots[0]; wait(200); const deep = lib.count, order = named(app.sidebar, "order"), rowCount = lib.folderRows[0].count
+        mouseClick(order, 16, 16); wait(300); shot("order"); pick("Include subfolders")
+        check(!lib.subfolders && lib.count < deep && lib.folderRows[0].count === lib.count, "a folder without its subfolders: " + deep + " " + lib.count); shot("no-subfolders")
+        pick("Include subfolders"); check(lib.subfolders && lib.count === deep && lib.folderRows[0].count === rowCount, "and with them again, the menu stayed open")
+        lib.scope = "all"; wait(100)
+        pick("Name"); check(lib.sort === "name" && lib.ascending && lib.info(0).name < lib.info(lib.count - 1).name, "sorted by name: " + lib.info(0).name + " to " + lib.info(lib.count - 1).name)
+        pick("Descending"); check(!lib.ascending && lib.info(0).name > lib.info(lib.count - 1).name, "and the other way")
+        pick("Size"); wait(100); shot("order-size"); pick("Date taken"); check(lib.sort === "taken" && !lib.ascending, "back to the date taken")
+        pick("Group by"); wait(300); shot("order-groups"); pick("Month"); check(lib.group === "month" && lib.headingCount > 0, "grouped from the menu inside: " + lib.group); lib.group = "none"
+        mouseClick(app.contentItem, app.width - 20, app.height - 20); wait(200); lib.clearSelection(); check(!app.viewer.active, "a click beside the menu only closes it")
+        wait(200)
         app.sidebar.find(); wait(50); for (const k of [Qt.Key_P, Qt.Key_1]) keyClick(k)
         for (let n = 0; n < 40 && lib.search === ""; ++n) wait(50)
         check(lib.count > 0 && lib.count < lib.total, "search: " + lib.count + " for " + lib.search + ", keys go to " + app.activeFocusItem + ", active " + app.active); key(Qt.Key_Escape); check(lib.count === lib.total, "Escape clears the search")
@@ -124,6 +131,12 @@ TestCase {
         mouseClick(app.contentItem, 80, albumRowY(), Qt.RightButton); wait(250); press("Delete Album…"); wait(250); shot("delete"); press("Delete Album"); wait(200); check(lib.albumTree.length === 0, "album deleted with those inside: " + lib.albumTree.length); check(lib.total === lib.count, "no picture was lost")
         lib.scope = "starred"; wait(200); check(lib.count === 1, "starred")
         lib.scope = "all"
+    }
+    function pick(text) { // a choice in the menu Sort and group, which stays open
+        grabImage(app.contentItem)
+        const f = i => { for (const c of i.children ?? []) { if (c.visible && c.text === text && c.inset) return c; const r = f(c); if (r) return r } return null }
+        const b = f(app.Overlay.overlay); if (!b) { check(false, "no choice " + text); return }
+        mouseClick(b, 60, b.height / 2); wait(150)
     }
     function press(text, where) { // clicks a button or a menu row that lies over the window
         grabImage(app.contentItem) // draws one frame: rows of a menu get their places only then, late with software drawing

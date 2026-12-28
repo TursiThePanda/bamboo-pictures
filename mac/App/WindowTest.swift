@@ -195,8 +195,9 @@ final class WindowTest {
         l.search = ""
         l.scope = "folder:" + l.roots[0]; let deep = l.count
         l.setSubfolders(false); check(l.count < deep && l.folderRows.first?.count == l.count, "a folder without its subfolders: \(deep) \(l.count)"); await picture("no-subfolders")
-        if CGPreflightScreenCaptureAccess() { m.window.alphaValue = 1; await shot("real-no-subfolders"); m.window.alphaValue = 0 }
+        if CGPreflightScreenCaptureAccess() { m.window.alphaValue = 1; await shot("real-no-subfolders"); m.state.albumsOpen = false; await shot("real-albums-closed"); m.state.albumsOpen = true; m.window.alphaValue = 0 }
         l.setSubfolders(true); check(l.count == deep && l.folderRows.first?.count == deep, "and with them again"); l.scope = "all"
+        l.setSort(.name); check(l.count > 0 && l.picture(0)!.name.localizedStandardCompare(l.picture(l.count - 1)!.name) != .orderedDescending, "sorted by name"); l.setSort(.modified); l.setMode(.list); await picture("list-modified"); l.setMode(.tiles); l.setSort(.taken)
         // Settings
         let w = m.settings
         w.window.alphaValue = 0

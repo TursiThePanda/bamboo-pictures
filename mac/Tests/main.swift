@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SQLite3
 
 // Tests of the core without a window. The same cases as ../tests/core_tests.cpp.
 // With an argument: writes the places of tiles into that file, for the comparison with the C++ version.
@@ -199,10 +200,50 @@ do {
     time("all again", 400) { l.search = "" }
     time("size of tiles", 60) { l.setTileSize(1.3) }
     time("group", 100) { l.setGroup(.week) }
+    time("sort by name", 1500) { l.setSort(.name) }
+    time("search by name", 500) { l.search = "pixel" }
+    time("sort by kind", 500) { l.setSort(.kind) }
+    time("sort by size", 300) { l.setSort(.size) }
+    l.search = ""
     time("select all", 200) { l.selectAll() }
     time("star all", 1500) { l.star() }
     same(l.starredCount, 50_000)
     print("50,000 pictures: " + times.joined(separator: ", "))
+}
+
+// Sorting
+do {
+    let pics = folder("sort"), data = folder("sort-data")
+    for (n, day) in [("img 10.png", 3), ("img 9.jpg", 1), ("Img 2.png", 2)] {
+        let u = pics.appendingPathComponent(n)
+        picture(u)
+        try! FileManager.default.setAttributes([.creationDate: Date(timeIntervalSince1970: Double(1_700_000_000 - day * 86_400)), .modificationDate: Date(timeIntervalSince1970: Double(1_700_000_000 + day * 86_400))], ofItemAtPath: u.path)
+    }
+    let l = Library(data: data, reader: LocalReader())
+    l.addFolder(pics)
+    until { !l.scanning && l.total == 3 }
+    func names() -> [String] { (0..<l.count).map { l.picture($0)!.name } }
+    l.setSort(.name); check(l.settings.ascending, "names go up"); same(names(), ["Img 2.png", "img 9.jpg", "img 10.png"])
+    l.setAscending(false); same(names(), ["img 10.png", "img 9.jpg", "Img 2.png"])
+    l.setSort(.modified); same(names(), ["img 10.png", "Img 2.png", "img 9.jpg"])
+    l.setSort(.created); check(!l.settings.ascending, "dates go down"); same(names(), ["img 9.jpg", "Img 2.png", "img 10.png"])
+    l.setAscending(true); same(names(), ["img 10.png", "Img 2.png", "img 9.jpg"])
+    l.setGroup(.day); same(l.layout.headings.count, 3); same(l.layout.headings.first.map(l.headingTitle), Grouping.day.title(Grouping.wallClock(l.picture(0)!.created)))
+    l.setSort(.kind); l.setGroup(.none); same(names(), ["img 9.jpg", "Img 2.png", "img 10.png"])
+    l.setGroup(.year); same(names(), ["img 9.jpg", "Img 2.png", "img 10.png"]); l.setGroup(.none)
+    picture(pics.appendingPathComponent("img 9a.png")); l.setSort(.name); until { l.total == 4 }
+    same(names(), ["Img 2.png", "img 9.jpg", "img 9a.png", "img 10.png"])
+    l.setSort(.added); same(names().first, "img 9a.png")
+    // An index from before the date of creation was kept gets it at the next look, without reading the pictures again.
+    l.stop()
+    var db: OpaquePointer?
+    sqlite3_open(data.appendingPathComponent("library.sqlite").path, &db)
+    same(sqlite3_exec(db, "ALTER TABLE pictures DROP COLUMN created", nil, nil, nil), SQLITE_OK); sqlite3_close(db)
+    let again = Library(data: data, reader: LocalReader())
+    same(again.sorting, .added)
+    until { !again.scanning }
+    same(again.scanned, 0)
+    again.setSort(.created); again.search = "img 10"; same(again.picture(0)?.created, (1_700_000_000 - 3 * 86_400) * 1000)
 }
 
 // Looking by the clock, and by hand only

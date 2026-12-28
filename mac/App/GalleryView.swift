@@ -57,7 +57,7 @@ final class TileCanvas: NSView {
                 var f = l.rects[i]
                 if strip { f.origin.y += 4 }
                 t.show(i, p, frame: f, look: .init(kind: strip ? .strip : lib.mode == .list ? .line : .tile, radius: lib.radius, marked: !strip && lib.isSelected(i), hot: hot == i,
-                                                   cursor: !strip && gallery.keys && gallery.current == i, current: gallery.current == i, ghost: !strip && gallery.opened == i, scale: scale), thumbs: gallery.thumbs)
+                                                   cursor: !strip && gallery.keys && gallery.current == i, current: gallery.current == i, ghost: !strip && gallery.opened == i, scale: scale, moment: lib.moment(p)), thumbs: gallery.thumbs)
             }
             showTitles(from, to, scale)
         }

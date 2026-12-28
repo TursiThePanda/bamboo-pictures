@@ -16,7 +16,7 @@ final class Tile {
     private var caption: CALayer?, nameText: CATextLayer?, folderText: CATextLayer?, star: CALayer?, circle: CALayer?, checkmark: CALayer?, unreadable: CATextLayer?
     private var cells: [CATextLayer] = []
 
-    struct Look { var kind: Kind; var radius: Double; var marked: Bool; var hot: Bool; var cursor: Bool; var current: Bool; var ghost: Bool; var scale: Double }
+    struct Look { var kind: Kind; var radius: Double; var marked: Bool; var hot: Bool; var cursor: Bool; var current: Bool; var ghost: Bool; var scale: Double; var moment = 0 }
 
     init() {
         art.masksToBounds = true
@@ -135,7 +135,7 @@ final class Tile {
         if line {
             let room = max(0, bounds.width - art.frame.width - 18 - 40), parts = [0.36, 0.36, 0.28]
             var x = art.frame.width + 18
-            for (c, (text, part)) in zip(cells, zip([p.name, p.shownFolder, Grouping.dateTimeText(p.taken)], parts)) {
+            for (c, (text, part)) in zip(cells, zip([p.name, p.shownFolder, Grouping.dateTimeText(look.moment)], parts)) {
                 c.string = text
                 c.foregroundColor = (c === cells[0] ? NSColor.labelColor : NSColor.secondaryLabelColor).cgColor
                 c.contentsScale = look.scale

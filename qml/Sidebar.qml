@@ -93,45 +93,25 @@ Rectangle {
             Glyph { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 14; name: "search"; color: Theme.dim }
             IconButton { visible: search.text !== ""; anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter } implicitWidth: 24; implicitHeight: 24; corner: 6; glyph: "close"; glyphSize: 11; ink: Theme.ink; tip: qsTr("Clear search"); onClicked: { search.text = ""; root.library.search = "" } }
         }
-        Rectangle {
-            width: parent.width; height: 32; radius: 8; color: Theme.field
-            Row {
-                anchors { fill: parent; margins: 2 } spacing: 2
-                Repeater {
-                    model: [["tiles", qsTr("Tiles")], ["squares", qsTr("Squares")], ["list", qsTr("List")], ["film", qsTr("Film strip")]]
-                    IconButton { required property var modelData; width: (parent.width - 6) / 4; height: 28; corner: 6; ink: Theme.ink; glyph: modelData[0]; tip: modelData[1]; fill: root.library.mode === modelData[0] ? Theme.chosen : "transparent"; onClicked: root.library.mode = modelData[0] }
+        Row {
+            width: parent.width; spacing: 6
+            Rectangle {
+                width: parent.width - 38; height: 32; radius: 8; color: Theme.field
+                Row {
+                    anchors { fill: parent; margins: 2 } spacing: 2
+                    Repeater {
+                        model: [["tiles", qsTr("Tiles")], ["squares", qsTr("Squares")], ["list", qsTr("List")], ["film", qsTr("Film strip")]]
+                        IconButton { required property var modelData; width: (parent.width - 6) / 4; height: 28; corner: 6; ink: Theme.ink; glyph: modelData[0]; tip: modelData[1]; fill: root.library.mode === modelData[0] ? Theme.chosen : "transparent"; onClicked: root.library.mode = modelData[0] }
+                    }
                 }
             }
-        }
-        Item {
-            width: parent.width; height: 28
-            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Group by"); color: Theme.dim; font.pixelSize: 13 }
-            ComboBox {
-                id: groups
-                anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
-                width: 92; height: 26
-                textRole: "text"; valueRole: "value"
-                model: [{ value: "none", text: qsTr("None") }, { value: "hour", text: qsTr("Hour") }, { value: "day", text: qsTr("Day") }, { value: "week", text: qsTr("Week") }, { value: "month", text: qsTr("Month") }, { value: "year", text: qsTr("Year") }]
-                readonly property string chosen: root.library.group
-                onChosenChanged: currentIndex = indexOfValue(chosen)
-                Component.onCompleted: currentIndex = indexOfValue(chosen)
-                onActivated: root.library.group = currentValue
-                Accessible.name: qsTr("Group by")
-                background: Rectangle { radius: 6; color: Theme.field; border { width: groups.visualFocus ? 2 : 0; color: Theme.accent } }
-                contentItem: Text { leftPadding: 8; text: groups.displayText; color: Theme.ink; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter }
-                indicator: Glyph { x: groups.width - 18; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "chevron"; color: Theme.dim }
-                delegate: ItemDelegate { id: choice; required property var modelData; required property int index; width: ListView.view.width; height: 28; highlighted: groups.highlightedIndex === index; contentItem: Text { text: choice.modelData.text; color: choice.highlighted ? Theme.accentInk : Theme.ink; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter } background: Rectangle { radius: 6; color: choice.highlighted ? Theme.accent : "transparent" } }
-                popup: Popup { popupType: Popup.Item; y: groups.height + 4; width: 120; padding: 5; implicitHeight: contentItem.implicitHeight + 10; background: Rectangle { radius: 10; color: Theme.popup; border { width: 1; color: Theme.line } } contentItem: ListView { implicitHeight: contentHeight; model: groups.delegateModel; currentIndex: groups.highlightedIndex } }
+            IconButton {
+                id: order
+                objectName: "order"
+                width: 32; height: 32; ink: Theme.ink; fill: orderMenu.visible ? Theme.chosen : Theme.field; glyph: "sort"; tip: qsTr("Sort and group")
+                onClicked: orderMenu.visible ? orderMenu.close() : orderMenu.popup(order, 0, height + 4)
+                OrderMenu { id: orderMenu; library: root.library }
             }
-        }
-        // Means something only for a folder. It stays in its place, so the list below does not jump.
-        Toggle {
-            objectName: "subfolders"
-            width: parent.width; inset: 10; ink: Theme.dim
-            enabled: root.library.scope.startsWith("folder:")
-            text: qsTr("Include subfolders")
-            on: root.library.subfolders
-            onTurned: v => root.library.subfolders = v
         }
     }
     Flickable {

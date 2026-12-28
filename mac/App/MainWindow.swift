@@ -182,6 +182,9 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     @objc func openSettings(_ s: Any?) { settings.show(over: window) }
     @objc func setView(_ s: NSMenuItem) { library.setMode(TileLayout.Mode.allCases[s.tag]) }
     @objc func setGroup(_ s: NSMenuItem) { library.setGroup(Grouping.allCases[s.tag]) }
+    @objc func setSort(_ s: NSMenuItem) { library.setSort(Sorting.allCases[s.tag]) }
+    @objc func setAscending(_ s: NSMenuItem) { library.setAscending(s.tag == 1) }
+    @objc func setSubfolders(_ s: NSMenuItem) { library.setSubfolders(!library.settings.subfolders) }
     @objc func larger(_ s: Any?) { scale(1.2) }
     @objc func smaller(_ s: Any?) { scale(1 / 1.2) }
     private func scale(_ f: Double) {
@@ -194,6 +197,9 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         case #selector(rescan(_:)): i.isHidden = library.settings.autoLook; return !library.scanning
         case #selector(setView(_:)): i.state = TileLayout.Mode.allCases[i.tag] == library.mode ? .on : .off; return !viewer.active
         case #selector(setGroup(_:)): i.state = Grouping.allCases[i.tag] == library.group ? .on : .off; return !viewer.active
+        case #selector(setSort(_:)): i.state = Sorting.allCases[i.tag] == library.sorting ? .on : .off; return !viewer.active
+        case #selector(setAscending(_:)): i.state = (i.tag == 1) == library.settings.ascending ? .on : .off; return !viewer.active
+        case #selector(setSubfolders(_:)): i.state = library.settings.subfolders ? .on : .off; return !viewer.active
         default: return window.attachedSheet == nil
         }
     }

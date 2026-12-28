@@ -5,6 +5,7 @@ struct Picture: Sendable, Equatable {
     var path = ""
     var camera = ""
     var modified = 0        // file time, ms since the epoch
+    var created = 0         // the same; the time of change where the disk does not know it
     var bytes = 0
     var width = 0           // as seen, after the orientation mark; 0 = cannot be read
     var height = 0
@@ -16,9 +17,21 @@ struct Picture: Sendable, Equatable {
     var aspect: Double { width > 0 && height > 0 ? Double(width) / Double(height) : 1 }
     var readable: Bool { width > 0 }
     var name: String { (path as NSString).lastPathComponent }
+    var kind: String {
+        let s = (path as NSString).pathExtension.lowercased()
+        return ["jpeg": "jpg", "tif": "tiff", "heif": "heic"][s] ?? s
+    }
     var folder: String { (path as NSString).deletingLastPathComponent }
     var url: URL { URL(fileURLWithPath: path) }
     var shownFolder: String { (folder as NSString).abbreviatingWithTildeInPath }
+}
+
+/// What the pictures are sorted by. The same names as in ../src/Library.cpp.
+enum Sorting: String, Sendable, CaseIterable {
+    case taken, created, modified, added, name, size, kind, dimensions
+    var title: String { ["Date Taken", "Date Created", "Date Modified", "Added to Library", "Name", "Size", "Kind", "Dimensions"][Self.allCases.firstIndex(of: self)!] }
+    var isDate: Bool { self == .taken || self == .created || self == .modified }
+    var usuallyAscending: Bool { self == .name || self == .kind }
 }
 
 struct Album: Sendable, Equatable {

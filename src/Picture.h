@@ -7,6 +7,7 @@ struct Picture {
     QString path;
     QString camera;
     qint64 modified = 0;   // file time, ms since the epoch
+    qint64 created = 0;    // the same; the time of change where the disk does not know it
     qint64 bytes = 0;
     int width = 0;         // as seen, after the orientation mark
     int height = 0;

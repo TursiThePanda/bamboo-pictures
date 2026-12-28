@@ -18,6 +18,7 @@ public:
 
     void setRoot(const QString &path, bool on);
     void save(std::vector<Picture> &pictures); // new ones get their id
+    void setCreated(const std::vector<std::pair<int, qint64>> &times); // id and time
     void setMissing(const std::vector<int> &ids, bool missing);
     void setStarred(const std::vector<int> &ids, bool starred);
 

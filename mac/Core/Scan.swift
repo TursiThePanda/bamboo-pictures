@@ -4,15 +4,16 @@ import Foundation
 /// Looks through the folders on threads of its own.
 final class Scan: @unchecked Sendable {
     let roots: [String]
-    private let known: [String: (Int, Int)]     // path to time and size
+    private let known: [String: Known]
     private let reader: ImageReading
     private let lock = NSLock()
     private var stopped = false
     var stop: Bool { get { lock.withLock { stopped } } set { lock.withLock { stopped = newValue } } }
 
-    struct Result: Sendable { var seen: Set<String> = []; var skipped: [String] = [] }
+    struct Known: Sendable { var id: Int, modified: Int, bytes: Int, created: Int }
+    struct Result: Sendable { var seen: Set<String> = []; var skipped: [String] = []; var created: [Int: Int] = [:] }  // created: of known pictures, where it differs
 
-    init(roots: [String], known: [String: (Int, Int)], reader: ImageReading) { self.roots = roots; self.known = known; self.reader = reader }
+    init(roots: [String], known: [String: Known], reader: ImageReading) { self.roots = roots; self.known = known; self.reader = reader }
 
     static let never: Set<String> = ["@eaDir", "#recycle", "$RECYCLE.BIN", "System Volume Information"]
 
@@ -33,7 +34,7 @@ final class Scan: @unchecked Sendable {
             out.deinitialize(); out.deallocate()
             if !stop { found(read) }
         }
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .contentModificationDateKey, .fileSizeKey]
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey]
         var todo = roots
         while let folder = todo.popLast(), !stop {
             // A folder that cannot be read (a disk that is not connected): what is inside stays as it was.
@@ -53,8 +54,12 @@ final class Scan: @unchecked Sendable {
                 guard v.isRegularFile == true, Metadata.suffixes.contains(entry.pathExtension.lowercased()) else { continue }
                 result.seen.insert(path)
                 let time = Int(((v.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000).rounded(.down)), size = v.fileSize ?? 0
-                if let k = known[path], k == (time, size) { continue }
-                batch.append(Picture(path: path, modified: time, bytes: size))
+                let birth = Int(((v.creationDate?.timeIntervalSince1970 ?? 0) * 1000).rounded(.down)), made = birth > 0 ? birth : time
+                if let k = known[path], k.modified == time, k.bytes == size {
+                    if k.created != made { result.created[k.id] = made }
+                    continue
+                }
+                batch.append(Picture(path: path, modified: time, created: made, bytes: size))
                 if batch.count >= 200 { send() }
             }
         }

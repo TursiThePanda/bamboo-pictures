@@ -50,6 +50,9 @@ bool Store::open(const QString &folder, QString *error)
         && run("CREATE TABLE IF NOT EXISTS album_pictures(album INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,"
                " picture INTEGER NOT NULL REFERENCES pictures(id) ON DELETE CASCADE, PRIMARY KEY(album, picture)) WITHOUT ROWID")
         && run("PRAGMA user_version=1");
+    // Came later than the first tables. An older version of the program does not mind it.
+    QSqlQuery c("SELECT 1 FROM pragma_table_info('pictures') WHERE name='created'", m_db);
+    if (ok && !c.next()) run("ALTER TABLE pictures ADD COLUMN created INTEGER NOT NULL DEFAULT 0");
     if (!ok && error) *error = m_db.lastError().text();
     return ok;
 }
@@ -59,7 +62,7 @@ std::vector<Picture> Store::pictures()
     std::vector<Picture> out;
     QSqlQuery q(m_db);
     q.setForwardOnly(true);
-    q.exec("SELECT id, path, camera, modified, bytes, width, height, taken, from_file, starred, missing FROM pictures");
+    q.exec("SELECT id, path, camera, modified, bytes, width, height, taken, from_file, starred, missing, created FROM pictures");
     while (q.next()) {
         Picture p;
         p.id = q.value(0).toInt();
@@ -73,6 +76,7 @@ std::vector<Picture> Store::pictures()
         p.takenFromFile = q.value(8).toBool();
         p.starred = q.value(9).toBool();
         p.missing = q.value(10).toBool();
+        p.created = q.value(11).toLongLong();
         out.push_back(std::move(p));
     }
     return out;
@@ -115,9 +119,9 @@ void Store::save(std::vector<Picture> &pictures)
     m_db.transaction();
     QSqlQuery q(m_db);
     // An existing row keeps its id, star and albums.
-    q.prepare("INSERT INTO pictures(path, camera, modified, bytes, width, height, taken, from_file) VALUES(?,?,?,?,?,?,?,?)"
+    q.prepare("INSERT INTO pictures(path, camera, modified, bytes, width, height, taken, from_file, created) VALUES(?,?,?,?,?,?,?,?,?)"
               " ON CONFLICT(path) DO UPDATE SET camera=excluded.camera, modified=excluded.modified, bytes=excluded.bytes,"
-              " width=excluded.width, height=excluded.height, taken=excluded.taken, from_file=excluded.from_file, missing=0"
+              " width=excluded.width, height=excluded.height, taken=excluded.taken, from_file=excluded.from_file, created=excluded.created, missing=0"
               " RETURNING id, starred");
     for (Picture &p : pictures) {
         q.bindValue(0, p.path);
@@ -128,6 +132,7 @@ void Store::save(std::vector<Picture> &pictures)
         q.bindValue(5, p.height);
         q.bindValue(6, p.taken);
         q.bindValue(7, p.takenFromFile);
+        q.bindValue(8, p.created);
         if (q.exec() && q.next()) {
             p.id = q.value(0).toInt();
             p.starred = q.value(1).toBool();
@@ -159,6 +164,19 @@ void Store::deleteAlbums(const std::vector<int> &ids) { each(m_db, "DELETE FROM 
 void Store::setInAlbum(int album, const std::vector<int> &ids, bool in)
 {
     each(m_db, in ? "INSERT OR IGNORE INTO album_pictures(album, picture) VALUES(?,?)" : "DELETE FROM album_pictures WHERE album=? AND picture=?", {album}, ids);
+}
+
+void Store::setCreated(const std::vector<std::pair<int, qint64>> &times)
+{
+    m_db.transaction();
+    QSqlQuery q(m_db);
+    q.prepare("UPDATE pictures SET created=? WHERE id=?");
+    for (const auto &[id, time] : times) {
+        q.bindValue(0, time);
+        q.bindValue(1, id);
+        if (!q.exec()) qWarning("index: %s", qPrintable(q.lastError().text()));
+    }
+    m_db.commit();
 }
 
 int Store::addAlbum(const QString &name, int parent)

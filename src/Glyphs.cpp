@@ -15,6 +15,7 @@ static const QHash<QString, const char *> &paths()
         {QStringLiteral("search"), "M11 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0zM10 10l3.500 3.500"},
         {QStringLiteral("tiles"), "M2 2h7v5H2zM11 2h3v5h-3zM2 9h3v5H2zM7 9h7v5H7z"},
         {QStringLiteral("squares"), "M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z"},
+        {QStringLiteral("sort"), "M5 13V3M2.500 5.500L5 3l2.500 2.500M11 3v10M8.500 10.500L11 13l2.500-2.500"},
         {QStringLiteral("list"), "M5 3h9M5 8h9M5 13h9M2 3h.01M2 8h.01M2 13h.01"},
         {QStringLiteral("film"), "M3 2.500h10a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM2 13h2.500M6.800 13h2.500M11.500 13H14"},
         {QStringLiteral("plus"), "M8 3.500v9M3.500 8h9"},

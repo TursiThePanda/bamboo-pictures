@@ -3,6 +3,7 @@
 #include "Picture.h"
 #include "Store.h"
 #include "TileLayout.h"
+#include <QCollator>
 #include <QFileSystemWatcher>
 #include <QFuture>
 #include <QObject>
@@ -15,6 +16,7 @@
 #include <QVariant>
 #include <atomic>
 #include <memory>
+#include <optional>
 
 // Everything the window shows: which pictures, in what order, where each tile is, and what is selected.
 class Library : public QObject
@@ -26,6 +28,8 @@ class Library : public QObject
     Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY scopeChanged)
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY viewChanged)
     Q_PROPERTY(QString group READ group WRITE setGroup NOTIFY viewChanged)
+    Q_PROPERTY(QString sort READ sort WRITE setSort NOTIFY viewChanged) // taken, created, modified, added, name, size, kind or dimensions
+    Q_PROPERTY(bool ascending READ ascending WRITE setAscending NOTIFY viewChanged)
     Q_PROPERTY(double gap READ gap WRITE setGap NOTIFY viewChanged)
     Q_PROPERTY(double rowSize READ rowSize WRITE setRowSize NOTIFY viewChanged) // of the list
     Q_PROPERTY(double tileSize READ tileSize WRITE setTileSize NOTIFY viewChanged)
@@ -70,6 +74,10 @@ public:
     void setMode(const QString &m);
     QString group() const { return m_group; }
     void setGroup(const QString &g);
+    QString sort() const { return m_sort; }
+    void setSort(const QString &s); // also turns it the way that is usual for it
+    bool ascending() const { return m_ascending; }
+    void setAscending(bool on);
     double gap() const { return m_in.gap; }
     void setGap(double g);
     double rowSize() const { return m_in.row; }
@@ -169,6 +177,8 @@ private:
     void saveSettings();
     void refresh();     // which pictures are shown
     void relayout();    // where they are
+    void order();       // sorts them
+    qint64 moment(const Picture &p) const; // the date that goes with the sorting, for groups and the list
     void rebuildTrees();
     void exportAlbums();
     void take(std::vector<Picture> batch);
@@ -187,11 +197,13 @@ private:
     std::vector<Album> m_albums;
     QHash<int, QSet<int>> m_inAlbum;
 
-    QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_theme, m_wheel, m_pictureSize;
-    bool m_viewerFilm = false, m_subfolders = true, m_autoLook = true;
+    QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_sort, m_theme, m_wheel, m_pictureSize;
+    bool m_viewerFilm = false, m_subfolders = true, m_autoLook = true, m_ascending = false;
     TileLayout::Input m_in;
     TileLayout m_layout;
     std::vector<int> m_shown; // positions in m_all
+    QCollator m_collator;
+    std::vector<std::optional<QCollatorSortKey>> m_names; // same order as m_all, made when needed
     QHash<int, int> m_place;  // id to position in m_shown
     int m_revision = 0, m_total = 0, m_starred = 0, m_marks = 0, m_anchor = 0;
     QVariantList m_albumRows, m_albumTree, m_folderRows;

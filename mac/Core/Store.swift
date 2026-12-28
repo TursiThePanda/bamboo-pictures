@@ -24,6 +24,10 @@ final class Store {
             "CREATE TABLE IF NOT EXISTS album_pictures(album INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE, picture INTEGER NOT NULL REFERENCES pictures(id) ON DELETE CASCADE, PRIMARY KEY(album, picture)) WITHOUT ROWID",
             "PRAGMA user_version=1",
         ] { try run(sql) }
+        // Came later than the first tables. An older version of the app does not mind it.
+        var there = false
+        try rows("SELECT 1 FROM pragma_table_info('pictures') WHERE name='created'") { _ in there = true }
+        if !there { try run("ALTER TABLE pictures ADD COLUMN created INTEGER NOT NULL DEFAULT 0") }
     }
 
     deinit { sqlite3_close_v2(db) }
@@ -86,8 +90,8 @@ final class Store {
 
     func pictures() throws -> [Picture] {
         var out: [Picture] = []
-        try rows("SELECT id, path, camera, modified, bytes, width, height, taken, from_file, starred, missing FROM pictures") {
-            out.append(Picture(id: $0.int(0), path: $0.text(1), camera: $0.text(2), modified: $0.int(3), bytes: $0.int(4), width: $0.int(5), height: $0.int(6),
+        try rows("SELECT id, path, camera, modified, bytes, width, height, taken, from_file, starred, missing, created FROM pictures") {
+            out.append(Picture(id: $0.int(0), path: $0.text(1), camera: $0.text(2), modified: $0.int(3), created: $0.int(11), bytes: $0.int(4), width: $0.int(5), height: $0.int(6),
                                taken: $0.int(7), takenFromFile: $0.int(8) != 0, starred: $0.int(9) != 0, missing: $0.int(10) != 0))
         }
         return out
@@ -115,10 +119,10 @@ final class Store {
     /// An existing row keeps its id, star and albums. Fills them into `pictures`.
     func save(_ pictures: inout [Picture]) throws {
         var done = pictures
-        try many("INSERT INTO pictures(path, camera, modified, bytes, width, height, taken, from_file) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET camera=excluded.camera, modified=excluded.modified, bytes=excluded.bytes, width=excluded.width, height=excluded.height, taken=excluded.taken, from_file=excluded.from_file, missing=0 RETURNING id, starred") { s in
+        try many("INSERT INTO pictures(path, camera, modified, bytes, width, height, taken, from_file, created) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET camera=excluded.camera, modified=excluded.modified, bytes=excluded.bytes, width=excluded.width, height=excluded.height, taken=excluded.taken, from_file=excluded.from_file, created=excluded.created, missing=0 RETURNING id, starred") { s in
             for i in done.indices {
                 let p = done[i]
-                try step(s, [.text(p.path), .text(p.camera), .int(p.modified), .int(p.bytes), .int(p.width), .int(p.height), .int(p.taken), .int(p.takenFromFile ? 1 : 0)]) {
+                try step(s, [.text(p.path), .text(p.camera), .int(p.modified), .int(p.bytes), .int(p.width), .int(p.height), .int(p.taken), .int(p.takenFromFile ? 1 : 0), .int(p.created)]) {
                     done[i].id = $0.int(0)
                     done[i].starred = $0.int(1) != 0
                     done[i].missing = false
@@ -131,6 +135,11 @@ final class Store {
     private func each(_ sql: String, _ front: [Value], _ ids: some Collection<Int>) throws {
         guard !ids.isEmpty else { return }
         try many(sql) { s in for id in ids { try step(s, front + [.int(id)]) } }
+    }
+    /// Id to time.
+    func setCreated(_ times: [Int: Int]) throws {
+        guard !times.isEmpty else { return }
+        try many("UPDATE pictures SET created=? WHERE id=?") { s in for (id, t) in times { try step(s, [.int(t), .int(id)]) } }
     }
     func setMissing(_ ids: [Int], _ on: Bool) throws { try each("UPDATE pictures SET missing=? WHERE id=?", [.int(on ? 1 : 0)], ids) }
     func setStarred(_ ids: Set<Int>, _ on: Bool) throws { try each("UPDATE pictures SET starred=? WHERE id=?", [.int(on ? 1 : 0)], ids) }

@@ -69,8 +69,14 @@ final class App: NSObject, NSApplicationDelegate {
         let group = NSMenuItem(title: "Group By", action: nil, keyEquivalent: ""), groups = NSMenu()
         for (i, g) in Grouping.allCases.enumerated() { groups.addItem(item(g.rawValue.capitalized, #selector(MainWindow.setGroup(_:)), to: w, tag: i)) }
         group.submenu = groups
+        let sort = NSMenuItem(title: "Sort By", action: nil, keyEquivalent: ""), sorts = NSMenu()
+        for (i, s) in Sorting.allCases.enumerated() { sorts.addItem(item(s.title, #selector(MainWindow.setSort(_:)), to: w, tag: i)) }
+        sorts.addItem(line())
+        sorts.addItem(item("Ascending", #selector(MainWindow.setAscending(_:)), to: w, tag: 1))
+        sorts.addItem(item("Descending", #selector(MainWindow.setAscending(_:)), to: w, tag: 0))
+        sort.submenu = sorts
         _ = top("View", zip(["Tiles", "Squares", "List", "Film Strip"], 0...).map { item($0, #selector(MainWindow.setView(_:)), String($1 + 1), to: w, tag: $1) }
-                + [line(), group, line(), item("Larger", #selector(MainWindow.larger(_:)), "+", to: w), item("Smaller", #selector(MainWindow.smaller(_:)), "-", to: w), line(),
+                + [line(), sort, group, item("Include Subfolders", #selector(MainWindow.setSubfolders(_:)), to: w), line(), item("Larger", #selector(MainWindow.larger(_:)), "+", to: w), item("Smaller", #selector(MainWindow.smaller(_:)), "-", to: w), line(),
                    item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
         NSApp.windowsMenu = top("Window", [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:)))])
         return bar

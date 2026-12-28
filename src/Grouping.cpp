@@ -48,5 +48,11 @@ QString Grouping::title(qint64 taken, Group group)
     }
 }
 
+qint64 Grouping::wallClock(qint64 ms)
+{
+    const QDateTime t = QDateTime::fromMSecsSinceEpoch(ms);
+    return ms + qint64(t.offsetFromUtc()) * 1000;
+}
+
 QString Grouping::dayText(qint64 taken) { return day(at(taken).date()); }
 QString Grouping::dateTimeText(qint64 taken) { return day(at(taken).date()) + at(taken).toString(QStringLiteral(", H:mm")); }

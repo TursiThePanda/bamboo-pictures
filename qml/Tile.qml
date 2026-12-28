@@ -41,7 +41,7 @@ Item {
         component Cell: Text { color: Theme.dim; font.pixelSize: 13; elide: Text.ElideMiddle; rightPadding: 14; textFormat: Text.PlainText }
         Cell { width: parent.width * 0.36; text: root.pic.name ?? ""; color: Theme.ink; font.weight: Font.DemiBold }
         Cell { width: parent.width * 0.36; text: root.pic.folder ?? "" }
-        Cell { width: parent.width * 0.28; text: root.pic.when ?? ""; elide: Text.ElideRight }
+        Cell { width: parent.width * 0.28; text: root.pic.moment ?? ""; elide: Text.ElideRight }
     }
     Rectangle {
         visible: root.hot && !root.line && !root.strip && !root.ghost && root.width > 70

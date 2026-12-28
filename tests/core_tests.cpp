@@ -6,6 +6,8 @@
 #include <QDateTime>
 #include <QImage>
 #include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimeZone>
@@ -111,7 +113,9 @@ private slots:
             QCOMPARE(l.count(), 2);
             l.setScope("all");
             l.setSearch("trip day");
-            QCOMPARE(l.count(), 1);
+            QStringList found;
+            for (int i = 0; i < l.count(); ++i) found << l.info(i)["folder"].toString() + "/" + l.info(i)["name"].toString() + " " + l.info(i)["camera"].toString() + " " + l.info(i)["when"].toString();
+            QVERIFY2(l.count() == 1, qPrintable(found.join(", ")));
             l.setSearch("");
 
             const int top = l.createAlbum("Mountains", 0);
@@ -184,6 +188,62 @@ private slots:
         QCOMPARE(l.total(), 1);
         picture(pics.path() + "/b.png");
         QTRY_COMPARE_WITH_TIMEOUT(l.total(), 2, 8000);
+    }
+
+    void sorting()
+    {
+        QTemporaryDir pics, data;
+        const auto day = [](int d) { return QDateTime::fromSecsSinceEpoch(1700000000 + d * 86400); };
+        for (const auto &[n, d] : {std::pair{"img 10.png", 3}, {"img 9.jpg", 1}, {"Img 2.png", 2}}) {
+            picture(pics.path() + "/" + n);
+            QFile f(pics.path() + "/" + n);
+            QVERIFY(f.open(QIODevice::ReadWrite) && f.setFileTime(day(d), QFileDevice::FileModificationTime));
+        }
+        {
+            Library l(data.path());
+            l.addFolder(QUrl::fromLocalFile(pics.path()));
+            settle(l);
+            const auto names = [&] { QStringList out; for (int i = 0; i < l.count(); ++i) out << l.info(i)["name"].toString(); return out; };
+            l.setSort("name");
+            QVERIFY(l.ascending());
+            QCOMPARE(names(), QStringList({"Img 2.png", "img 9.jpg", "img 10.png"}));
+            l.setAscending(false);
+            QCOMPARE(names(), QStringList({"img 10.png", "img 9.jpg", "Img 2.png"}));
+            l.setSort("modified");
+            QCOMPARE(names(), QStringList({"img 10.png", "Img 2.png", "img 9.jpg"}));
+            l.setAscending(true);
+            l.setGroup("day");
+            QCOMPARE(l.headingCount(), 3);
+            QCOMPARE(names(), QStringList({"img 9.jpg", "Img 2.png", "img 10.png"}));
+            l.setGroup("none");
+            l.setSort("kind");
+            QCOMPARE(names(), QStringList({"img 9.jpg", "Img 2.png", "img 10.png"}));
+            for (const char *s : {"created", "added", "size", "dimensions", "taken"}) { l.setSort(s); QCOMPARE(l.count(), 3); QVERIFY(!l.ascending()); }
+            l.setSort("name");
+            picture(pics.path() + "/img 9a.png");
+            l.rescan();
+            QTRY_COMPARE(l.total(), 4);
+            QCOMPARE(names(), QStringList({"Img 2.png", "img 9.jpg", "img 9a.png", "img 10.png"}));
+        }
+        // An index from before the date of creation was kept gets it at the next look.
+        const auto sql = [&](const QString &q) {
+            QVariant out;
+            {
+                auto db = QSqlDatabase::addDatabase("QSQLITE", "old");
+                db.setDatabaseName(data.path() + "/library.sqlite");
+                if (db.open()) { QSqlQuery r(db); if (r.exec(q)) out = r.next() ? r.value(0) : QVariant(true); }
+            }
+            QSqlDatabase::removeDatabase("old");
+            return out;
+        };
+        QVERIFY(sql("ALTER TABLE pictures DROP COLUMN created").toBool());
+        {
+            Library l(data.path());
+            QCOMPARE(l.sort(), "name");
+            settle(l);
+            QCOMPARE(l.scanned(), 0);
+        }
+        QCOMPARE(sql("SELECT count(*) FROM pictures WHERE created > 0").toInt(), 4);
     }
 
     void looksByTheClock()

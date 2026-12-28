@@ -6,6 +6,7 @@ import Foundation
 final class Library: ObservableObject {
     struct Settings: Codable, Equatable {
         var mode = "tiles", group = "none", theme = "system"
+        var sort = "taken", ascending = false
         var gap = 6.0, tileSize = 1.0, rowSize = 1.0
         var wheel = "step"          // what scrolling an open picture does: step or zoom
         var viewerFilm = false      // small pictures under the open one
@@ -86,13 +87,22 @@ final class Library: ObservableObject {
     var count: Int { shown.count }
     var mode: TileLayout.Mode { input.mode }
     var group: Grouping { Grouping(rawValue: settings.group) ?? .none }
+    var sorting: Sorting { Sorting(rawValue: settings.sort) ?? .taken }
+    /// The date that goes with the sorting, for groups and the list.
+    func moment(_ p: Picture) -> Int {
+        switch sorting {
+        case .created: Grouping.wallClock(p.created)
+        case .modified: Grouping.wallClock(p.modified)
+        default: p.taken
+        }
+    }
     var margin: Double { TileLayout.margin(input.mode, input.gap) }
     var radius: Double { TileLayout.radius(input.gap) }
     var scopeAlbum: Int { scope.hasPrefix("album:") ? Int(scope.dropFirst(6)) ?? 0 : 0 }
     func picture(_ i: Int) -> Picture? { shown.indices.contains(i) ? all[shown[i]] : nil }
     func index(of id: Int) -> Int? { place[id] }
     func isSelected(_ i: Int) -> Bool { picture(i).map { selection.contains($0.id) } ?? false }
-    func headingTitle(_ h: TileLayout.Heading) -> String { picture(h.first).map { group.title($0.taken) } ?? "" }
+    func headingTitle(_ h: TileLayout.Heading) -> String { picture(h.first).map { group.title(moment($0)) } ?? "" }
 
     // MARK: What is shown
 
@@ -118,18 +128,61 @@ final class Library: ObservableObject {
             if let folder, !(inside ? isUnder(all[i].path, folder) : all[i].folder == folder) { return false }
             return words.allSatisfy { Self.contains(haystack[i], $0) }
         }
-        let keys = all.map(\.taken)
-        shown.sort { keys[$0] != keys[$1] ? keys[$0] > keys[$1] : all[$0].path < all[$1].path }
-        place = Dictionary(uniqueKeysWithValues: shown.enumerated().map { (all[$1].id, $0) })
+        order()
         // A hidden picture must never stay selected, or an action would touch something nobody sees.
         if !selection.isEmpty { let kept = selection.filter { place[$0] != nil }; if kept.count != selection.count { selection = kept } }
         relayout()
     }
 
+    private var byName: [Int] = [], nameRank: [Int] = []     // of `all`; a picture keeps its name, so only new ones are sorted in
+    private func rankNames() {
+        guard byName.count < all.count else { return }
+        let names = all.map(\.name)
+        func before(_ a: Int, _ b: Int) -> Bool { names[a].localizedStandardCompare(names[b]) == .orderedAscending }
+        let new = (byName.count..<all.count).sorted(by: before)
+        var out: [Int] = [], i = 0, k = 0
+        out.reserveCapacity(all.count)
+        while i < byName.count && k < new.count {
+            if before(new[k], byName[i]) { out.append(new[k]); k += 1 } else { out.append(byName[i]); i += 1 }
+        }
+        out += byName[i...]; out += new[k...]
+        byName = out
+        nameRank = Array(repeating: 0, count: all.count)
+        for n in 1..<max(1, out.count) { nameRank[out[n]] = nameRank[out[n - 1]] + (before(out[n - 1], out[n]) ? 1 : 0) }    // the same name gets the same number
+    }
+
+    /// Groups go by date, newest first unless the dates themselves ascend. Inside a group the chosen order holds.
+    private func order() {
+        let by = sorting, up = settings.ascending, groupsUp = by.isDate && up, g = group
+        if by == .name || by == .kind { rankNames() }
+        let kinds = by == .kind ? Dictionary(uniqueKeysWithValues: Set(shown.map { all[$0].kind }).sorted().enumerated().map { ($1, $0) }) : [:]
+        struct Item { var group: Int, key: Int, name: Int, at: Int }
+        var items = shown.map { i -> Item in
+            let p = all[i], when = moment(p)
+            let key = switch by {
+            case .taken, .created, .modified: when
+            case .added: p.id
+            case .name: nameRank[i]
+            case .size: p.bytes
+            case .kind: kinds[p.kind] ?? 0
+            case .dimensions: p.width * p.height
+            }
+            return Item(group: g.key(when), key: key, name: by == .kind ? nameRank[i] : 0, at: i)
+        }
+        items.sort { a, b in
+            if a.group != b.group { return groupsUp ? a.group < b.group : a.group > b.group }
+            if a.key != b.key { return up ? a.key < b.key : a.key > b.key }
+            if a.name != b.name { return a.name < b.name }
+            return all[a.at].path < all[b.at].path
+        }
+        shown = items.map(\.at)
+        place = Dictionary(uniqueKeysWithValues: shown.enumerated().map { (all[$1].id, $0) })
+    }
+
     private func relayout() {
         let g = group
         input.grouped = g != .none
-        layout = TileLayout(shown.map { .init(aspect: all[$0].aspect, group: g.key(all[$0].taken)) }, input)
+        layout = TileLayout(shown.map { .init(aspect: all[$0].aspect, group: g.key(moment(all[$0]))) }, input)
         layoutChanged.send()
     }
 
@@ -157,7 +210,10 @@ final class Library: ObservableObject {
         try? e.encode(settings).write(to: data.appendingPathComponent("settings.json"), options: .atomic)
     }
     func setMode(_ m: TileLayout.Mode) { guard m != mode else { return }; set { $0.mode = m.rawValue }; relayout() }
-    func setGroup(_ g: Grouping) { guard g != group else { return }; set { $0.group = g.rawValue }; relayout() }
+    func setGroup(_ g: Grouping) { guard g != group else { return }; set { $0.group = g.rawValue }; order(); relayout() }
+    /// Also turns it the way that is usual for it.
+    func setSort(_ s: Sorting) { guard s != sorting else { return }; set { $0.sort = s.rawValue; $0.ascending = s.usuallyAscending }; order(); relayout(); scopeChanged.send() }
+    func setAscending(_ on: Bool) { guard on != settings.ascending else { return }; set { $0.ascending = on }; order(); relayout(); scopeChanged.send() }
     func setGap(_ g: Double) { let v = min(24, max(0, g.rounded())); guard v != input.gap else { return }; set { $0.gap = v }; relayout() }
     func setTileSize(_ s: Double) { let v = min(2.4, max(0.4, s)); guard v != input.size else { return }; set { $0.tileSize = v }; relayout() }
     func setRowSize(_ s: Double) { let v = min(5, max(0.7, s)); guard v != input.row else { return }; set { $0.rowSize = v }; relayout() }
@@ -392,7 +448,7 @@ final class Library: ObservableObject {
     func rescan() {
         guard scan == nil else { again = true; return }
         guard store != nil, !roots.isEmpty else { return }
-        let s = Scan(roots: roots, known: Dictionary(uniqueKeysWithValues: all.map { ($0.path, ($0.modified, $0.bytes)) }), reader: reader)
+        let s = Scan(roots: roots, known: Dictionary(uniqueKeysWithValues: all.map { ($0.path, Scan.Known(id: $0.id, modified: $0.modified, bytes: $0.bytes, created: $0.created)) }), reader: reader)
         scan = s
         scanStart = Date()
         scanning = true
@@ -443,7 +499,9 @@ final class Library: ObservableObject {
             }
             // Only marked, not removed: when the file comes back, its star and albums come back with it.
             _ = write { try $0.setMissing(gone, true); try $0.setMissing(back, false) }
-            if !gone.isEmpty || !back.isEmpty || scanned > 0 {
+            _ = write { try $0.setCreated(result.created) }
+            for (id, t) in result.created { if let i = byId[id] { all[i].created = t } }
+            if !gone.isEmpty || !back.isEmpty || scanned > 0 || !result.created.isEmpty {
                 soon?.cancel(); soon = nil
                 refresh()
                 rebuildTrees()
@@ -461,7 +519,7 @@ extension Library.Settings {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
         func read<T: Decodable>(_ key: CodingKeys, _ to: inout T) { if let v = try? c.decode(T.self, forKey: key) { to = v } }
-        read(.mode, &mode); read(.group, &group); read(.theme, &theme)
+        read(.mode, &mode); read(.group, &group); read(.theme, &theme); read(.sort, &sort); read(.ascending, &ascending)
         read(.gap, &gap); read(.tileSize, &tileSize); read(.rowSize, &rowSize)
         read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.pictureSize, &pictureSize); read(.autoLook, &autoLook); read(.flipped, &flipped)
     }

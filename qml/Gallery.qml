@@ -209,7 +209,7 @@ FocusScope {
             color: Theme.ink; font { pixelSize: 16; weight: Font.DemiBold }
             text: root.library.problem !== "" ? qsTr("The library cannot be opened") : parent.fresh ? qsTr("Add a folder with pictures") : root.library.scanning && root.library.total === 0 ? qsTr("Reading pictures…") : root.library.search !== "" ? qsTr("Nothing found") : root.library.scope.startsWith("album:") ? qsTr("This album is empty") : root.library.scope === "starred" ? qsTr("No starred pictures") : qsTr("No pictures here")
         }
-        Line { text: root.library.problem !== "" ? root.library.problem : parent.fresh ? qsTr("Pictures stay where they are. Bamboo Pictures only remembers them.") : root.library.search === "" && root.library.scope.startsWith("album:") ? qsTr("Select pictures and use Add to Album.") : root.library.search === "" && root.library.scope.startsWith("folder:") && !root.library.subfolders ? qsTr("Pictures in its subfolders are left out. Turn on Include subfolders to see them.") : "" ; visible: text !== "" }
+        Line { text: root.library.problem !== "" ? root.library.problem : parent.fresh ? qsTr("Pictures stay where they are. Bamboo Pictures only remembers them.") : root.library.search === "" && root.library.scope.startsWith("album:") ? qsTr("Select pictures and use Add to Album.") : root.library.search === "" && root.library.scope.startsWith("folder:") && !root.library.subfolders ? qsTr("Pictures in its subfolders are left out. Include subfolders is in the menu Sort and group.") : "" ; visible: text !== "" }
         TextButton { anchors.horizontalCenter: parent.horizontalCenter; visible: parent.fresh && root.library.problem === ""; text: qsTr("Add Folder…"); main: true; onClicked: root.askFolder() }
     }
 }

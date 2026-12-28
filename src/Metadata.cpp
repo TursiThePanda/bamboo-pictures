@@ -1,4 +1,5 @@
 #include "Metadata.h"
+#include "Grouping.h"
 #include <QDateTime>
 #include <QFileInfo>
 #include <QImageReader>
@@ -26,7 +27,6 @@ const QStringList &Metadata::suffixes()
     return list;
 }
 
-static qint64 wallClock(const QDateTime &local) { return QDateTime(local.date(), local.time(), QTimeZone::UTC).toMSecsSinceEpoch(); }
 
 void Metadata::read(Picture &p)
 {
@@ -39,7 +39,7 @@ void Metadata::read(Picture &p)
     p.height = size.isValid() ? size.height() : 0;
     p.camera.clear();
     p.takenFromFile = true;
-    p.taken = wallClock(QDateTime::fromMSecsSinceEpoch(p.modified).toLocalTime());
+    p.taken = Grouping::wallClock(p.modified);
 
     try {
 #if defined(Q_OS_WIN)

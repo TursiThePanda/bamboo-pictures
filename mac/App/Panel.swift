@@ -73,6 +73,34 @@ struct AlbumMenu: View {
 extension WindowState { var onNaming: (() -> Void)? { get { namingHook } set { namingHook = newValue } } }
 @MainActor private var namingHook: (() -> Void)?
 
+/// How the pictures are put in order.
+struct OrderMenu: View {
+    @ObservedObject var library: Library
+    var body: some View {
+        Menu {
+            Picker("Sort By", selection: Binding(get: { library.sorting }, set: { library.setSort($0) })) {
+                ForEach(Sorting.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+            Picker("Order", selection: Binding(get: { library.settings.ascending }, set: { library.setAscending($0) })) {
+                Text("Ascending").tag(true)
+                Text("Descending").tag(false)
+            }
+            .pickerStyle(.inline).labelsHidden()
+            Divider()
+            Picker("Group By", selection: Binding(get: { library.group }, set: { library.setGroup($0) })) {
+                ForEach(Grouping.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }
+            .pickerStyle(.menu)
+            Divider()
+            Toggle("Include Subfolders", isOn: Binding(get: { library.settings.subfolders }, set: { library.setSubfolders($0) }))
+        } label: { Image(systemName: "arrow.up.arrow.down").frame(width: 28, height: 24).contentShape(Rectangle()) }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .background(RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.07)))
+        .help("Sort and Group").accessibilityLabel("Sort and Group")
+    }
+}
+
 struct Panel: View {
     @ObservedObject var library: Library
     @ObservedObject var state: WindowState
@@ -90,34 +118,23 @@ struct Panel: View {
                     }
                 }
                 .padding(.horizontal, 9).frame(height: 30).background(RoundedRectangle(cornerRadius: 9).fill(.primary.opacity(0.07)))
-                Picker("View", selection: Binding(get: { library.mode }, set: { library.setMode($0) })) {
-                    Image(systemName: "rectangle.3.group").help("Tiles").accessibilityLabel("Tiles").tag(TileLayout.Mode.tiles)
-                    Image(systemName: "square.grid.2x2").help("Squares").accessibilityLabel("Squares").tag(TileLayout.Mode.squares)
-                    Image(systemName: "list.bullet").help("List").accessibilityLabel("List").tag(TileLayout.Mode.list)
-                    Image(systemName: "film").help("Film Strip").accessibilityLabel("Film Strip").tag(TileLayout.Mode.film)
-                }
-                .pickerStyle(.segmented).buttonSizing(.flexible).labelsHidden()
-                HStack {
-                    Text("Group by").foregroundStyle(.secondary)
-                    Spacer()
-                    Picker("Group by", selection: Binding(get: { library.group }, set: { library.setGroup($0) })) {
-                        ForEach(Grouping.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                HStack(spacing: 6) {
+                    Picker("View", selection: Binding(get: { library.mode }, set: { library.setMode($0) })) {
+                        Image(systemName: "rectangle.3.group").help("Tiles").accessibilityLabel("Tiles").tag(TileLayout.Mode.tiles)
+                        Image(systemName: "square.grid.2x2").help("Squares").accessibilityLabel("Squares").tag(TileLayout.Mode.squares)
+                        Image(systemName: "list.bullet").help("List").accessibilityLabel("List").tag(TileLayout.Mode.list)
+                        Image(systemName: "film").help("Film Strip").accessibilityLabel("Film Strip").tag(TileLayout.Mode.film)
                     }
-                    .labelsHidden().fixedSize()
+                    .pickerStyle(.segmented).buttonSizing(.flexible).labelsHidden()
+                    OrderMenu(library: library)
                 }
-                // Means something only for a folder. It stays in its place, so the list below does not jump.
-                HStack {
-                    Text("Include subfolders").foregroundStyle(.secondary)
-                    Spacer()
-                    Toggle("Include subfolders", isOn: Binding(get: { library.settings.subfolders }, set: { library.setSubfolders($0) })).toggleStyle(.switch).controlSize(.mini).labelsHidden()
-                }
-                .disabled(!library.scope.hasPrefix("folder:")).opacity(library.scope.hasPrefix("folder:") ? 1 : 0.45)
             }
             .padding(.horizontal, 12)
             List(selection: Binding(get: { library.scope }, set: { if let s = $0 { library.scope = s } })) {
                 row("All Pictures", "photo.on.rectangle", library.total).tag("all")
                 row("Starred", "star", library.starredCount).tag("starred")
-                Section(isExpanded: $state.albumsOpen) {
+                Section {
+                    if state.albumsOpen {
                     ForEach(library.albumRows) { a in
                         if state.naming?.rename == a.album { NameField(state: state, library: library, depth: a.depth) } else {
                             tree(a, "rectangle.stack").contextMenu {
@@ -130,8 +147,10 @@ struct Panel: View {
                         if state.naming?.rename == 0 && state.naming?.parent == a.album { NameField(state: state, library: library, depth: a.depth + 1) }
                     }
                     if state.naming?.rename == 0 && state.naming?.parent == 0 { NameField(state: state, library: library, depth: 0) }
-                } header: { header("Albums", "New Album") { state.newAlbum() } }
-                Section(isExpanded: $state.foldersOpen) {
+                    }
+                } header: { header("Albums", "New Album", $state.albumsOpen) { state.newAlbum() } }
+                Section {
+                    if state.foldersOpen {
                     ForEach(library.folderRows) { f in
                         tree(f, "folder").help(f.path).contextMenu {
                             if !library.settings.autoLook { Button("Look for New Pictures") { library.rescan() } }
@@ -139,7 +158,8 @@ struct Panel: View {
                             if f.isRoot { Divider(); Button("Remove from Library") { library.removeFolder(f.path) } }
                         }
                     }
-                } header: { header("Folders", "Add Folder") { state.addFolder() } }
+                    }
+                } header: { header("Folders", "Add Folder", $state.foldersOpen) { state.addFolder() } }
             }
             .listStyle(.sidebar).scrollContentBackground(.hidden)
             VStack(alignment: .leading, spacing: 6) {
@@ -166,8 +186,15 @@ struct Panel: View {
         }
         .padding(.leading, Double(r.depth) * 14 - 6).tag(r.key)
     }
-    private func header(_ name: String, _ help: String, _ add: @escaping () -> Void) -> some View {
-        HStack { Text(name); Spacer(); Button(action: add) { Image(systemName: "plus").frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help(help).accessibilityLabel(help) }
+    /// The arrow is always there. The one of the system shows only under the pointer and pushes the plus aside.
+    private func header(_ name: String, _ help: String, _ open: Binding<Bool>, _ add: @escaping () -> Void) -> some View {
+        HStack(spacing: 4) {
+            Button { withAnimation(.easeOut(duration: 0.15)) { open.wrappedValue.toggle() } } label: {
+                HStack { Text(name); Spacer(); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open.wrappedValue ? 90 : 0)).frame(width: 18, height: 18) }.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel(name).accessibilityValue(open.wrappedValue ? "Open" : "Closed")
+            Button { open.wrappedValue = true; add() } label: { Image(systemName: "plus").frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help(help).accessibilityLabel(help)
+        }
     }
 }
 
@@ -231,7 +258,7 @@ struct EmptyNote: View {
     private var text: String {
         if !library.problem.isEmpty { return library.problem }
         if library.roots.isEmpty { return "Pictures stay where they are. Bamboo Pictures only remembers them." }
-        if library.search.isEmpty && library.scope.hasPrefix("folder:") && !library.settings.subfolders { return "Pictures in its subfolders are left out. Turn on Include subfolders to see them." }
+        if library.search.isEmpty && library.scope.hasPrefix("folder:") && !library.settings.subfolders { return "Pictures in its subfolders are left out. Include Subfolders is in the menu Sort and Group." }
         return library.search.isEmpty && library.scopeAlbum != 0 ? "Select pictures and choose Add to Album." : ""
     }
 }
