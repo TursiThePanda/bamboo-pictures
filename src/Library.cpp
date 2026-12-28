@@ -544,6 +544,7 @@ void Library::rescan()
             scan->folders << folder;
             const auto entries = QDir(folder).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDir::NoSort);
             for (const QFileInfo &e : entries) {
+                if (e.fileName().startsWith(u'.')) continue; // hidden also on Windows; and "._" files left by Macs
                 if (e.isDir()) {
                     if (!never.contains(e.fileName()) && !e.fileName().endsWith(u".photoslibrary")) todo << e.filePath();
                     continue;
