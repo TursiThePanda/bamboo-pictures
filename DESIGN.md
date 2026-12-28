@@ -228,6 +228,9 @@ The Mac version can take the viewer, the decoder, the server clients and the pho
 The price is that every function is written twice. To keep the two alike, they share this document, the format of
 albums.json, the layout and grouping rules with their test cases, and the numbers of the design.
 
+David accepts that price and means to bring Bamboo Files to Windows and Linux later in a similar way. The colours from
+the system, the build and the packing here should therefore stay usable for it.
+
 Qt 6 with Qt Quick for the window, a C++ core, SQLite for the index.
 
 - One user interface for three systems, drawn on the GPU (Metal, Direct3D, OpenGL or Vulkan). The same

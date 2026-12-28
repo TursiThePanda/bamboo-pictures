@@ -59,6 +59,7 @@ Rectangle {
         id: remove
         property var album: null
         function ask(a) { album = a; open() }
+        popupType: Popup.Item
         parent: Overlay.overlay; anchors.centerIn: parent; modal: true; width: 380; padding: 20
         background: Rectangle { radius: 14; color: Theme.popup }
         contentItem: Column {
@@ -120,7 +121,7 @@ Rectangle {
                 contentItem: Text { leftPadding: 8; text: groups.displayText; color: Theme.ink; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter }
                 indicator: Glyph { x: groups.width - 18; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "chevron"; color: Theme.dim }
                 delegate: ItemDelegate { id: choice; required property var modelData; required property int index; width: ListView.view.width; height: 28; highlighted: groups.highlightedIndex === index; contentItem: Text { text: choice.modelData.text; color: choice.highlighted ? Theme.accentInk : Theme.ink; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter } background: Rectangle { radius: 6; color: choice.highlighted ? Theme.accent : "transparent" } }
-                popup: Popup { y: groups.height + 4; width: 120; padding: 5; implicitHeight: contentItem.implicitHeight + 10; background: Rectangle { radius: 10; color: Theme.popup; border { width: 1; color: Theme.line } } contentItem: ListView { implicitHeight: contentHeight; model: groups.delegateModel; currentIndex: groups.highlightedIndex } }
+                popup: Popup { popupType: Popup.Item; y: groups.height + 4; width: 120; padding: 5; implicitHeight: contentItem.implicitHeight + 10; background: Rectangle { radius: 10; color: Theme.popup; border { width: 1; color: Theme.line } } contentItem: ListView { implicitHeight: contentHeight; model: groups.delegateModel; currentIndex: groups.highlightedIndex } }
             }
         }
     }

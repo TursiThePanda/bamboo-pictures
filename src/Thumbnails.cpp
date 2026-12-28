@@ -49,7 +49,8 @@ QImage Thumbnails::decode(const QString &path, int pixels, QString *error)
     QImageReader reader(path);
     reader.setDecideFormatFromContent(true);
     reader.setAutoTransform(true);
-    const QSize size = reader.size();
+    QSize size = reader.size();
+    size.setHeight(std::abs(size.height())); // a BMP stored from the top down has it negative
     if (size.isValid() && std::max(size.width(), size.height()) > pixels)
         reader.setScaledSize(size.scaled(pixels, pixels, Qt::KeepAspectRatio).expandedTo({1, 1}));
     QImage image = reader.read();

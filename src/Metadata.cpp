@@ -34,6 +34,7 @@ void Metadata::read(Picture &p)
     reader.setDecideFormatFromContent(true); // a JPEG named .png still opens
     QSize size = reader.size();
     if (size.isValid() && (reader.transformation() & QImageIOHandler::TransformationRotate90)) size.transpose();
+    if (size.width() > 0 && size.height() < 0) size.setHeight(-size.height()); // a BMP stored from the top down
     p.width = size.isValid() ? size.width() : 0;
     p.height = size.isValid() ? size.height() : 0;
     p.camera.clear();
