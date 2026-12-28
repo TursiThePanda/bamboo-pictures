@@ -1,0 +1,50 @@
+cmake_minimum_required(VERSION 3.21)
+project(BambooPictures VERSION 0.1.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Sql Concurrent Test ShaderTools Svg)
+find_package(exiv2 REQUIRED CONFIG)
+qt_standard_project_setup(REQUIRES 6.8)
+
+add_library(core STATIC
+  src/Picture.h
+  src/Grouping.h src/Grouping.cpp
+  src/TileLayout.h src/TileLayout.cpp
+  src/Metadata.h src/Metadata.cpp
+  src/Store.h src/Store.cpp
+  src/Thumbnails.h src/Thumbnails.cpp)
+target_include_directories(core PUBLIC src)
+target_link_libraries(core PUBLIC Qt6::Quick Qt6::Sql Qt6::Concurrent Exiv2::exiv2lib)
+target_compile_definitions(core PUBLIC BAMBOO_VERSION="${PROJECT_VERSION}")
+if(NOT MSVC)
+  target_compile_options(core PRIVATE -Wall -Wextra)
+endif()
+
+qt_add_executable(bamboo-pictures WIN32 MACOSX_BUNDLE src/main.cpp)
+target_include_directories(bamboo-pictures PRIVATE src)
+qt_add_qml_module(bamboo-pictures
+  URI BambooPictures
+  VERSION 1.0
+  RESOURCE_PREFIX /qt/qml
+  NO_PLUGIN
+  SOURCES src/Library.h src/Library.cpp
+  QML_FILES qml/Main.qml qml/Sidebar.qml qml/NavRow.qml qml/SectionHeader.qml qml/Gallery.qml qml/Tile.qml
+            qml/Viewer.qml qml/Glyph.qml qml/IconButton.qml qml/TextButton.qml qml/Picture.qml
+            qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/ActionMenu.qml)
+qt_add_shaders(bamboo-pictures "shaders" PREFIX "/" FILES shaders/picture.frag)
+qt_add_resources(bamboo-pictures "assets" PREFIX "/" FILES assets/bamboo-pictures-light.png
+  assets/fonts/Inter-Regular.ttf assets/fonts/Inter-SemiBold.ttf)
+target_link_libraries(bamboo-pictures PRIVATE core Qt6::QuickControls2 Qt6::Svg)
+if(UNIX AND NOT APPLE)
+  find_package(Qt6 REQUIRED COMPONENTS DBus)
+  target_link_libraries(core PUBLIC Qt6::DBus)
+endif()
+
+enable_testing()
+qt_add_executable(core-tests tests/core_tests.cpp src/Library.h src/Library.cpp)
+target_link_libraries(core-tests PRIVATE core Qt6::Test)
+add_test(NAME core COMMAND core-tests)

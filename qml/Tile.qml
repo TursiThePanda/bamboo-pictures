@@ -1,0 +1,79 @@
+import QtQuick
+
+Item {
+    id: root
+    objectName: "tile"
+    required property Library library
+    required property var theme
+    property int index: -1       // of the picture, -1 = this tile is not needed now
+    property bool line: false    // a row of the list
+    property bool strip: false   // a small picture of the film strip
+    property bool current: false
+    property bool cursor: false  // chosen by the keyboard
+    property bool ghost: false   // its picture is open and drawn by the viewer
+    signal opened()
+    signal picked(bool range)
+    signal menu()
+    readonly property rect place: library.rect(index, library.revision)
+    readonly property var pic: library.info(index, library.revision)
+    readonly property bool marked: library.isSelected(index, library.marks + library.revision)
+    readonly property bool hot: hover.hovered || cursor
+    visible: index >= 0
+    x: place.x; y: place.y; width: place.width; height: place.height
+    Accessible.role: Accessible.Button
+    Accessible.name: pic.name ?? ""
+
+    Rectangle { visible: root.line; anchors.fill: parent; radius: 6; color: root.marked ? "#576fae3a" : root.hot ? root.theme.hover : "transparent" }
+    Rectangle { anchors.fill: art; radius: art.radius; color: root.theme.empty; visible: !art.ready && !root.ghost }
+    Picture {
+        id: art
+        x: root.line ? 4 : 0; y: root.line ? 2 : 0
+        width: root.line ? 60 : parent.width; height: root.line ? 42 : parent.height
+        aspect: root.pic.aspect ?? 1
+        radius: root.line || root.strip ? 4 : root.library.radius
+        source: root.index < 0 ? "" : root.library.thumb(root.index, Math.max(width, height * aspect, height, width / aspect) * Screen.devicePixelRatio, root.library.revision)
+        opacity: root.ghost ? 0 : root.strip && !root.current ? 0.72 : 1
+    }
+    Text { objectName: "unreadable"; visible: !root.line && !root.strip && (art.failed || root.pic.readable === false); anchors.centerIn: parent; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("Cannot be read"); color: root.theme.dim; font.pixelSize: 12 }
+
+    Row {
+        visible: root.line
+        anchors { left: parent.left; leftMargin: 78; right: parent.right; rightMargin: 40; verticalCenter: parent.verticalCenter }
+        component Cell: Text { color: root.theme.dim; font.pixelSize: 13; elide: Text.ElideMiddle; rightPadding: 14; textFormat: Text.PlainText }
+        Cell { width: parent.width * 0.36; text: root.pic.name ?? ""; color: root.theme.ink; font.weight: Font.DemiBold }
+        Cell { width: parent.width * 0.36; text: root.pic.folder ?? "" }
+        Cell { width: parent.width * 0.28; text: root.pic.when ?? ""; elide: Text.ElideRight }
+    }
+    Rectangle {
+        visible: root.hot && !root.line && !root.strip && !root.ghost && root.width > 70
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        height: 52; color: "#c20c1010"
+        bottomLeftRadius: art.radius; bottomRightRadius: art.radius
+        Text { x: 10; y: 8; width: parent.width - 20; text: root.pic.name ?? ""; color: "white"; elide: Text.ElideMiddle; font { pixelSize: 13; weight: Font.DemiBold } textFormat: Text.PlainText }
+        Text { x: 10; y: 27; width: parent.width - 20; text: root.pic.folder ?? ""; color: "#d3dad7"; elide: Text.ElideMiddle; font.pixelSize: 12; textFormat: Text.PlainText }
+    }
+    Glyph { visible: root.pic.starred === true && !root.line && !root.strip && !root.ghost && root.width > 70; x: 9; y: 9; name: "starFull"; color: "#ffffff" }
+    Rectangle {
+        visible: (root.marked && !root.line || root.strip && root.current || root.cursor) && !root.ghost
+        anchors { fill: parent; margins: root.strip ? -3 : 0 }
+        radius: root.strip ? 6 : art.radius; color: "transparent"; border { width: root.strip ? 3 : root.marked ? 3 : 2; color: root.marked || root.strip ? "#87c653" : "white" }
+    }
+    HoverHandler { id: hover; enabled: root.enabled }
+    TapHandler { acceptedModifiers: Qt.NoModifier; onTapped: root.opened() }
+    TapHandler { acceptedModifiers: Qt.ControlModifier; onTapped: root.picked(false) }
+    TapHandler { acceptedModifiers: Qt.ShiftModifier; onTapped: root.picked(true) }
+    TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.menu() }
+    Rectangle {
+        id: circle
+        visible: (root.hot || root.marked) && !root.strip && !root.ghost && root.width > 50
+        x: parent.width - width - 8; y: root.line ? 11 : 8
+        width: 24; height: 24; radius: 12
+        color: root.marked ? "#87c653" : "#800c1010"
+        border { width: root.marked ? 0 : 1.5; color: "white" }
+        Glyph { anchors.centerIn: parent; size: 14; name: "check"; color: "#10200a"; visible: root.marked }
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: qsTr("Select %1").arg(root.pic.name ?? "")
+        Accessible.checked: root.marked
+        MouseArea { anchors { fill: parent; margins: -6 } onClicked: mouse => root.picked(!!(mouse.modifiers & Qt.ShiftModifier)) }
+    }
+}

@@ -1,0 +1,178 @@
+#pragma once
+#include "Grouping.h"
+#include "Picture.h"
+#include "Store.h"
+#include "TileLayout.h"
+#include <QFileSystemWatcher>
+#include <QFuture>
+#include <QObject>
+#include <QtQml/qqmlregistration.h>
+#include <QRectF>
+#include <QSettings>
+#include <QTimer>
+#include <QUrl>
+#include <QVariant>
+#include <atomic>
+#include <memory>
+
+// Everything the window shows: which pictures, in what order, where each tile is, and what is selected.
+class Library : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("made in main.cpp")
+    Q_PROPERTY(QString scope READ scope WRITE setScope NOTIFY scopeChanged)
+    Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY scopeChanged)
+    Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY viewChanged)
+    Q_PROPERTY(QString group READ group WRITE setGroup NOTIFY viewChanged)
+    Q_PROPERTY(double gap READ gap WRITE setGap NOTIFY viewChanged)
+    Q_PROPERTY(double tileSize READ tileSize WRITE setTileSize NOTIFY viewChanged)
+    Q_PROPERTY(double paneWidth READ paneWidth WRITE setPaneWidth NOTIFY viewChanged)
+    Q_PROPERTY(double margin READ margin NOTIFY viewChanged)
+    Q_PROPERTY(double radius READ radius NOTIFY viewChanged)
+    Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
+
+    Q_PROPERTY(int count READ count NOTIFY layoutChanged)
+    Q_PROPERTY(double length READ length NOTIFY layoutChanged)
+    Q_PROPERTY(int headingCount READ headingCount NOTIFY layoutChanged)
+    Q_PROPERTY(int revision READ revision NOTIFY layoutChanged)
+
+    Q_PROPERTY(int total READ total NOTIFY treesChanged)
+    Q_PROPERTY(int starredCount READ starredCount NOTIFY treesChanged)
+    Q_PROPERTY(QVariantList albumRows READ albumRows NOTIFY albumsChanged)
+    Q_PROPERTY(QVariantList albumTree READ albumTree NOTIFY albumsChanged) // all albums, also folded ones
+    Q_PROPERTY(QVariantList folderRows READ folderRows NOTIFY foldersChanged)
+    Q_PROPERTY(bool hasFolders READ hasFolders NOTIFY treesChanged)
+
+    Q_PROPERTY(int selected READ selected NOTIFY selectionChanged)
+    Q_PROPERTY(int marks READ marks NOTIFY selectionChanged)
+    Q_PROPERTY(bool scanning READ scanning NOTIFY scanChanged)
+    Q_PROPERTY(int scanned READ scanned NOTIFY scanChanged)
+    Q_PROPERTY(QString problem READ problem CONSTANT)
+
+public:
+    explicit Library(const QString &dataFolder, QObject *parent = nullptr);
+    ~Library() override;
+
+    QString scope() const { return m_scope; }
+    void setScope(const QString &s);
+    QString search() const { return m_search; }
+    void setSearch(const QString &s);
+    QString mode() const { return m_mode; }
+    void setMode(const QString &m);
+    QString group() const { return m_group; }
+    void setGroup(const QString &g);
+    double gap() const { return m_in.gap; }
+    void setGap(double g);
+    double tileSize() const { return m_in.size; }
+    void setTileSize(double s);
+    double paneWidth() const { return m_in.width; }
+    void setPaneWidth(double w);
+    double margin() const { return TileLayout::margin(m_in.mode, m_in.gap); }
+    double radius() const { return TileLayout::radius(m_in.gap); }
+    QString theme() const { return m_theme; }
+    void setTheme(const QString &t);
+
+    int count() const { return int(m_shown.size()); }
+    double length() const { return m_layout.length(); }
+    int headingCount() const { return int(m_layout.headings().size()); }
+    int revision() const { return m_revision; }
+    int total() const { return m_total; }
+    int starredCount() const { return m_starred; }
+    QVariantList albumRows() const { return m_albumRows; }
+    QVariantList albumTree() const { return m_albumTree; }
+    QVariantList folderRows() const { return m_folderRows; }
+    bool hasFolders() const { return !m_roots.isEmpty(); }
+    int selected() const { return int(m_selection.size()); }
+    int marks() const { return m_marks; }
+    bool scanning() const { return m_scanning; }
+    int scanned() const { return m_scanned; }
+    QString problem() const { return m_problem; }
+
+    // QML passes the revision so that its bindings follow changes. A bare read of it in a binding is
+    // removed by the QML compiler as unused.
+    Q_INVOKABLE QRectF rect(int i, int revision = 0) const;
+    Q_INVOKABLE int firstVisible(double from, double to, int revision = 0) const { return m_layout.visible(from, to).first; }
+    Q_INVOKABLE int lastVisible(double from, double to, int revision = 0) const { return m_layout.visible(from, to).second; }
+    Q_INVOKABLE int mostVisible(double window, int revision = 0) const { return m_layout.mostVisible(window); }
+    Q_INVOKABLE int headingAt(double pos, int revision = 0) const { return m_layout.headingAt(pos); }
+    Q_INVOKABLE QVariantMap heading(int i, int revision = 0) const;
+    Q_INVOKABLE int neighbour(int i, int dx, int dy) const { return m_layout.neighbour(i, dx, dy); }
+    Q_INVOKABLE QVariantMap info(int i, int revision = 0) const;
+    Q_INVOKABLE int indexOf(int id) const;
+    Q_INVOKABLE QString thumb(int i, double pixels, int revision = 0) const;
+    Q_INVOKABLE QString full(int i, int pixels) const;
+
+    Q_INVOKABLE void addFolder(const QUrl &url);
+    Q_INVOKABLE void removeFolder(const QString &path);
+    Q_INVOKABLE void rescan();
+    Q_INVOKABLE void flip(const QString &key); // open or close a row of a tree
+
+    Q_INVOKABLE int createAlbum(const QString &name, int parent);
+    Q_INVOKABLE void renameAlbum(int id, const QString &name);
+    Q_INVOKABLE void deleteAlbum(int id);
+    Q_INVOKABLE int albumsInside(int id) const;
+    Q_INVOKABLE void addToAlbum(int album, int index = -1);      // -1 = the selected pictures
+    Q_INVOKABLE void removeFromAlbum(int album, int index = -1);
+    Q_INVOKABLE void star(int index = -1);
+
+    Q_INVOKABLE bool isSelected(int i, int revision = 0) const;
+    Q_INVOKABLE void toggle(int i, bool range);
+    Q_INVOKABLE void selectAll();
+    Q_INVOKABLE void clearSelection();
+
+    Q_INVOKABLE void showInFolder(int i) const;
+    Q_INVOKABLE void copyPath(int i) const;
+
+signals:
+    void scopeChanged();
+    void viewChanged();
+    void themeChanged();
+    void layoutChanged();
+    void treesChanged();
+    void albumsChanged();  // only when a row really changed, so typing a name is not interrupted
+    void foldersChanged();
+    void selectionChanged();
+    void scanChanged();
+
+private:
+    struct Scan;
+    bool visible(const Picture &p) const;
+    void saveSettings();
+    void refresh();     // which pictures are shown
+    void relayout();    // where they are
+    void rebuildTrees();
+    void exportAlbums();
+    void take(std::vector<Picture> batch);
+    void finish(const std::shared_ptr<Scan> &scan);
+    std::vector<int> albumAndInside(int id) const;
+    std::vector<int> chosen(int index) const;
+    const Picture *at(int i) const;
+
+    QString m_data, m_problem;
+    std::unique_ptr<QSettings> m_settings;
+    Store m_store;
+    std::vector<Picture> m_all;
+    QHash<QString, int> m_byPath;
+    QHash<int, int> m_byId;
+    QStringList m_roots;
+    std::vector<Album> m_albums;
+    QHash<int, QSet<int>> m_inAlbum;
+
+    QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_theme;
+    TileLayout::Input m_in;
+    TileLayout m_layout;
+    std::vector<int> m_shown; // positions in m_all
+    QHash<int, int> m_place;  // id to position in m_shown
+    int m_revision = 0, m_total = 0, m_starred = 0, m_marks = 0, m_anchor = 0;
+    QVariantList m_albumRows, m_albumTree, m_folderRows;
+    QSet<QString> m_flipped;
+    QSet<int> m_selection;
+
+    QFileSystemWatcher m_watcher;
+    QTimer m_soon, m_rescan, m_save;
+    QFuture<void> m_work;
+    std::shared_ptr<Scan> m_scan;
+    bool m_scanning = false, m_again = false;
+    int m_scanned = 0;
+};

@@ -1,0 +1,207 @@
+#include "Grouping.h"
+#include "Library.h"
+#include "Metadata.h"
+#include "Thumbnails.h"
+#include <QDateTime>
+#include <QImage>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimeZone>
+
+static qint64 ms(int y, int m, int d, int h = 12) { return QDateTime(QDate(y, m, d), QTime(h, 5), QTimeZone::UTC).toMSecsSinceEpoch(); }
+
+class CoreTests : public QObject
+{
+    Q_OBJECT
+    static void picture(const QString &path, int w = 60, int h = 40)
+    {
+        QDir().mkpath(QFileInfo(path).path());
+        QImage i(w, h, QImage::Format_RGB32);
+        i.fill(Qt::darkGreen);
+        QVERIFY(i.save(path));
+    }
+    static void settle(Library &l) { QTRY_VERIFY_WITH_TIMEOUT(!l.scanning(), 10000); }
+    static int find(Library &l, const QString &name)
+    {
+        for (int i = 0; i < l.count(); ++i)
+            if (l.info(i).value("name") == name) return i;
+        return -1;
+    }
+
+private slots:
+    void initTestCase() { Metadata::init(); }
+
+    void weekStartsOnMonday()
+    {
+        QCOMPARE(Grouping::title(ms(2027, 1, 3), Group::Week), "Week 53, 28 December 2026 to 3 January 2027");
+        QCOMPARE(Grouping::key(ms(2026, 12, 28), Group::Week), Grouping::key(ms(2027, 1, 3), Group::Week));
+        QVERIFY(Grouping::key(ms(2027, 1, 4), Group::Week) != Grouping::key(ms(2027, 1, 3), Group::Week));
+        QCOMPARE(Grouping::title(ms(2026, 7, 14, 9), Group::Hour), "14 July 2026, 9:00");
+    }
+
+    void tiles_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::addColumn<double>("gap");
+        QTest::addColumn<double>("size");
+        QTest::addColumn<bool>("grouped");
+        for (int m : {0, 1, 2})
+            for (double g : {0.0, 1.0, 6.0, 24.0})
+                for (double s : {0.4, 1.0, 2.4})
+                    for (bool b : {false, true}) QTest::addRow("mode %d gap %g size %g grouped %d", m, g, s, b) << m << g << s << b;
+    }
+    void tiles()
+    {
+        QFETCH(int, mode);
+        QFETCH(double, gap);
+        QFETCH(double, size);
+        QFETCH(bool, grouped);
+        std::vector<TileLayout::Item> items;
+        for (int i = 0; i < 400; ++i) items.push_back({i % 17 == 0 ? 6.0 : i % 5 == 0 ? 0.66 : 1.5, grouped ? i / 23 : 0});
+        TileLayout l;
+        l.build(items, {TileLayout::Mode(mode), 1048, gap, size, grouped});
+        const double pad = TileLayout::margin(TileLayout::Mode(mode), gap);
+        const auto &r = l.rects();
+        for (size_t i = 0; i < r.size(); ++i) {
+            QVERIFY(r[i].width() > 0 && r[i].height() > 0);
+            QVERIFY(r[i].left() >= pad - 0.01 && r[i].right() <= 1048 - pad + 0.01);
+            QVERIFY(r[i].bottom() <= l.length() - pad + 0.01);
+            if (i && r[i].top() == r[i - 1].top()) QCOMPARE(r[i].left() - r[i - 1].right(), gap);
+            else if (i) QVERIFY(r[i].top() >= r[i - 1].bottom());
+        }
+        QCOMPARE(int(l.headings().size()), grouped ? 18 : 0);
+        for (double y = 0; y < l.length(); y += 333) {
+            const auto [a, b] = l.visible(y, y + 800);
+            QVERIFY(b - a + 1 <= l.mostVisible(800));
+            for (int i = 0; i < int(r.size()); ++i) QCOMPARE(i >= a && i <= b, r[i].bottom() >= y && r[i].top() <= y + 800);
+        }
+    }
+
+    void arrowsMoveBetweenRows()
+    {
+        TileLayout l;
+        l.build(std::vector<TileLayout::Item>(20, {1.0, 0}), {TileLayout::Squares, 1048, 6, 1, false});
+        const int below = l.neighbour(1, 0, 1);
+        QCOMPARE(l.rects()[below].left(), l.rects()[1].left());
+        QCOMPARE(l.neighbour(below, 0, -1), 1);
+        QCOMPARE(l.neighbour(0, 0, -1), 0);
+        QCOMPARE(l.neighbour(19, 1, 0), 19);
+    }
+
+    void folderAlbumsAndReturn()
+    {
+        QTemporaryDir pics, data;
+        const QString root = QDir(pics.path()).absolutePath();
+        for (const char *n : {"a.png", "b.jpg", "Trip/c.jpg", "Trip/Day 1/d.jpg", ".hidden/x.jpg", "notes.txt.jpgx"})
+            if (QString(n).endsWith("x")) { QFile f(root + "/" + n); QVERIFY(f.open(QIODevice::WriteOnly)); }
+            else picture(root + "/" + n);
+        int inner = 0;
+        {
+            Library l(data.path());
+            l.addFolder(QUrl::fromLocalFile(root));
+            settle(l);
+            QCOMPARE(l.total(), 4);
+            QCOMPARE(l.folderRows().size(), 1);
+            l.flip("folder:" + root);
+            QCOMPARE(l.folderRows().size(), 2);
+            QCOMPARE(l.folderRows()[1].toMap()["count"].toInt(), 2);
+            l.setScope("folder:" + root + "/Trip");
+            QCOMPARE(l.count(), 2);
+            l.setScope("all");
+            l.setSearch("trip day");
+            QCOMPARE(l.count(), 1);
+            l.setSearch("");
+
+            const int top = l.createAlbum("Mountains", 0);
+            inner = l.createAlbum(" Tatras ", top);
+            l.addToAlbum(top, find(l, "a.png"));
+            l.addToAlbum(inner, find(l, "a.png"));
+            l.addToAlbum(inner, find(l, "c.jpg"));
+            QCOMPARE(l.albumRows()[0].toMap()["count"].toInt(), 2); // each picture once
+            QCOMPARE(l.albumRows()[1].toMap()["name"].toString(), "Tatras");
+            l.setScope(QString("album:%1").arg(top));
+            QCOMPARE(l.count(), 2);
+            l.star(find(l, "c.jpg"));
+            QCOMPARE(l.starredCount(), 1);
+            QVERIFY(QFile::exists(data.path() + "/albums.json"));
+        }
+        // The file goes away and comes back: star and album must survive it.
+        QVERIFY(QFile::rename(root + "/Trip/c.jpg", pics.path() + ".c.jpg"));
+        {
+            Library l(data.path());
+            settle(l);
+            QCOMPARE(l.total(), 3);
+            QCOMPARE(l.starredCount(), 0);
+        }
+        QVERIFY(QFile::rename(pics.path() + ".c.jpg", root + "/Trip/c.jpg"));
+        {
+            Library l(data.path());
+            settle(l);
+            QCOMPARE(l.total(), 4);
+            QCOMPARE(l.starredCount(), 1);
+            l.setScope(QString("album:%1").arg(inner));
+            QCOMPARE(l.count(), 2);
+            l.deleteAlbum(l.albumRows()[0].toMap()["id"].toInt());
+            QCOMPARE(l.albumRows().size(), 0);
+            QCOMPARE(l.scope(), "all");
+            QCOMPARE(l.total(), 4);
+            l.removeFolder(root);
+            QCOMPARE(l.total(), 0);
+        }
+        QVERIFY(QFile::exists(root + "/a.png"));
+    }
+
+    void selection()
+    {
+        QTemporaryDir pics, data;
+        for (int i = 0; i < 9; ++i) picture(pics.path() + QString("/%1.png").arg(i));
+        Library l(data.path());
+        l.addFolder(QUrl::fromLocalFile(pics.path()));
+        settle(l);
+        l.toggle(2, true); // Shift with nothing selected sets the start
+        l.toggle(5, true);
+        QCOMPARE(l.selected(), 4);
+        l.toggle(3, false);
+        QCOMPARE(l.selected(), 3);
+        QVERIFY(!l.isSelected(3));
+        l.selectAll();
+        QCOMPARE(l.selected(), 9);
+        l.setSearch("4.png");
+        QCOMPARE(l.selected(), 1); // what is hidden is not selected
+        l.setScope("starred");
+        QCOMPARE(l.selected(), 0);
+    }
+
+    void newFileAppears()
+    {
+        QTemporaryDir pics, data;
+        picture(pics.path() + "/a.png");
+        Library l(data.path());
+        l.addFolder(QUrl::fromLocalFile(pics.path()));
+        settle(l);
+        QCOMPARE(l.total(), 1);
+        picture(pics.path() + "/b.png");
+        QTRY_COMPARE_WITH_TIMEOUT(l.total(), 2, 8000);
+    }
+
+    void brokenPictureStays()
+    {
+        QTemporaryDir pics, data;
+        QFile f(pics.path() + "/broken.jpg");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("not a picture");
+        f.close();
+        Library l(data.path());
+        l.addFolder(QUrl::fromLocalFile(pics.path()));
+        settle(l);
+        QCOMPARE(l.total(), 1);
+        QVERIFY(!l.info(0)["readable"].toBool());
+        QString error;
+        QVERIFY(Thumbnails::decode(f.fileName(), 320, &error).isNull());
+        QVERIFY(!error.isEmpty());
+    }
+};
+
+QTEST_MAIN(CoreTests)
+#include "core_tests.moc"

@@ -1,0 +1,85 @@
+import QtQuick
+import QtTest
+
+// Drives the real window: bamboo-pictures --data <empty folder> --script tests/window.qml <folder with pictures>
+// Pictures of each step go to the data folder given in BAMBOO_SHOTS (current folder by default).
+TestCase {
+    id: t
+    required property var app
+    property int failed: 0
+    name: "window"
+    when: false
+    function check(ok, what) { console.info((ok ? "ok    " : "FAIL  ") + what); if (!ok) ++failed }
+    function shot(name) { shots.save("shot-" + name + ".png") }
+    function near(a, b) { return Math.abs(a - b) < 1.5 }
+    function tileAt(i) { const r = app.library.rect(i); return Qt.point(app.gallery.x + r.x + r.width / 2, app.gallery.y + r.y + r.height / 2) }
+    function click(i, mod) { const p = tileAt(i); mouseClick(app.contentItem, p.x, p.y, Qt.LeftButton, mod ?? Qt.NoModifier); wait(60) }
+    function tileOf(item, i) { for (const c of item.children ?? []) { if (c.objectName === "tile" && c.index === i) return c; const t = tileOf(c, i); if (t) return t } return null }
+    function unreadable(item) { // what the visible "Cannot be read" texts stand on
+        let out = []
+        for (const c of item.children ?? []) {
+            if (c.objectName === "unreadable" && c.visible) { const t = c.parent; out.push([t.index, t.pic.name, t.pic.readable, String(t.children[2].source), t.children[2].failed, t.children[2].ready]) }
+            out = out.concat(unreadable(c))
+        }
+        return out
+    }
+    function key(k, mod) { keyClick(k, mod ?? Qt.NoModifier); wait(40) }
+
+    Timer { interval: 300; running: true; onTriggered: { try { t.run() } catch (e) { t.check(false, "exception " + e + " " + e.stack) } console.info(t.failed ? "FAILED " + t.failed : "ALL PASSED"); Qt.exit(t.failed ? 1 : 0) } }
+
+    function run() {
+        const lib = app.library, view = app.viewer
+        for (let i = 0; i < 100 && (lib.scanning || !lib.count); ++i) wait(100)
+        app.requestActivate(); wait(900)
+        check(lib.count > 20, "pictures were read: " + lib.count)
+        shot("tiles")
+        const p = tileAt(1); mouseMove(app.contentItem, p.x, p.y); wait(100); shot("hover")
+
+        mouseClick(app.contentItem, p.x, p.y); wait(30)
+        check(view.active && view.grow > 0 && view.grow < 1, "opening is animated: " + view.grow.toFixed(2)); shot("opening")
+        wait(400); check(view.grow === 1, "open"); wait(600); shot("open")
+        mouseClick(app.contentItem, 640, 400); wait(300); check(view.bare, "a click hides the controls"); shot("bare")
+        mouseClick(app.contentItem, 640, 400); wait(250); check(!view.bare, "the next click shows them")
+        mouseWheel(app.contentItem, 800, 300, 0, 480); wait(50); check(view.zoom > 1.2, "wheel zooms: " + view.zoom.toFixed(2)); shot("zoom")
+        mouseDrag(app.contentItem, 640, 400, 80, 60); wait(50); check(!view.bare && (view.shift.x !== 0 || view.shift.y !== 0), "dragging moves the picture and keeps the controls")
+        key(Qt.Key_Right); check(view.index === 2 && view.zoom === 1, "right arrow")
+        key(Qt.Key_I); wait(200); shot("details"); key(Qt.Key_Escape); check(view.active, "Escape closes the details first")
+        key(Qt.Key_S); check(lib.starredCount === 1, "star from the viewer")
+        key(Qt.Key_Escape); wait(450); check(!view.active, "closed"); check(app.gallery.activeFocus, "focus is back")
+
+        click(0, Qt.ControlModifier); click(3, Qt.ShiftModifier); check(lib.selected === 4, "Shift range: " + lib.selected); shot("selected")
+        key(Qt.Key_Escape); check(lib.selected === 0, "Escape clears")
+        key(Qt.Key_A, Qt.ControlModifier); check(lib.selected === lib.count, "Ctrl+A"); key(Qt.Key_Escape)
+
+        const a = lib.createAlbum("Mountains", 0), b = lib.createAlbum("Tatras", a)
+        click(1, Qt.ControlModifier); click(3, Qt.ControlModifier); lib.addToAlbum(b, -1); lib.clearSelection()
+        lib.scope = "album:" + a; wait(80); shot("album0"); check(lib.count === 2, "an album shows the albums inside it"); wait(400); check(unreadable(app.gallery).length === 0, "no good picture is called unreadable: " + JSON.stringify(unreadable(app.gallery))); shot("album")
+        app.sidebar.newAlbum(a); wait(80); check(app.sidebar.typing, "name field has the focus")
+        for (const k of [Qt.Key_R, Qt.Key_Y, Qt.Key_S, Qt.Key_Y]) keyClick(k)
+        shot("naming"); key(Qt.Key_Return); check(lib.albumTree.length === 3, "album made by typing"); check(lib.starredCount === 1, "typing S in a name does not star")
+        app.sidebar.newAlbum(0); wait(60); key(Qt.Key_Escape); check(lib.albumTree.length === 3 && !app.sidebar.typing, "Escape cancels a name")
+        lib.scope = "all"; wait(50)
+
+        for (const g of ["hour", "day", "week", "month", "year"]) { lib.group = g; wait(120); check(lib.headingCount > 0, g + ": " + lib.headingCount + " groups") }
+        lib.group = "month"; wait(300); shot("months")
+        for (const m of ["squares", "list", "film"]) { lib.mode = m; wait(500); shot(m); click1(m) }
+        lib.group = "none"; lib.mode = "tiles"; wait(100)
+        lib.gap = 0; app.settings.visible = true; wait(300); shot("gap0"); app.settings.visible = false
+        lib.gap = 6
+
+        app.gallery.resizeTiles(0.5, 400, 300); wait(300); shot("small")
+        const y = 300, lib2 = lib, i0 = lib.firstVisible(y, y)
+        app.gallery.resizeTiles(1.4, 400, y); check(lib.tileSize > 0.6, "pinch changes the size: " + lib.tileSize.toFixed(2)); lib.tileSize = 1
+        app.sidebar.find(); wait(50); for (const k of [Qt.Key_P, Qt.Key_1]) keyClick(k); wait(300)
+        check(lib.count > 0 && lib.count < lib.total, "search: " + lib.count); key(Qt.Key_Escape); check(lib.count === lib.total, "Escape clears the search")
+        lib.theme = "light"; wait(300); shot("light"); lib.theme = "dark"
+        lib.scope = "starred"; wait(200); check(lib.count === 1, "starred")
+        lib.scope = "all"
+    }
+    function click1(m) { // opening and closing works in every view
+        const view = app.viewer
+        app.gallery.openPicture(m === "film" ? app.gallery.current : 5); wait(100)
+        const from = view.from; check(from.width > 10 && from.x >= 232 && from.y >= -1, m + ": opens from its tile"); wait(400); check(view.grow === 1, m + ": open")
+        view.step(1); view.close(); wait(450); check(!view.active, m + ": closed")
+    }
+}

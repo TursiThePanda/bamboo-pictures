@@ -1,0 +1,114 @@
+#include "Thumbnails.h"
+#include <QColorSpace>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QDirIterator>
+#include <QFileInfo>
+#include <QImageReader>
+#include <QSaveFile>
+#include <algorithm>
+#include <memory>
+
+namespace {
+class Response : public QQuickImageResponse
+{
+public:
+    QImage image;
+    QString problem;
+    std::shared_ptr<std::atomic<bool>> stop = std::make_shared<std::atomic<bool>>(false);
+    QQuickTextureFactory *textureFactory() const override { return QQuickTextureFactory::textureFactoryForImage(image); }
+    QString errorString() const override { return problem; }
+    void cancel() override { *stop = true; }
+};
+}
+
+Thumbnails::Thumbnails(const QString &folder) : m_folder(folder)
+{
+    QDir().mkpath(folder);
+    m_small.setMaxThreadCount(std::max(2, QThread::idealThreadCount() - 2));
+    m_large.setMaxThreadCount(2);
+}
+
+Thumbnails::~Thumbnails()
+{
+    m_small.clear();
+    m_large.clear();
+    m_small.waitForDone();
+    m_large.waitForDone();
+}
+
+QString Thumbnails::url(bool full, int pixels, qint64 modified, const QString &path)
+{
+    const QByteArray p = path.toUtf8().toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+    return QStringLiteral("image://picture/%1/%2/%3/%4").arg(full ? u'f' : u't').arg(pixels).arg(modified).arg(QLatin1StringView(p));
+}
+
+QImage Thumbnails::decode(const QString &path, int pixels, QString *error)
+{
+    QImageReader reader(path);
+    reader.setDecideFormatFromContent(true);
+    reader.setAutoTransform(true);
+    const QSize size = reader.size();
+    if (size.isValid() && std::max(size.width(), size.height()) > pixels)
+        reader.setScaledSize(size.scaled(pixels, pixels, Qt::KeepAspectRatio).expandedTo({1, 1}));
+    QImage image = reader.read();
+    if (image.isNull()) {
+        if (error) *error = reader.errorString();
+        return {};
+    }
+    if (std::max(image.width(), image.height()) > pixels) image = image.scaled(pixels, pixels, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    if (image.colorSpace().isValid() && image.colorSpace() != QColorSpace(QColorSpace::SRgb)) image.convertToColorSpace(QColorSpace(QColorSpace::SRgb));
+    image.convertTo(image.hasAlphaChannel() ? QImage::Format_RGBA8888_Premultiplied : QImage::Format_RGBX8888);
+    return image;
+}
+
+QQuickImageResponse *Thumbnails::requestImageResponse(const QString &id, const QSize &)
+{
+    auto *response = new Response;
+    const QStringList part = id.split(u'/');
+    const bool full = part.value(0) == u"f";
+    const int pixels = std::clamp(part.value(1).toInt(), 16, 16384);
+    const QString path = QString::fromUtf8(QByteArray::fromBase64(part.value(3).toLatin1(), QByteArray::Base64UrlEncoding));
+    const QByteArray key = QCryptographicHash::hash(("1/" + id).toUtf8(), QCryptographicHash::Sha1).toHex();
+    const QString base = m_folder + u'/' + QLatin1StringView(key.first(2));
+
+    // The newest request goes first: after a fast scroll the visible tiles must not wait for those already gone.
+    (full ? m_large : m_small).start([=, stop = response->stop] {
+        if (!*stop) {
+            const QString file = base + u'/' + QLatin1StringView(key);
+            if (!full) {
+                QImageReader cached(file);
+                cached.setDecideFormatFromContent(true);
+                if (QFile::exists(file)) response->image = cached.read();
+            }
+            if (response->image.isNull()) {
+                response->image = decode(path, pixels, &response->problem);
+                if (!full && !response->image.isNull()) {
+                    QDir().mkpath(base);
+                    QSaveFile out(file);
+                    if (out.open(QIODevice::WriteOnly) && response->image.save(&out, response->image.hasAlphaChannel() ? "PNG" : "JPEG", response->image.hasAlphaChannel() ? -1 : 88))
+                        out.commit();
+                }
+            }
+        }
+        emit response->finished();
+    }, m_turn++);
+    return response;
+}
+
+void Thumbnails::prune(const QString &folder, qint64 limit)
+{
+    std::vector<QFileInfo> files;
+    qint64 sum = 0;
+    for (QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
+        files.push_back(it.nextFileInfo());
+        sum += files.back().size();
+    }
+    if (sum <= limit) return;
+    std::sort(files.begin(), files.end(), [](const QFileInfo &a, const QFileInfo &b) { return a.lastModified() < b.lastModified(); });
+    for (const QFileInfo &f : files) {
+        if (sum <= limit * 9 / 10) break;
+        if (QFile::remove(f.filePath())) sum -= f.size();
+    }
+}

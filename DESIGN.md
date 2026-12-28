@@ -1,0 +1,374 @@
+# Bamboo Pictures: design proposal
+
+Status 2026-12-28: proposal, nothing decided beyond the section "Decided by David", no code.
+Facts were checked on 2026-12-28 unless marked "to verify".
+
+## Goal
+
+A free photo app for macOS, Windows and Linux that does one chain well: get pictures off a phone or
+card, put them in order, fix them quickly, and store them safely in several places. It is a sibling
+of Bamboo Files, not a replacement for its picture viewer.
+
+## Decided by David (2026-12-28)
+
+- Name: Bamboo Pictures.
+- Technology: Qt 6 with C++, built on Mothership, Windows in the Windows VM on carrier. Not in Rust as a whole;
+  the separate decoding process in Rust stays a later option.
+- The code lives only on the home Forgejo for now, not on GitHub. The working copy is on the NAS, so every
+  machine and the Windows VM reach it.
+- Licence: GPL-3.0-or-later, the same as Bamboo Files.
+- When the app is made public, it goes into the same lists as Bamboo Files (see Publishing).
+- Multiplatform from the start: macOS, Windows, Linux. Android may come later as a separate app.
+- Albums, import from devices including Android phones, simple editing.
+- Upload to Immich, backup to network storage and local folders.
+- Cloud services (Google Photos, iCloud, Dropbox and similar) go through the provider's own app,
+  which the user installs, as in Bamboo Files. No provider API connections.
+- Immich is a two-way client: browsing the server library and basic management of pictures and albums.
+- Look: main panel on the left with albums, favourite places, cloud services and a Settings button at
+  the bottom. The rest of the window is pictures. No header, no footer on the Mac. Windows and Linux
+  have a normal window header with the name and the window buttons.
+- Several pictures at once: rotate, and resize by percent.
+- Grouping by date: hour, day, week, month, year.
+- Default view: tiles laid out by each picture's shape, with a thin gap. Other views can be chosen.
+- Pointing at a picture shows its file name and path.
+- On the Mac the area behind the pictures is frosted glass.
+
+## What already exists
+
+| App | Platforms | Local folders, albums | Phone import | Immich | Editing | Price |
+|---|---|---|---|---|---|---|
+| digiKam 9.2 | macOS, Windows, Linux | yes | yes (Image Capture, WPD, gPhoto2) | export only | large | free |
+| Lap | macOS, Windows, Linux | yes | not mentioned | not mentioned | crop, rotate, basic adjustments | free, GPL-3.0-or-later |
+| Semblense | macOS 26+ | Immich library only | not mentioned | full client | crop, rotate, flip | 12.99 EUR once, RAW by subscription |
+
+The free space between them is narrow: the whole chain in one app that is simple to use. digiKam
+covers most of the list on paper, so Bamboo Pictures has to win on simplicity, on verified import and
+backup, and on a real Immich connection. More editing filters would not set it apart.
+
+## Principles
+
+1. Files stay ordinary files in ordinary folders. No closed library package. Uninstalling the app
+   leaves everything readable.
+2. An album is a list of references. Adding a picture to an album never moves or copies the file.
+3. Picture data of an original is never rewritten by an edit. Edits are saved beside the picture, export
+   makes a new file. The only exceptions are the orientation mark and a resize where the user picks
+   "Replace the originals".
+4. Nothing is deleted from a phone until a copy has been read back and its checksum compared.
+5. Backup is one-way and never deletes at the destination. Deleting locally does not reach the backup.
+   Immich as a client is separate: what is changed or deleted in the server library changes on the server.
+6. Deleting means the system Trash, with Undo.
+
+## Functions
+
+"D" = David's request, "C" = proposed by Claude.
+
+### Library and albums
+
+- D: browse folders, all three systems. Folders are watched, new pictures appear by themselves.
+- D: albums inside albums, any names, any depth (David, 2026-12-28): Mountains, inside it Tatras. An album
+  also shows the pictures of the albums inside it; the count covers them, each picture once (proposal).
+  Own cover and own order. Deleting an album never deletes pictures; the app says which inner albums go too.
+- C: smart albums (camera, date, rating, file type, "not backed up anywhere").
+- D: grouping by date taken: hour, day, week (starts on Monday, ISO number), month, year or none. It
+  works in every view. A picture without a date taken uses the file date and says so.
+- C: favourites, 0 to 5 stars, tags, pick / reject for quick culling.
+- C: ratings and tags written to XMP sidecars, so other apps can read them. Immich 3.4.2 accepts a
+  sidecar with the upload (`sidecarData`).
+- C: search by name, date, camera, place, tag.
+- C: folders excluded from the library and from every upload, set once. Off-limits folders must not
+  leak into Immich or a cloud by accident.
+- C: RAW + JPEG, bursts and edited versions shown as one stack.
+- C, later: duplicates and similar pictures, map, faces. Faces and smart search come from Immich when
+  it is connected; no own recognition models in the first versions.
+
+### Import
+
+- D: Android phone over USB, camera, memory card, USB disk, folder.
+- C: only new pictures are offered. History keeps the checksum, so a renamed or moved picture is not
+  imported twice.
+- D (2026-12-28): click the device, select pictures, Import, then choose where to and whether to convert.
+  Where to: folder, NAS, cloud folder, Immich album, one or several at once. At least one is required.
+- D: conversion during import, off by default. Then a choice: converted and originals (default), or
+  converted only. The phone is never changed.
+- C: destination by template (`2026/2026-12 Name/`), renaming by date, album assigned on import.
+- C: copy to two places at once (computer and NAS).
+- C: "Free up phone" as a separate step after a verified copy. The app shows what goes and where the
+  copies are; cloud folders do not count as a verified copy (see Backup).
+- C: motion photos and HDR gain maps from the Pixel are copied byte for byte.
+- C, later: import over Wi-Fi without a cable.
+
+### Editing
+
+- D: simple edits: crop, straighten, rotate, flip, exposure, highlights, shadows, contrast, white
+  balance, saturation, sharpness, automatic correction.
+- D: several pictures at once: rotate, resize by percent. Resize saves copies by default; replacing
+  puts the originals in the Trash. Over 100 % warns that no detail is added.
+- C: rotation of JPEG, HEIC, PNG and TIFF changes only the orientation mark, so nothing is lost, as in
+  Bamboo Files. This is the one edit written into the file itself.
+- C: before / after, copy and paste edits to more pictures, own presets.
+- C: cover faces, plates and other private things with a solid block or strong pixelation; export removes GPS on request.
+- D (2026-12-28): convert to another format, one picture or many: JPEG, HEIC, AVIF, WebP, PNG, TIFF, with
+  quality for the lossy ones. Copies beside the originals by default; replacing puts the originals in
+  the Trash. Date, place and camera details are kept unless switched off. RAW is a source only.
+  To verify: writing HEIC on Windows and Linux (encoder and its licence), keeping HDR per format.
+- C: export presets (web, e-mail, original), size, format, quality.
+- C, later: spot removal, RAW development, local adjustments.
+- Not planned: layers, generative editing.
+- To verify: editing a picture with an HDR gain map must not silently drop the HDR part. Until that is
+  solved the editor has to say so.
+
+### Backup and sharing
+
+A destination is one of three kinds. Each picture shows its state for each destination.
+
+| Kind | Examples | What the app can honestly say |
+|---|---|---|
+| Verified | local folder, external disk, SMB / NFS share | "Stored and verified": the copy was read back |
+| Confirmed by server | Immich | "Stored on the server": the server answered with its asset id, checksum matches |
+| Handed over | folder of Dropbox, OneDrive, Google Drive, iCloud Drive | "Handed to Dropbox": the app cannot see whether the upload finished |
+
+- Rules: this album or folder goes to these destinations, now or automatically.
+- A queue that survives a restart, pause, retry, and a list of what failed and why.
+- Later: SFTP, S3.
+
+### Immich (checked against the API definition of 3.4.2, the version on David's server)
+
+Two roles that must not be mixed: a destination for backup, and a library to browse and manage.
+
+Client (D):
+
+- Browse the timeline (`/timeline/buckets`, `/timeline/bucket`), albums, people, smart search
+  (`/search/smart`), with thumbnails kept on disk. `POST /sync/stream` keeps the local index current.
+- Create, rename and delete albums, add and remove pictures.
+- Star, rating, description, date, place, archive (`PUT /assets`, `PUT /assets/{id}`).
+- Delete to the trash of Immich and restore from it. Permanent deletion is left to the Immich web.
+- Download the original, upload by dropping pictures on the library or an album.
+- Without a connection the library can be viewed from the cache but not changed, in the first version.
+
+Upload:
+
+- `POST /assets/bulk-upload-check` first, by SHA-1, then `POST /assets`. Duplicates are not sent again.
+- An album on the computer can be paired with an album on the server. Immich 3.4.2 has no nested albums
+  (its album has no parent field, only tags have `parentId`). Each inner album becomes its own server
+  album named with the path, "Mountains / Tatras" (David, 2026-12-28). The tree itself stays in Bamboo
+  Pictures. Proposal: the pair is kept by the album id, so renaming or moving an album here renames it on
+  the server, and a new server album whose name has " / " is not turned into a tree without asking.
+- Server-side edits exist (`PUT /assets/{id}/edits`) but only crop, rotate and mirror, and they are
+  marked Beta. An edit with colour or light therefore goes up as a second picture and is joined with
+  its original as a stack.
+
+API key permissions: `asset.read`, `asset.view`, `asset.upload`, `asset.download`, `asset.update`,
+`asset.delete`, `album.read`, `album.create`, `album.update`, `album.delete`, `albumAsset.create`,
+`albumAsset.delete`, `stack.create`, `person.read`, `sync.stream`. For backup only, a key without the
+update and delete permissions is enough, and the app says which key it has.
+
+### AI through an MCP server
+
+D (2026-12-28): an MCP server, so an AI can classify and tag pictures, act on request, and sort by content
+on its own. Everything below is a proposal. Later stage: the library has to work first.
+
+How others do it: immich-photo-manager (MIT) and ImmichMCP (MIT) are MCP servers over an Immich library.
+The first sends thumbnails to the model (250 px, previews up to 1440 px, never originals), can tag, and
+deletes to the trash. The second needs `confirm: true` for destructive calls and runs bulk calls as a dry
+run by default. Both work on the server library only. Files on the computer are the part Bamboo Pictures adds.
+
+- Bamboo Pictures has no model of its own. It offers tools; the AI is whatever the user connects, in the
+  cloud or local. It needs a model that can see pictures.
+- Read tools: search, list albums and tags, details of a picture, a small preview.
+- Write tools: tags, description, rating, star, create an album (also inside another), add to and remove from
+  an album, rotate, resize, convert, Trash.
+- Off by default. The user picks the albums and folders the AI may see. Excluded folders are never visible,
+  not even their names.
+- Privacy: with a cloud AI the previews leave the computer. The app says so when the server is turned on.
+  Previews carry no GPS or camera data; place is a separate permission.
+- Tags and descriptions made by an AI are marked as such and can be removed at once. They are saved like
+  other tags, in the library and XMP sidecars.
+- Changes to many pictures: the tool returns a plan, Bamboo Pictures shows it and the user approves it in the
+  app. A `confirm` parameter alone is not enough, because the AI can fill it in itself. Every run is one
+  step in Undo and is written to a log.
+- No permanent deletion, no deletion from the phone, no change of backup rules or of Settings through MCP.
+- Sorting on its own: a rule such as "new imports: tag and suggest an album". MCP only answers calls, so
+  something has to start the AI, for example a scheduled task in the AI app. Results wait as suggestions
+  until the user trusts the rule and lets it act directly.
+- Text inside a picture or its metadata can carry instructions for the AI. The limits above therefore hold
+  in the app and do not rely on the model.
+- Connection: a small local helper over stdio that talks to the running app. No open network port.
+- To verify: how fast and how good local models are on a library of thousands of pictures, cost with a cloud model.
+
+### Cloud services through their own app
+
+| Service | macOS | Windows | Linux |
+|---|---|---|---|
+| Dropbox | own app, folder | own app, folder | own app, folder; officially only some distributions |
+| OneDrive | own app, folder | own app, folder | no official app; community client abraunegg/onedrive |
+| Google Drive | own app, folder | own app, folder | no official app (undated source, to verify) |
+| iCloud Drive | system folder | iCloud for Windows | no official app (to verify) |
+| iCloud Photos | add to the Photos library through PhotoKit (to verify with our signing) | folder "iCloud Photos" of iCloud for Windows | no |
+| Google Photos | see below | see below | see below |
+
+Google Photos does not fit the rule. Google ended the Google Photos backup in Drive for desktop on
+2026-08-10. What is left is "Back up folders" on photos.google.com: it watches a chosen folder, but
+only while the page is open, and sources mention only Chrome. Bamboo Pictures can prepare such a folder
+and explain the setup. Reading an existing Google Photos library is closed to other apps since
+2025-03-31; upload through the Library API still works but needs a sign-in to Google, so it is
+outside David's rule. iCloud Photos on Windows does not carry edits back: an edited picture goes in as
+a new file.
+
+## Technology
+
+Recommendation: Qt 6 with Qt Quick for the window, a C++ core, SQLite for the index.
+
+- One user interface for three systems, drawn on the GPU (Metal, Direct3D, OpenGL or Vulkan). The same
+  shaders that draw a slider's preview also make the export, so the result is the same everywhere.
+- Prior art: digiKam is a photo manager on Qt.
+- Licence: Qt under LGPL v3 fits an app under GPL-3.0-or-later.
+- Requirements of Qt 6.12: macOS 14.4+, Windows 10 1809+ (last Qt with Windows 10), Linux glibc 2.34+.
+
+Price of this choice: Bamboo Files is Swift with AppKit and SwiftUI. Its viewer, decoder and
+SFTP / FTP / S3 clients cannot be used. The design, texts, viewer behaviour, icons and test pictures can,
+and so can the phone helper built on libmtp. On a Mac the app will not look fully native.
+
+### Parts
+
+- Decoding in a separate process with as few rights as each system allows. Pictures are untrusted
+  input, and libheif alone had 89 security advisories in 2026 (as of October).
+- macOS: the system's ImageIO for HEIC and RAW. Windows and Linux: libvips, libheif, LibRaw.
+- Metadata and XMP: Exiv2 (GPL-2.0-or-later).
+- Phone: macOS and Linux libmtp, Windows the system's Windows Portable Devices. libmtp on Windows needs
+  a replaced driver, so it is not usable there.
+- Index: SQLite, with paths relative to a library root so a disk can move. It can always be rebuilt
+  from the files and sidecars, except albums, which are therefore also saved as a readable JSON file.
+- Edits: a sidecar in an own format with a version number, never in the original.
+- Passwords and keys: Keychain, Windows Credential Manager, Secret Service.
+
+## Look
+
+Icon: a picture in a bamboo frame (David, 2026-12-28), with the sprout, shades and background of the Bamboo
+Files icon. Drafts, light and dark: icon-drafts/. The final Mac icon should be a layered .icon like the one of
+Bamboo Files.
+
+Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (private to David).
+
+- Left panel, top to bottom: search, view switch, Group by, All Pictures and Starred, Albums,
+  Favourites, Storage (network and clouds), Immich, Devices, Settings. Sections fold, Settings stays in
+  sight. The same on all systems; on the Mac the window buttons are at its top.
+- Views: Tiles (default), Squares, List, Film strip (David, 2026-12-28). The panel can be hidden.
+- Film strip: one large picture, below it a strip of thumbnails. Left and Right move the choice, a click
+  on the large picture opens it. With grouping on, the strip carries the date headings.
+- Gaps: a slider in Settings > Appearance, 0 to 24 px (David, 2026-12-28). 0 is edge to edge. The margin
+  and the round corners follow the gap. Default 6 px with a 20 px margin (proposal). The change shows in
+  the library at once. At 0 the frosted glass stays only in the left panel and in unfilled rows.
+- With pictures selected, a bar floats at the bottom: rotate, Resize, Convert, Add to Album,
+  Trash. Export stays in the editor, where it writes the edited picture. The bar
+  goes away with the selection.
+- Selecting: the circle on a tile, or Cmd/Ctrl+click. Once something is selected a plain click selects too.
+  Shift+click selects everything from the last touched picture to this one (David, 2026-12-28); with
+  nothing selected it sets the start. Cmd+A / Ctrl+A selects all (David, 2026-12-28), in the search field
+  it selects the text. Esc clears. The same on the import screen, where imported pictures are skipped.
+- Opening a picture hides the left panel and shows only the picture. Sliders appear after Edit (David,
+  2026-12-28). Back, name and path float at the top left; previous, next, star, rotate, details,
+  Resize, Convert and Edit float at the bottom. Resize and Convert are the same as for a selection in the
+  library (David, 2026-12-28). Done in the editor returns to the picture.
+- Animation (David, 2026-12-28): the clicked picture grows from its place to the whole area while the
+  left panel slides out at the edge; going back plays it in reverse and ends on the tile of the picture
+  shown last. Edit slides the edit panel in from the right and the picture shrinks beside it; Done
+  reverses it. 0.28 s (approved by David), never blocks the next click, plays from the thumbnail until the
+  full picture is decoded, and is off when the system asks for reduced motion.
+- A click on the open picture hides the floating controls, the next click brings them back (David,
+  2026-12-28). They stay hidden while going to other pictures with the arrow keys. In the editor a
+  click hides nothing.
+- Zoom: pinch or mouse wheel (David, 2026-12-28), towards the pointer, 1x to 8x (proposal). A zoomed
+  picture is moved by dragging. Double click does not zoom, it would flash the controls. Proposal: two
+  fingers on a trackpad move the zoomed picture, only a pinch zooms; the mock-up cannot tell them apart.
+- Albums in the panel are a tree: an arrow folds an album, plus beside it makes an album inside, plus at the
+  heading makes a top one. Enter saves the name, Esc cancels. The list scrolls, Settings stays in sight.
+- Date groups always go one under another, also short ones (David, 2026-12-28).
+- Tiles: rows of equal height, each picture as wide as its shape needs.
+- Tile size: pinch over the tiles or squares changes it (David, 2026-12-28), also on the import screen. With
+  a mouse Ctrl or Cmd and the wheel, the plain wheel scrolls (proposal). The picture under the pointer
+  stays in place. The size is remembered (proposal). Needs thumbnails in more than one size.
+- A mark on a tile only when something needs attention (backup failed).
+- Frosted glass uses the material of macOS. Windows and Linux get a solid dark or light background:
+  Linux has no common way to do it that works on every desktop. Windows 11 could come later.
+- Windows and Linux: normal window header (David, 2026-12-28).
+- On the Mac, with no header, the window is moved by the empty part of the panel, and by the gap at the top edge.
+- Editor: neutral grey around the picture instead of glass, so colours are judged right.
+- Bamboo green only for selection and the main action.
+
+## Stages
+
+Every stage ends with a build David tries on all three systems.
+
+0. Trial, thrown away afterwards: a grid of 50 000 thumbnails, one exposure slider on the GPU, HEIC and
+   a listing of the Pixel over USB, on macOS, Windows and Linux. If the grid stutters or the phone does
+   not work, the technology choice is reopened here.
+1. 0.1 Look and sort: folders, viewer, albums, grouping by date, favourites, search.
+2. 0.2 Import: phone, card, folder, duplicates, verified copy.
+3. 0.3 Immich and backup: Immich library with basic management, upload, folders, NAS, cloud folders.
+4. 0.4 Edit: non-destructive edits, several pictures at once, export, stacks in Immich.
+5. 0.5 AI: MCP server, reading and tagging first, then albums and actions with approval.
+6. Later: smart albums, similar pictures, map, RAW development.
+
+Import and Immich come before editing because that is where existing apps leave a gap.
+
+### State of 0.1
+
+In: folders, tiles, squares, list, film strip, grouping, gap and tile size, albums inside albums, stars, search,
+selecting, viewer with animation and zoom, light and dark look. It writes nothing into picture folders.
+Put off: decoding in a separate process, sidecar files, frosted glass on the Mac.
+
+## Publishing
+
+Not before David says so. The lists need a public repository, so the rule "only on Forgejo" has to be lifted
+first. Lists where Bamboo Files is or was sent:
+
+- Homebrew: the own tap (needs a Mac build).
+- awesome-mac.
+- AlternativeTo.
+- open-source-mac-os-apps by serhii-londar.
+- awesome-swift-macos-apps does not fit: it takes Swift apps and this one is C++.
+
+All of these but AlternativeTo are for the Mac only. Windows and Linux need lists of their own, to be chosen then.
+
+## Rejected options and why
+
+- Swift for the Mac plus separate Windows and Linux apps: three user interfaces to write and test.
+- Tauri 2 (Lap uses it and proves it works): on Linux it depends on the WebKitGTK of the distribution,
+  so speed and picture handling vary between machines. Second choice if the Qt trial fails.
+- Flutter: its renderer runs on all three desktops, but no photo manager precedent was found and
+  the native parts (decoding, phone, colour) would be C++ anyway.
+- Extending the viewer in Bamboo Files: it would stay on the Mac and make a file manager heavier.
+- Provider APIs for clouds: against David's rule, plus sign-in verification and token upkeep.
+- Own closed library as in Apple Photos: ties pictures to the app.
+- Short date groups side by side in one row: would save room, David prefers them one under another.
+- Nested albums on Immich as one top album with all pictures: the division would be lost.
+- Two-way sync of folders and backups: a deletion or a bug spreads to all copies. Only Immich is two-way.
+
+## Open questions
+
+1. The Mac build: it has to be made on a Mac, and Qt is not installed there (David said no on 2026-12-28).
+2. Order of stages: import and backup before editing?
+3. Google Photos: a prepared folder with instructions, or leave it out?
+4. When a local picture is deleted, should the app offer to delete its copy on Immich too? Proposal: no.
+
+## Sources
+
+- Immich 3.4.2 API: https://raw.githubusercontent.com/immich-app/immich/v3.4.2/open-api/immich-openapi-specs.json
+- MCP specification 2026-07-28: https://modelcontextprotocol.io/specification/2026-07-28/server/tools
+- Immich MCP servers: https://github.com/drolosoft/immich-photo-manager, https://github.com/barryw/ImmichMCP
+- digiKam: https://www.digikam.org/about/features/
+- Lap: https://github.com/julyx10/lap
+- Semblense: https://semblense.ricobeck.de
+- Qt: https://doc.qt.io/qt-6/supported-platforms.html, https://doc.qt.io/qt-6/licensing.html
+- Tauri: https://v2.tauri.app/reference/webview-versions/
+- Flutter Impeller: https://docs.flutter.dev/perf/impeller
+- libheif: https://github.com/strukturag/libheif
+- libmtp on Windows: https://github.com/libmtp/libmtp/blob/master/README.windows.txt
+- Windows Portable Devices: https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/portable-devices-com-api
+- End of Google Photos backup in Drive: https://www.techrepublic.com/article/news-google-drive-google-photos-desktop-backup-change/
+- Google Photos folder backup on the web: https://9to5google.com/2024/10/18/google-photos-folder-backup/
+- Google Photos API changes: https://developers.google.com/photos/support/updates
+- iCloud Photos on Windows: https://support.apple.com/guide/icloud-windows/icw2c68705cc
+- Dropbox on Linux: https://help.dropbox.com/installs/dropbox-desktop-app-for-linux
+- OneDrive on Linux: https://github.com/abraunegg/onedrive/
+- Google Drive on Linux: https://itsfoss.com/cloud-services-linux/
