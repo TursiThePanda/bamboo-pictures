@@ -6,7 +6,7 @@
   ],
   "groups" : [
     {
-      "layers" : [ { "image-name" : "frame.png", "name" : "frame", "glass" : false, "position" : { "scale" : 0.8, "translation-in-points" : [ 0, 0 ] } } ],
+      "layers" : [ { "image-name" : "frame.png", "name" : "frame", "glass" : false, "position" : { "scale" : 0.88, "translation-in-points" : [ 0, 0 ] } } ],
       "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
       "translucency" : { "enabled" : false, "value" : 0.5 }
     }
