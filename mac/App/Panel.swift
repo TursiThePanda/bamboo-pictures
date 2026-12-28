@@ -6,7 +6,6 @@ import SwiftUI
 final class WindowState: ObservableObject {
     struct Naming: Equatable { var parent: Int; var rename = 0; var text = "" }
     @Published var naming: Naming?
-    @Published var settingsOpen = false
     @Published var searchFocus = 0
     @Published var note = ""
     @Published var albumsOpen = true
@@ -17,6 +16,8 @@ final class WindowState: ObservableObject {
     var addFolder: () -> Void = {}
     var askDelete: (TreeRow) -> Void = { _ in }
     var setGap: (Double) -> Void = { _ in }
+    var setTileSize: (Double) -> Void = { _ in }
+    var openSettings: () -> Void = {}
     private var fading: Task<Void, Never>?
 
     func say(_ t: String) {
@@ -135,9 +136,8 @@ struct Panel: View {
             .listStyle(.sidebar).scrollContentBackground(.hidden)
             VStack(alignment: .leading, spacing: 6) {
                 if library.scanning && library.scanned > 0 { Text("Reading pictures: \(library.scanned)").font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit() }
-                Button { state.settingsOpen.toggle() } label: { Label("Settings", systemImage: "gearshape").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                Button { state.openSettings() } label: { Label("Settings", systemImage: "gearshape").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
-                    .popover(isPresented: $state.settingsOpen, arrowEdge: .trailing) { SettingsCard(library: library, state: state) }
             }
             .padding(.horizontal, 18).padding(.bottom, 14)
         }
@@ -174,25 +174,6 @@ struct NameField: View {
             .onExitCommand { state.endNaming(false, library) }
             .onChange(of: focused) { if !focused { state.endNaming(true, library) } }
             .onAppear { DispatchQueue.main.async { focused = true } }
-    }
-}
-
-struct SettingsCard: View {
-    @ObservedObject var library: Library
-    let state: WindowState
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Appearance").font(.headline)
-            HStack { Text("Gaps between pictures"); Spacer(); Text(library.settings.gap == 0 ? "None, edge to edge" : "\(Int(library.settings.gap)) pt").foregroundStyle(.secondary).monospacedDigit() }
-            Slider(value: Binding(get: { library.settings.gap }, set: { state.setGap($0) }), in: 0...24).accessibilityLabel("Gaps between pictures")
-            Text("The margin and round corners follow the gap.").font(.callout).foregroundStyle(.secondary)
-            Button("Default Sizes") { library.setTileSize(1); state.setGap(6) }.disabled(library.settings.gap == 6 && library.settings.tileSize == 1)
-            Picker("Look", selection: Binding(get: { library.settings.theme }, set: { library.setTheme($0) })) {
-                Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark")
-            }
-            .pickerStyle(.segmented)
-        }
-        .padding(18).frame(width: 320)
     }
 }
 

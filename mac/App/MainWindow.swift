@@ -20,6 +20,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     static let panelWidth = 232.0
     let library: Library, thumbs: Thumbs, state = WindowState()
     let window: NSWindow
+    private(set) lazy var settings = SettingsWindow(library: library, state: state)
     let gallery: GalleryView, viewer: ViewerView
     private let root = FlippedView(), side = NSVisualEffectView(), back = NSVisualEffectView()
     private let bar: Floating, note: QuietHost, empty: Floating
@@ -64,6 +65,8 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         state.addFolder = { [weak self] in self?.addFolder(nil) }
         state.askDelete = { [weak self] in self?.askDelete($0) }
         state.setGap = { [weak self] in self?.gallery.setGap($0) }
+        state.setTileSize = { [weak self] s in if let self { self.gallery.keepingPlace { self.library.setTileSize(s) } } }
+        state.openSettings = { [weak self] in self?.openSettings(nil) }
         state.onNaming = { [weak self] in self?.viewer.close() }
         library.onError = { [weak self] text in
             guard let self else { return }
@@ -98,7 +101,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
 
     // MARK: Viewer
 
-    func openPicture(_ index: Int) { state.settingsOpen = false; viewer.open(index) }
+    func openPicture(_ index: Int) { viewer.open(index) }
     func tileFrame(_ index: Int) -> CGRect { gallery.convert(gallery.frameOf(index), to: viewer) }
     func viewerChanged(_ index: Int?) {
         gallery.opened = index
@@ -123,7 +126,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     func viewerControls(shown: Bool) {
         for k in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { window.standardWindowButton(k)?.animator().alphaValue = shown ? 1 : 0 }
     }
-    func escape() { if state.settingsOpen { state.settingsOpen = false } else { library.clearSelection() } }
+    func escape() { library.clearSelection() }
     func windowDidEnterFullScreen(_ n: Notification) { viewer.needsLayout = true }
     func windowDidExitFullScreen(_ n: Notification) { viewer.needsLayout = true }
 
@@ -157,7 +160,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = true
         p.message = "Choose folders with pictures. The pictures stay where they are."
         p.prompt = "Add"
-        p.beginSheetModal(for: window) { [weak self] r in if r == .OK { p.urls.forEach { self?.library.addFolder($0) } } }
+        p.beginSheetModal(for: settings.window.isKeyWindow ? settings.window : window) { [weak self] r in if r == .OK { p.urls.forEach { self?.library.addFolder($0) } } }
     }
     func askDelete(_ row: TreeRow) {
         let a = NSAlert(), inside = library.albumsInside(row.album)
@@ -167,9 +170,9 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         a.addButton(withTitle: "Cancel")
         a.beginSheetModal(for: window) { [weak self] r in if r == .alertFirstButtonReturn { self?.library.deleteAlbum(row.album) } }
     }
-    @objc func newAlbum(_ s: Any?) { viewer.close(); state.newAlbum() }
-    @objc func find(_ s: Any?) { viewer.close(); state.searchFocus += 1 }
-    @objc func openSettings(_ s: Any?) { viewer.close(); state.settingsOpen = true }
+    @objc func newAlbum(_ s: Any?) { window.makeKeyAndOrderFront(nil); viewer.close(); state.newAlbum() }
+    @objc func find(_ s: Any?) { window.makeKeyAndOrderFront(nil); viewer.close(); state.searchFocus += 1 }
+    @objc func openSettings(_ s: Any?) { settings.show(over: window) }
     @objc func setView(_ s: NSMenuItem) { library.setMode(TileLayout.Mode.allCases[s.tag]) }
     @objc func setGroup(_ s: NSMenuItem) { library.setGroup(Grouping.allCases[s.tag]) }
     @objc func larger(_ s: Any?) { scale(1.2) }

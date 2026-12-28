@@ -1,0 +1,116 @@
+import AppKit
+import SwiftUI
+
+/// Bamboo Pictures > Settings… (⌘,): a window of its own with icons on top, as in Bamboo Files.
+/// Changes show at once in the main window beside it.
+@MainActor
+final class SettingsWindow {
+    let window: NSWindow
+    private let tabs = Tabs()
+    static let width = 460.0
+
+    init(library: Library, state: WindowState) {
+        window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        tabs.tabStyle = .toolbar
+        func tab(_ title: String, _ symbol: String, _ view: some View) {
+            let c = NSHostingController(rootView: view.frame(width: Self.width).fixedSize(horizontal: false, vertical: true))
+            c.sizingOptions = [.preferredContentSize]
+            c.title = title
+            let i = NSTabViewItem(viewController: c)
+            i.label = title
+            i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            tabs.addTabViewItem(i)
+        }
+        tab("View", "eye", ViewSettings(library: library, state: state))
+        tab("Folders", "folder", FolderSettings(library: library, state: state))
+        window.contentViewController = tabs
+        window.toolbarStyle = .preference
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        window.tabbingMode = .disallowed
+    }
+
+    func show(over main: NSWindow) {
+        if !window.isVisible {
+            window.layoutIfNeeded()
+            let m = main.frame, s = window.frame.size
+            window.setFrameOrigin(CGPoint(x: m.midX - s.width / 2, y: m.maxY - 90 - s.height))
+        }
+        window.makeKeyAndOrderFront(nil)
+    }
+    func select(_ i: Int) { tabs.selectedTabViewItemIndex = i }
+}
+
+/// The window is named after the tab.
+private final class Tabs: NSTabViewController {
+    override func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: item)
+        view.window?.title = item?.label ?? ""
+    }
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        view.window?.title = tabViewItems[selectedTabViewItemIndex].label
+    }
+}
+
+private struct ViewSettings: View {
+    @ObservedObject var library: Library
+    let state: WindowState
+    var body: some View {
+        Form {
+            Section {
+                Picker("Appearance", selection: Binding(get: { library.settings.theme }, set: { library.setTheme($0) })) {
+                    Text("Same as the system").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
+            }
+            Section {
+                LabeledContent("Gaps between pictures") {
+                    HStack {
+                        Slider(value: Binding(get: { library.settings.gap }, set: { state.setGap($0) }), in: 0...24).accessibilityLabel("Gaps between pictures")
+                        Text(library.settings.gap == 0 ? "None" : "\(Int(library.settings.gap)) pt").foregroundStyle(.secondary).monospacedDigit().frame(width: 44, alignment: .trailing)
+                    }
+                }
+                LabeledContent("Size of tiles") {
+                    HStack {
+                        Slider(value: Binding(get: { library.settings.tileSize }, set: { state.setTileSize($0) }), in: 0.4...2.4).accessibilityLabel("Size of tiles")
+                        Text("\(Int((library.settings.tileSize * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 44, alignment: .trailing)
+                    }
+                }
+                Button("Default Sizes") { state.setTileSize(1); state.setGap(6) }.disabled(library.settings.gap == 6 && library.settings.tileSize == 1)
+            } footer: {
+                Text("The margin and the round corners follow the gap. Without a gap the pictures go from edge to edge. The size of tiles also changes with a pinch on the trackpad or with ⌘ and the mouse wheel.")
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+            }
+        }
+        .formStyle(.grouped).scrollDisabled(true)
+    }
+}
+
+private struct FolderSettings: View {
+    @ObservedObject var library: Library
+    let state: WindowState
+    var body: some View {
+        Form {
+            Section {
+                if library.roots.isEmpty { Text("No folders yet").foregroundStyle(.secondary) }
+                ForEach(library.roots, id: \.self) { path in
+                    LabeledContent {
+                        Button("Remove") { library.removeFolder(path) }.accessibilityLabel("Remove \(path)")
+                    } label: {
+                        Label { Text(verbatim: (path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle).help(path) } icon: { Image(systemName: "folder") }
+                    }
+                }
+                HStack {
+                    Button("Add Folder…") { state.addFolder() }
+                    Button("Look for New Pictures") { library.rescan() }.disabled(library.roots.isEmpty || library.scanning)
+                }
+            } footer: {
+                Text("Pictures stay where they are. A removed folder only leaves the library; its stars and albums come back when you add it again.")
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+            }
+        }
+        .formStyle(.grouped).scrollDisabled(true)
+    }
+}

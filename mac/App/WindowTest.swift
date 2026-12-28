@@ -158,19 +158,28 @@ final class WindowTest {
         l.scope = "album:\(a)"; check(l.count == 2, "the album shows its pictures"); await picture("album")
         l.scope = "all"; l.search = "nothing like this"; check(l.count == 0, "search"); await picture("nothing")
         l.search = ""
-        m.state.settingsOpen = true; await wait(0.8)
-        if let w = NSApp.windows.first(where: { $0 !== m.window && $0.isVisible && $0.className.contains("Popover") }) { check(true, "settings"); w.alphaValue = 0 } else { check(false, "settings open") }
-        m.state.settingsOpen = false
+        // Settings
+        let w = m.settings
+        w.window.alphaValue = 0
+        m.state.openSettings(); check(w.window.isVisible, "Settings opens a window"); await wait(0.5)
+        w.window.orderBack(nil)
+        let tall = w.window.frame.height
+        w.window.alphaValue = 1; await shot("settings-view", 0.3, w.window); w.select(1); await shot("settings-folders", 0.8, w.window); w.window.alphaValue = 0
+        check(w.window.frame.width == SettingsWindow.width && tall > 250 && w.window.frame.height != tall, "the window is as tall as the tab: \(tall) \(w.window.frame)")
+        check(w.window.title == "Folders", "the window is named after the tab: \(w.window.title)")
+        m.state.setTileSize(1.5); m.state.setGap(12); check(l.input.size == 1.5 && l.margin == 20 && l.input.gap == 12, "sliders change the tiles")
+        m.state.setTileSize(1); m.state.setGap(6)
+        w.window.close()
         l.setTheme("dark"); await picture("dark"); l.setTheme("light"); await picture("light"); l.setTheme("system")
         l.setGroup(.year); l.setMode(.film); await picture("film-year")
         click(g, CGPoint(x: g.bounds.midX, y: 300)); await until("the film strip opens") { v.active && !v.moving }
         key("\u{1b}", 53); await until("and closes") { !v.active }
     }
-    private func shot(_ name: String, _ after: Double = 0.7) async {
+    private func shot(_ name: String, _ after: Double = 0.7, _ w: NSWindow? = nil) async {
         await wait(after)
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        p.arguments = ["-x", "-o", "-l\(m.window.windowNumber)", out.appendingPathComponent(name + ".png").path]
+        p.arguments = ["-x", "-o", "-l\((w ?? m.window).windowNumber)", out.appendingPathComponent(name + ".png").path]
         try? p.run()
         while p.isRunning { await wait(0.02) }
     }

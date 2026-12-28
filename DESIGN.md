@@ -352,6 +352,7 @@ The Mac version (folder `mac/`, started 2026-12-28 after David said "start with 
   Display P3, so the wide colours of phones stay (Bamboo Files uses sRGB).
 - `App/`: tiles and viewer are AppKit with layers, made only for what is seen. The panel and the floating bars are
   SwiftUI with the system's glass.
+- Settings is a normal window with icons on top (View, Folders), as in Bamboo Files. A popover was tried and David did not like it.
 - Built by one script with `swiftc`, no Xcode project, as Bamboo Files. Signed ad hoc, not notarized.
 - 50,000 entries in the index: open 0.2 s, search 13 ms, new places of all tiles 1 ms (without decoding pictures).
 
