@@ -1,0 +1,81 @@
+import CoreServices
+import Foundation
+
+/// Looks through the folders on threads of its own.
+final class Scan: @unchecked Sendable {
+    let roots: [String]
+    private let known: [String: (Int, Int)]     // path to time and size
+    private let reader: ImageReading
+    private let lock = NSLock()
+    private var stopped = false
+    var stop: Bool { get { lock.withLock { stopped } } set { lock.withLock { stopped = newValue } } }
+
+    struct Result: Sendable { var seen: Set<String> = []; var skipped: [String] = [] }
+
+    init(roots: [String], known: [String: (Int, Int)], reader: ImageReading) { self.roots = roots; self.known = known; self.reader = reader }
+
+    static let never: Set<String> = ["@eaDir", "#recycle", "$RECYCLE.BIN", "System Volume Information"]
+
+    /// `found` gets new and changed pictures in batches.
+    func run(found: @escaping @Sendable ([Picture]) -> Void) -> Result {
+        var result = Result(), batch: [Picture] = []
+        func send() {
+            guard !batch.isEmpty, !stop else { return }
+            let part = batch
+            batch = []
+            let out = UnsafeMutableBufferPointer<Picture>.allocate(capacity: part.count)
+            _ = out.initialize(from: part)
+            nonisolated(unsafe) let slots = out
+            DispatchQueue.concurrentPerform(iterations: part.count) { i in
+                if !self.stop { slots[i] = Metadata.read(part[i], with: self.reader) }
+            }
+            let read = Array(out)
+            out.deinitialize(); out.deallocate()
+            if !stop { found(read) }
+        }
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .contentModificationDateKey, .fileSizeKey]
+        var todo = roots
+        while let folder = todo.popLast(), !stop {
+            // A folder that cannot be read (a disk that is not connected): what is inside stays as it was.
+            guard let entries = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder, isDirectory: true), includingPropertiesForKeys: Array(keys)) else {
+                result.skipped.append(folder)
+                continue
+            }
+            for entry in entries {
+                let name = entry.lastPathComponent
+                if name.hasPrefix(".") { continue }
+                guard let v = try? entry.resourceValues(forKeys: keys), v.isSymbolicLink != true else { continue }
+                let path = folder.hasSuffix("/") ? folder + name : folder + "/" + name
+                if v.isDirectory == true {
+                    if !Self.never.contains(name) && !name.hasSuffix(".photoslibrary") { todo.append(path) }
+                    continue
+                }
+                guard v.isRegularFile == true, Metadata.suffixes.contains(entry.pathExtension.lowercased()) else { continue }
+                result.seen.insert(path)
+                let time = Int(((v.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000).rounded(.down)), size = v.fileSize ?? 0
+                if let k = known[path], k == (time, size) { continue }
+                batch.append(Picture(path: path, modified: time, bytes: size))
+                if batch.count >= 200 { send() }
+            }
+        }
+        send()
+        return result
+    }
+}
+
+/// Tells when something inside the folders changes.
+final class FolderWatch {
+    private var stream: FSEventStreamRef?
+    private let changed: @Sendable () -> Void
+
+    init(_ paths: [String], changed: @escaping @Sendable () -> Void) {
+        self.changed = changed
+        guard !paths.isEmpty else { return }
+        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        stream = FSEventStreamCreate(nil, { _, info, _, _, _, _ in
+            Unmanaged<FolderWatch>.fromOpaque(info!).takeUnretainedValue().changed()
+        }, &context, paths as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1, FSEventStreamCreateFlags(kFSEventStreamCreateFlagWatchRoot))
+        if let stream { FSEventStreamSetDispatchQueue(stream, .main); FSEventStreamStart(stream) }
+    }
+    deinit { if let stream { FSEventStreamStop(stream); FSEventStreamInvalidate(stream); FSEventStreamRelease(stream) } }
+}

@@ -1,0 +1,416 @@
+import Combine
+import Foundation
+
+/// The pictures, what is shown of them and where. Same behaviour as ../src/Library.cpp.
+@MainActor
+final class Library: ObservableObject {
+    struct Settings: Codable, Equatable {
+        var mode = "tiles", group = "none", theme = "system"
+        var gap = 6.0, tileSize = 1.0
+        var flipped: Set<String> = []
+    }
+
+    let data: URL
+    let reader: ImageReading
+    private var store: Store?
+    private var all: [Picture] = []
+    private var haystack: [[UInt8]] = []     // for the search, same order as `all`
+    private var inRoots: [Bool] = []
+    private var byPath: [String: Int] = [:]
+    private var byId: [Int: Int] = [:]
+    private var albums: [Album] = []
+    private var inAlbum: [Int: Set<Int>] = [:]
+    private var shown: [Int] = []           // positions in `all`
+    private var place: [Int: Int] = [:]     // id to position in `shown`
+    private var anchor = 0
+    private var scan: Scan?
+    private var again = false
+    private var watch: FolderWatch?
+    private var soon: Task<Void, Never>?, saving: Task<Void, Never>?, rescanning: Task<Void, Never>?
+
+    @Published private(set) var problem = ""
+    @Published private(set) var roots: [String] = []
+    @Published private(set) var total = 0
+    @Published private(set) var starredCount = 0
+    @Published private(set) var albumRows: [TreeRow] = []    // what the panel shows
+    @Published private(set) var albumTree: [TreeRow] = []    // all albums, for menus
+    @Published private(set) var folderRows: [TreeRow] = []
+    @Published private(set) var selection: Set<Int> = []     // ids
+    @Published private(set) var scanning = false
+    @Published private(set) var scanned = 0
+    @Published private(set) var settings = Settings()
+
+    private(set) var layout = TileLayout()
+    private(set) var input = TileLayout.Input()
+
+    /// Pictures shown or their places changed.
+    let layoutChanged = PassthroughSubject<Void, Never>()
+    let scopeChanged = PassthroughSubject<Void, Never>()
+
+    @Published var scope = "all" { didSet { if scope != oldValue { anchor = 0; clearSelection(); refresh(); scopeChanged.send() } } }
+    @Published var search = "" { didSet { if search != oldValue { refresh(); scopeChanged.send() } } }
+
+    init(data: URL, reader: ImageReading) {
+        self.data = data
+        self.reader = reader
+        if let saved = try? Data(contentsOf: data.appendingPathComponent("settings.json")), let s = try? JSONDecoder().decode(Settings.self, from: saved) { settings = s }
+        input.mode = TileLayout.Mode(rawValue: settings.mode) ?? .tiles
+        input.gap = min(24, max(0, settings.gap))
+        input.size = min(2.4, max(0.4, settings.tileSize))
+        do {
+            let store = try Store(folder: data)
+            self.store = store
+            all = try store.pictures()
+            roots = try store.roots()
+            albums = try store.albums()
+            inAlbum = try store.albumPictures()
+        } catch {
+            problem = "\(error)"
+            store = nil
+            return
+        }
+        for (i, p) in all.enumerated() { byPath[p.path] = i; byId[p.id] = i }
+        haystack = all.map(Self.searchText)
+        rootsChanged()
+        rescan()
+    }
+
+    // MARK: Asking
+
+    var count: Int { shown.count }
+    var mode: TileLayout.Mode { input.mode }
+    var group: Grouping { Grouping(rawValue: settings.group) ?? .none }
+    var margin: Double { TileLayout.margin(input.mode, input.gap) }
+    var radius: Double { TileLayout.radius(input.gap) }
+    var scopeAlbum: Int { scope.hasPrefix("album:") ? Int(scope.dropFirst(6)) ?? 0 : 0 }
+    func picture(_ i: Int) -> Picture? { shown.indices.contains(i) ? all[shown[i]] : nil }
+    func index(of id: Int) -> Int? { place[id] }
+    func isSelected(_ i: Int) -> Bool { picture(i).map { selection.contains($0.id) } ?? false }
+    func headingTitle(_ h: TileLayout.Heading) -> String { picture(h.first).map { group.title($0.taken) } ?? "" }
+
+    // MARK: What is shown
+
+    /// Without upper case and accents, so "kocka" finds "Kočka".
+    private static func fold(_ s: String) -> [UInt8] { Array(s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).utf8) }
+    private static func searchText(_ p: Picture) -> [UInt8] {
+        let d = Grouping.day(p.taken)
+        return fold("\(p.path) \(p.camera) \(d.iso) \(d.text)")
+    }
+    private static func contains(_ text: [UInt8], _ word: [UInt8]) -> Bool {
+        text.withUnsafeBytes { t in word.withUnsafeBytes { w in memmem(t.baseAddress!, t.count, w.baseAddress!, w.count) != nil } }
+    }
+
+    private func refresh() {
+        let album: Set<Int>? = scope.hasPrefix("album:") ? albumAndInside(scopeAlbum).reduce(into: []) { $0.formUnion(inAlbum[$1] ?? []) } : nil
+        let folder = scope.hasPrefix("folder:") ? String(scope.dropFirst(7)) : nil
+        let starred = scope == "starred"
+        let words = search.split(whereSeparator: \.isWhitespace).map { Self.fold(String($0)) }.filter { !$0.isEmpty }
+        shown = all.indices.filter { i in
+            guard inRoots[i], !all[i].missing else { return false }
+            if starred && !all[i].starred { return false }
+            if let album, !album.contains(all[i].id) { return false }
+            if let folder, !isUnder(all[i].path, folder) { return false }
+            return words.allSatisfy { Self.contains(haystack[i], $0) }
+        }
+        let keys = all.map(\.taken)
+        shown.sort { keys[$0] != keys[$1] ? keys[$0] > keys[$1] : all[$0].path < all[$1].path }
+        place = Dictionary(uniqueKeysWithValues: shown.enumerated().map { (all[$1].id, $0) })
+        // A hidden picture must never stay selected, or an action would touch something nobody sees.
+        if !selection.isEmpty { let kept = selection.filter { place[$0] != nil }; if kept.count != selection.count { selection = kept } }
+        relayout()
+    }
+
+    private func relayout() {
+        let g = group
+        input.grouped = g != .none
+        layout = TileLayout(shown.map { .init(aspect: all[$0].aspect, group: g.key(all[$0].taken)) }, input)
+        layoutChanged.send()
+    }
+
+    private func set(_ change: (inout Settings) -> Void) {
+        var s = settings
+        change(&s)
+        guard s != settings else { return }
+        settings = s
+        input.mode = TileLayout.Mode(rawValue: s.mode) ?? .tiles
+        input.gap = s.gap
+        input.size = s.tileSize
+        saving?.cancel()
+        saving = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled { self?.saveSettings() }
+        }
+    }
+    func saveSettings() {
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? e.encode(settings).write(to: data.appendingPathComponent("settings.json"), options: .atomic)
+    }
+    func setMode(_ m: TileLayout.Mode) { guard m != mode else { return }; set { $0.mode = m.rawValue }; relayout() }
+    func setGroup(_ g: Grouping) { guard g != group else { return }; set { $0.group = g.rawValue }; relayout() }
+    func setGap(_ g: Double) { let v = min(24, max(0, g.rounded())); guard v != input.gap else { return }; set { $0.gap = v }; relayout() }
+    func setTileSize(_ s: Double) { let v = min(2.4, max(0.4, s)); guard v != input.size else { return }; set { $0.tileSize = v }; relayout() }
+    func setTheme(_ t: String) { set { $0.theme = t } }
+    func setPaneWidth(_ w: Double) {
+        guard w >= 1, w != input.width else { return }
+        input.width = w
+        if mode != .film { relayout() }
+    }
+
+    // MARK: Trees of the left panel
+
+    private func albumAndInside(_ id: Int) -> [Int] {
+        var out = [id], i = 0
+        while i < out.count { out += albums.filter { $0.parent == out[i] }.map(\.id); i += 1 }
+        return out
+    }
+    func albumsInside(_ id: Int) -> Int { albumAndInside(id).count - 1 }
+    func albumName(_ id: Int) -> String { albums.first { $0.id == id }?.name ?? "" }
+
+    private func rebuildTrees() {
+        var alive: Set<Int> = [], inFolder: [String: Int] = [:], stars = 0
+        for (i, p) in all.enumerated() where inRoots[i] && !p.missing {
+            alive.insert(p.id)
+            if p.starred { stars += 1 }
+            inFolder[p.folder, default: 0] += 1
+        }
+        if total != alive.count { total = alive.count }
+        if starredCount != stars { starredCount = stars }
+
+        var rows: [TreeRow] = [], tree: [TreeRow] = []
+        func addAlbums(_ parent: Int, _ depth: Int, _ seen: Bool) {
+            for a in albums where a.parent == parent {
+                let inside = albumAndInside(a.id)
+                let pictures = inside.reduce(into: Set<Int>()) { $0.formUnion(inAlbum[$1] ?? []) }.intersection(alive)
+                let key = "album:\(a.id)", open = !settings.flipped.contains(key)     // albums start open
+                let row = TreeRow(key: key, album: a.id, name: a.name, count: pictures.count, depth: depth, kids: inside.count > 1, open: open)
+                tree.append(row)
+                if seen { rows.append(row) }
+                addAlbums(a.id, depth + 1, seen && open)
+            }
+        }
+        addAlbums(0, 0, true)
+
+        var folders: [TreeRow] = []
+        for root in roots {
+            var sum: [String: Int] = [:], kids: [String: Set<String>] = [:]
+            for (folder, n) in inFolder where folder == root || isUnder(folder, root) {
+                var f = folder
+                while true {
+                    sum[f, default: 0] += n
+                    if f == root || f == "/" || f.isEmpty { break }
+                    let up = (f as NSString).deletingLastPathComponent
+                    kids[up, default: []].insert(f)
+                    f = up
+                }
+            }
+            func addFolders(_ f: String, _ depth: Int) {
+                let inside = (kids[f] ?? []).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                let key = "folder:" + f, open = settings.flipped.contains(key)     // folders start closed
+                folders.append(TreeRow(key: key, path: f, name: FileManager.default.displayName(atPath: f), count: sum[f] ?? 0, depth: depth, kids: !inside.isEmpty, open: open))
+                if open { for k in inside { addFolders(k, depth + 1) } }
+            }
+            addFolders(root, 0)
+        }
+        // Only real changes, so typing a name in the panel is not interrupted.
+        if rows != albumRows { albumRows = rows }
+        if tree != albumTree { albumTree = tree }
+        if folders != folderRows { folderRows = folders }
+    }
+
+    func flip(_ key: String) {
+        set { if $0.flipped.remove(key) == nil { $0.flipped.insert(key) } }
+        rebuildTrees()
+    }
+
+    // MARK: Albums, stars
+
+    /// Runs a change of the index; when it fails, says so and returns false, so memory and index stay alike.
+    private func write(_ work: (Store) throws -> Void) -> Bool {
+        guard let store else { return false }
+        do { try work(store); return true } catch { onError?("\(error)"); return false }
+    }
+    var onError: ((String) -> Void)?
+
+    private func albumsEdited() {
+        if let store, let a = try? store.albums() { albums = a }
+        rebuildTrees()
+        exportAlbums()
+    }
+
+    @discardableResult func createAlbum(_ name: String, parent: Int) -> Int {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var id = 0
+        guard !n.isEmpty, write({ id = try $0.addAlbum(n, parent: parent) }) else { return 0 }
+        if parent != 0 { set { $0.flipped.remove("album:\(parent)") } }
+        albumsEdited()
+        return id
+    }
+    func renameAlbum(_ id: Int, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty, write({ try $0.renameAlbum(id, n) }) else { return }
+        albumsEdited()
+    }
+    func deleteAlbum(_ id: Int) {
+        let gone = albumAndInside(id)
+        guard write({ try $0.deleteAlbums(gone) }) else { return }
+        for a in gone { inAlbum[a] = nil }
+        let wasShown = gone.contains(scopeAlbum)
+        albumsEdited()
+        if wasShown { scope = "all" }
+    }
+
+    /// nil = the selected pictures.
+    private func chosen(_ index: Int?) -> Set<Int> { index.map { picture($0).map { [$0.id] } ?? [] } ?? selection }
+
+    func addToAlbum(_ album: Int, _ index: Int? = nil) {
+        let ids = chosen(index)
+        guard write({ try $0.setInAlbum(album, ids, true) }) else { return }
+        inAlbum[album, default: []].formUnion(ids)
+        if scopeAlbum != 0 { refresh() }
+        rebuildTrees()
+        exportAlbums()
+    }
+    func removeFromAlbum(_ album: Int, _ index: Int? = nil) {
+        // The view of an album also shows the albums inside it, so the picture has to leave those too.
+        let ids = chosen(index)
+        for a in albumAndInside(album) where write({ try $0.setInAlbum(a, ids, false) }) { inAlbum[a]?.subtract(ids) }
+        refresh()
+        rebuildTrees()
+        exportAlbums()
+    }
+    func star(_ index: Int? = nil) {
+        let ids = chosen(index)
+        // One picture without a star is enough to give it to all.
+        let on = ids.contains { byId[$0].map { !all[$0].starred } ?? false }
+        guard !ids.isEmpty, write({ try $0.setStarred(ids, on) }) else { return }
+        for id in ids { if let i = byId[id] { all[i].starred = on } }
+        if scope == "starred" { refresh() } else { layoutChanged.send() }
+        rebuildTrees()
+    }
+
+    /// The index can be rebuilt from the files, the albums cannot. So they are also kept as readable text.
+    private func exportAlbums() {
+        func tree(_ parent: Int) -> [[String: Any]] {
+            albums.filter { $0.parent == parent }.map { a in
+                ["name": a.name, "pictures": (inAlbum[a.id] ?? []).compactMap { byId[$0].map { all[$0].path } }.sorted(), "albums": tree(a.id)]
+            }
+        }
+        if let d = try? JSONSerialization.data(withJSONObject: ["version": 1, "albums": tree(0)], options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+            try? d.write(to: data.appendingPathComponent("albums.json"), options: .atomic)
+        }
+    }
+
+    // MARK: Selection
+
+    /// With range everything from the last touched picture to this one is added. Without a start, this one becomes it.
+    func toggle(_ i: Int, range: Bool) {
+        guard let p = picture(i) else { return }
+        var s = selection
+        if range, !s.isEmpty, let from = place[anchor] {
+            for k in min(from, i)...max(from, i) { s.insert(all[shown[k]].id) }
+        } else if range || s.remove(p.id) == nil {
+            s.insert(p.id)
+        }
+        anchor = p.id
+        selection = s
+    }
+    func selectAll() { selection = Set(place.keys) }
+    func clearSelection() { if !selection.isEmpty { selection = [] } }
+
+    // MARK: Folders
+
+    private func rootsChanged() {
+        inRoots = all.map { p in roots.contains { isUnder(p.path, $0) } }
+        watch = FolderWatch(roots) { [weak self] in Task { @MainActor in self?.rescanSoon() } }
+        refresh()
+        rebuildTrees()
+    }
+    private func rescanSoon() {
+        rescanning?.cancel()
+        rescanning = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { self?.rescan() }
+        }
+    }
+    func addFolder(_ url: URL) {
+        let path = url.standardizedFileURL.path
+        var dir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &dir), dir.boolValue else { return }
+        if !roots.contains(path) {
+            guard write({ try $0.setRoot(path, true); roots = try $0.roots() }) else { return }
+            rootsChanged()
+        }
+        rescan()
+    }
+    func removeFolder(_ path: String) {
+        guard write({ try $0.setRoot(path, false); roots = try $0.roots() }) else { return }
+        rootsChanged()
+        let folder = String(scope.dropFirst(7))
+        if scope.hasPrefix("folder:"), folder == path || isUnder(folder, path) { scope = "all" }
+    }
+
+    func rescan() {
+        guard scan == nil else { again = true; return }
+        guard store != nil, !roots.isEmpty else { return }
+        let s = Scan(roots: roots, known: Dictionary(uniqueKeysWithValues: all.map { ($0.path, ($0.modified, $0.bytes)) }), reader: reader)
+        scan = s
+        scanning = true
+        scanned = 0
+        Thread.detachNewThread { [weak self] in
+            let result = s.run { batch in DispatchQueue.main.async { MainActor.assumeIsolated { self?.take(batch) } } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.finish(s, result) } }
+        }
+    }
+    func stop() { scan?.stop = true; saving?.cancel(); saveSettings() }
+
+    private func take(_ found: [Picture]) {
+        var batch = found
+        guard write({ try $0.save(&batch) }) else { scan?.stop = true; return }
+        for p in batch {
+            if let i = byPath[p.path] {
+                all[i] = p
+                haystack[i] = Self.searchText(p)
+            } else {
+                byPath[p.path] = all.count
+                byId[p.id] = all.count
+                all.append(p)
+                haystack.append(Self.searchText(p))
+                inRoots.append(roots.contains { isUnder(p.path, $0) })
+            }
+        }
+        scanned += batch.count
+        if soon == nil {
+            soon = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(400))
+                self?.soon = nil
+                self?.refresh()
+                self?.rebuildTrees()
+            }
+        }
+    }
+
+    private func finish(_ s: Scan, _ result: Scan.Result) {
+        if !s.stop {
+            var gone: [Int] = [], back: [Int] = []
+            for i in all.indices {
+                let p = all[i]
+                guard s.roots.contains(where: { isUnder(p.path, $0) }), !result.skipped.contains(where: { isUnder(p.path, $0) }) else { continue }
+                let missing = !result.seen.contains(p.path)
+                if missing == p.missing { continue }
+                all[i].missing = missing
+                if missing { gone.append(p.id) } else { back.append(p.id) }
+            }
+            // Only marked, not removed: when the file comes back, its star and albums come back with it.
+            _ = write { try $0.setMissing(gone, true); try $0.setMissing(back, false) }
+            if !gone.isEmpty || !back.isEmpty || scanned > 0 {
+                soon?.cancel(); soon = nil
+                refresh()
+                rebuildTrees()
+            }
+        }
+        scan = nil
+        scanning = false
+        if again { again = false; rescan() }
+    }
+}

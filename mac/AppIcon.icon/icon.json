@@ -1,0 +1,15 @@
+{
+  "fill" : { "automatic-gradient" : "extended-srgb:0.77600,0.87800,0.65500,1.00000" },
+  "fill-specializations" : [
+    { "value" : { "automatic-gradient" : "extended-srgb:0.77600,0.87800,0.65500,1.00000" } },
+    { "appearance" : "dark", "value" : { "automatic-gradient" : "extended-srgb:0.13700,0.29400,0.13300,1.00000" } }
+  ],
+  "groups" : [
+    {
+      "layers" : [ { "image-name" : "frame.png", "name" : "frame", "glass" : false, "position" : { "scale" : 0.8, "translation-in-points" : [ 0, 0 ] } } ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    }
+  ],
+  "supported-platforms" : { "squares" : "shared" }
+}

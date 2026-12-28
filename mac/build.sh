@@ -1,0 +1,39 @@
+#!/bin/sh
+# Builds "Bamboo Pictures.app" for Apple silicon, macOS 26 or newer. Needs Xcode, nothing else.
+#   mac/build.sh [--test] [folder]     default folder: ~/.local/share/ailurus/bamboo-pictures-mac
+# --test builds and runs the tests of the core and makes "Bamboo Pictures Test.app", which holds the test of the window
+# and has an id, settings and a library of its own.
+set -eu
+SRC=$(cd "$(dirname "$0")" && pwd)
+TEST=0
+[ "${1:-}" = --test ] && { TEST=1; shift; }
+OUT=${1:-$HOME/.local/share/ailurus/bamboo-pictures-mac}
+VERSION=0.1.0
+ID=cz.red-panda.bamboo-pictures NAME="Bamboo Pictures" FLAGS=
+[ $TEST = 1 ] && { ID=$ID.test; NAME="Bamboo Pictures Test"; FLAGS="-D TESTING"; }
+# The compiler reads a local copy: over a network share it takes files for changed during the build.
+W="$OUT/work"; mkdir -p "$W"
+rsync -a --delete --exclude .DS_Store "$SRC/" "$W/src/"
+S="$W/src" T=arm64-apple-macos26.0
+APP="$OUT/$NAME.app"
+rm -rf "${APP:?}"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/XPCServices/Bamboo Decoder.xpc/Contents/MacOS"
+XPC="$APP/Contents/XPCServices/Bamboo Decoder.xpc"
+pids=
+swiftc -O -wmo -swift-version 6 -target $T $FLAGS -parse-as-library "$S"/Core/*.swift "$S"/App/*.swift "$S/Decoder/DecoderProtocol.swift" -o "$APP/Contents/MacOS/Bamboo Pictures" & pids="$pids $!"
+swiftc -O -wmo -swift-version 6 -target $T "$S"/Decoder/*.swift -o "$XPC/Contents/MacOS/Bamboo Decoder" & pids="$pids $!"
+(mkdir -p "$W/icon"; xcrun actool "$S/AppIcon.icon" --compile "$W/icon" --platform macosx --minimum-deployment-target 26.0 --app-icon AppIcon --target-device mac \
+    --output-partial-info-plist "$W/icon/partial.plist" >"$W/icon.log" || { cat "$W/icon.log"; exit 1; }) & pids="$pids $!"
+if [ $TEST = 1 ]; then
+    (swiftc -O -wmo -swift-version 6 -target $T "$S"/Core/*.swift "$S/Decoder/ImageDecoding.swift" "$S/Tests/main.swift" -o "$W/core-tests" && "$W/core-tests" "$W/layout.json") & pids="$pids $!"
+fi
+for p in $pids; do wait "$p"; done
+cp "$W/icon/Assets.car" "$W/icon/AppIcon.icns" "$S/../LICENSE" "$APP/Contents/Resources/" 2>/dev/null || cp "$W/icon/Assets.car" "$W/icon/AppIcon.icns" "$SRC/../LICENSE" "$APP/Contents/Resources/"
+sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUNDLE_ID@/$ID/g" "$S/Info.plist" > "$APP/Contents/Info.plist"
+sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUNDLE_ID@/$ID/g" "$S/Decoder/Info.plist" > "$XPC/Contents/Info.plist"
+xattr -cr "$APP"
+# Signed ad hoc. The requirement names the id, so macOS keeps the permissions given to the app after a new build.
+codesign --force --sign - --options runtime --entitlements "$S/Decoder/Decoder.entitlements" -r="designated => identifier \"$ID.decoder\"" "$XPC"
+codesign --force --sign - --options runtime -r="designated => identifier \"$ID\"" "$APP"
+codesign --verify --strict --deep "$APP"
+du -sh "$APP"

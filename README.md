@@ -1,9 +1,24 @@
 # Bamboo Pictures
 
-A photo library for Linux and Windows (the Mac version will be a native app of its own): tiles, albums inside albums, grouping by date and a viewer.
+A photo library for macOS, Linux and Windows: tiles, albums inside albums, grouping by date and a viewer.
 Pictures stay in their own folders and the app writes nothing into them.
 
+Two programs with one design: the Mac version is native, in Swift (folder `mac/`); the one for Linux and Windows is C++ with Qt 6.
+
 Version 0.1 is a first build. The plan is in [DESIGN.md](DESIGN.md).
+
+## Build on the Mac
+
+Needs Xcode; the app runs on Apple silicon with macOS 26 or newer.
+
+    mac/build.sh            makes "Bamboo Pictures.app" in ~/.local/share/ailurus/bamboo-pictures-mac
+    mac/build.sh --test     tests the core and makes "Bamboo Pictures Test.app" for the test of the window
+
+The test of the window is invisible and does not take the keyboard. It writes `result.txt` and pictures of the window:
+
+    "Bamboo Pictures Test.app/Contents/MacOS/Bamboo Pictures" --data <new folder> --test <folder for results> <folder with pictures>
+
+`--data <folder>` keeps the library in that folder, also in the normal app.
 
 ## Build on Linux
 

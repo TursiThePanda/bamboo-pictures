@@ -1,0 +1,203 @@
+import AppKit
+import Combine
+import SwiftUI
+
+final class FlippedView: NSView {
+    var onLayout: (() -> Void)?
+    override var isFlipped: Bool { true }
+    override func layout() { super.layout(); onLayout?() }
+}
+/// Moves the window, which has no title bar to take it by.
+final class DragStrip: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: e) } }
+}
+/// Nothing in it reacts to the mouse.
+final class QuietHost: NSHostingView<NoteView> { override func hitTest(_ point: NSPoint) -> NSView? { nil } }
+
+@MainActor
+final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSMenuItemValidation {
+    static let panelWidth = 232.0
+    let library: Library, thumbs: Thumbs, state = WindowState()
+    let window: NSWindow
+    let gallery: GalleryView, viewer: ViewerView
+    private let root = FlippedView(), side = NSVisualEffectView(), back = NSVisualEffectView()
+    private let bar: Floating, note: QuietHost, empty: Floating
+    private let panelStrip = DragStrip(), topStrip = DragStrip()
+    private var bag: Set<AnyCancellable> = []
+    private var panelHidden = false
+
+    init(library: Library, thumbs: Thumbs) {
+        self.library = library
+        self.thumbs = thumbs
+        window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1280, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
+        gallery = GalleryView(library: library, thumbs: thumbs)
+        viewer = ViewerView(library: library, thumbs: thumbs)
+        bar = Floating(SelectionBar(library: library).environmentObject(state))
+        note = QuietHost(rootView: NoteView(state: state))
+        empty = Floating(EmptyNote(library: library, state: state))
+        super.init()
+        window.title = "Bamboo Pictures"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.minSize = CGSize(width: 760, height: 480)
+        window.tabbingMode = .disallowed
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.contentView = root
+        window.delegate = self
+        gallery.host = self
+        viewer.host = self
+        back.material = .underWindowBackground
+        side.material = .sidebar
+        for v in [back, side] { v.blendingMode = .behindWindow; v.state = .followsWindowActiveState }
+        let panel = NSHostingView(rootView: Panel(library: library, state: state))
+        panel.sizingOptions = []
+        panel.safeAreaRegions = []
+        note.safeAreaRegions = []
+        side.addSubview(panel)
+        panel.autoresizingMask = [.width, .height]
+        side.addSubview(panelStrip)
+        [back, gallery, topStrip, empty, bar, side, viewer, note].forEach(root.addSubview)
+        root.onLayout = { [weak self] in self?.place() }
+
+        state.addFolder = { [weak self] in self?.addFolder(nil) }
+        state.askDelete = { [weak self] in self?.askDelete($0) }
+        state.setGap = { [weak self] in self?.gallery.setGap($0) }
+        state.onNaming = { [weak self] in self?.viewer.close() }
+        library.onError = { [weak self] text in
+            guard let self else { return }
+            let a = NSAlert()
+            a.messageText = "The change could not be saved"
+            a.informativeText = text
+            a.beginSheetModal(for: self.window)
+        }
+        library.$selection.map(\.count).removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
+        library.layoutChanged.sink { [weak self] in self?.root.needsLayout = true }.store(in: &bag)
+        library.$scanning.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
+        state.$note.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
+        library.$settings.map(\.theme).removeDuplicates().sink { NSApp.appearance = $0 == "light" ? NSAppearance(named: .aqua) : $0 == "dark" ? NSAppearance(named: .darkAqua) : nil }.store(in: &bag)
+    }
+
+    private func place() {
+        let w = Self.panelWidth, b = root.bounds
+        back.frame = b
+        side.frame = CGRect(x: panelHidden ? -w : 0, y: 0, width: w, height: b.height)
+        side.subviews.first?.frame = side.bounds
+        panelStrip.frame = CGRect(x: 0, y: b.height - 40, width: w, height: 40)     // the panel counts from the bottom
+        topStrip.frame = CGRect(x: w, y: 0, width: b.width - w, height: max(6, library.margin))
+        gallery.frame = CGRect(x: w, y: 0, width: b.width - w, height: b.height)
+        viewer.frame = b
+        let s = bar.fittingSize, n = note.fittingSize, e = empty.fittingSize, middle = w + (b.width - w) / 2
+        bar.isHidden = library.selection.isEmpty || viewer.active
+        bar.frame = CGRect(x: (middle - s.width / 2).rounded(), y: b.height - s.height - (library.mode == .film ? 122 : 24), width: s.width, height: s.height)
+        note.frame = CGRect(x: ((viewer.active ? b.midX : middle) - n.width / 2).rounded(), y: b.height - 90 - n.height, width: n.width, height: n.height)
+        empty.isHidden = library.count > 0
+        empty.frame = CGRect(x: (middle - e.width / 2).rounded(), y: ((b.height - e.height) / 2).rounded(), width: e.width, height: e.height)
+    }
+
+    // MARK: Viewer
+
+    func openPicture(_ index: Int) { state.settingsOpen = false; viewer.open(index) }
+    func tileFrame(_ index: Int) -> CGRect { gallery.convert(gallery.frameOf(index), to: viewer) }
+    func viewerChanged(_ index: Int?) {
+        gallery.opened = index
+        if let index { gallery.setCurrent(index) } else { gallery.takeKeys(); root.needsLayout = true }
+    }
+    func viewerMoves(open: Bool, duration: Double, timing: CAMediaTimingFunction) {
+        panelHidden = open
+        gallery.busy = open
+        bar.isHidden = open || library.selection.isEmpty
+        if !open { side.isHidden = false; gallery.isHidden = false }
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = duration
+            c.timingFunction = timing
+            side.animator().setFrameOrigin(CGPoint(x: open ? -Self.panelWidth : 0, y: 0))
+            gallery.animator().alphaValue = open ? 0 : 1
+        } completionHandler: { MainActor.assumeIsolated { [weak self] in
+            guard let self, self.panelHidden == open else { return }
+            self.side.isHidden = open       // nothing behind the picture can be reached by keys or VoiceOver
+            self.gallery.isHidden = open
+        } }
+    }
+    func viewerControls(shown: Bool) {
+        for k in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { window.standardWindowButton(k)?.animator().alphaValue = shown ? 1 : 0 }
+    }
+    func escape() { if state.settingsOpen { state.settingsOpen = false } else { library.clearSelection() } }
+    func windowDidEnterFullScreen(_ n: Notification) { viewer.needsLayout = true }
+    func windowDidExitFullScreen(_ n: Notification) { viewer.needsLayout = true }
+
+    // MARK: Menus
+
+    /// The menu of a selected picture works on the whole selection.
+    func menu(for index: Int) -> NSMenu {
+        let many = library.isSelected(index) && library.selection.count > 1, target: Int? = many ? nil : index
+        let m = NSMenu()
+        func add(_ title: String, _ to: NSMenu? = nil, _ run: @escaping @MainActor () -> Void) { (to ?? m).addItem(ActionItem(title, run)) }
+        add("Open") { [weak self] in self?.openPicture(index) }
+        add("Add or Remove Star") { [weak self] in self?.library.star(target) }
+        let item = NSMenuItem(title: "Add to Album", action: nil, keyEquivalent: ""), albums = NSMenu()
+        for a in library.albumTree {
+            add(a.name, albums) { [weak self] in if let self { AlbumMenu.add(self.library, self.state, a.album, target) } }
+            albums.items.last!.indentationLevel = a.depth
+        }
+        if !library.albumTree.isEmpty { albums.addItem(.separator()) }
+        add("New Album…", albums) { [weak self] in if let self { AlbumMenu.create(self.library, self.state, target) } }
+        item.submenu = albums
+        m.addItem(item)
+        if library.scopeAlbum != 0 { add("Remove from This Album") { [weak self] in if let self { self.library.removeFromAlbum(self.library.scopeAlbum, target) } } }
+        m.addItem(.separator())
+        add("Show in Finder") { [weak self] in if let p = self?.library.picture(index) { NSWorkspace.shared.activateFileViewerSelecting([p.url]) } }
+        add("Copy Path") { [weak self] in if let p = self?.library.picture(index) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.path, forType: .string) } }
+        return m
+    }
+
+    @objc func addFolder(_ sender: Any?) {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = true
+        p.message = "Choose folders with pictures. The pictures stay where they are."
+        p.prompt = "Add"
+        p.beginSheetModal(for: window) { [weak self] r in if r == .OK { p.urls.forEach { self?.library.addFolder($0) } } }
+    }
+    func askDelete(_ row: TreeRow) {
+        let a = NSAlert(), inside = library.albumsInside(row.album)
+        a.messageText = "Delete the album “\(row.name)”?"
+        a.informativeText = (inside > 0 ? "Albums inside it go too: \(inside). " : "") + "The pictures stay where they are."
+        a.addButton(withTitle: "Delete Album").hasDestructiveAction = true
+        a.addButton(withTitle: "Cancel")
+        a.beginSheetModal(for: window) { [weak self] r in if r == .alertFirstButtonReturn { self?.library.deleteAlbum(row.album) } }
+    }
+    @objc func newAlbum(_ s: Any?) { viewer.close(); state.newAlbum() }
+    @objc func find(_ s: Any?) { viewer.close(); state.searchFocus += 1 }
+    @objc func openSettings(_ s: Any?) { viewer.close(); state.settingsOpen = true }
+    @objc func setView(_ s: NSMenuItem) { library.setMode(TileLayout.Mode.allCases[s.tag]) }
+    @objc func setGroup(_ s: NSMenuItem) { library.setGroup(Grouping.allCases[s.tag]) }
+    @objc func larger(_ s: Any?) { scale(1.2) }
+    @objc func smaller(_ s: Any?) { scale(1 / 1.2) }
+    private func scale(_ f: Double) {
+        if viewer.active { viewer.zoom(by: f * f, at: CGPoint(x: viewer.bounds.midX, y: viewer.bounds.midY)) }
+        else { gallery.resizeTiles(f, at: CGPoint(x: gallery.bounds.midX, y: gallery.bounds.midY)) }
+    }
+    @objc func rescan(_ s: Any?) { library.rescan() }
+    func validateMenuItem(_ i: NSMenuItem) -> Bool {
+        switch i.action {
+        case #selector(setView(_:)): i.state = TileLayout.Mode.allCases[i.tag] == library.mode ? .on : .off; return !viewer.active
+        case #selector(setGroup(_:)): i.state = Grouping.allCases[i.tag] == library.group ? .on : .off; return !viewer.active
+        default: return window.attachedSheet == nil
+        }
+    }
+}
+
+final class ActionItem: NSMenuItem {
+    private var run: (@MainActor () -> Void)?
+    init(_ title: String, _ run: @escaping @MainActor () -> Void) {
+        super.init(title: title, action: #selector(go), keyEquivalent: "")
+        self.run = run
+        target = self
+    }
+    required init(coder: NSCoder) { super.init(coder: coder) }
+    @objc private func go() {
+        let run = run
+        MainActor.assumeIsolated { run?() }
+    }
+}

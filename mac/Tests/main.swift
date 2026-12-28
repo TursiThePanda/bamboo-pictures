@@ -1,0 +1,229 @@
+import AppKit
+import Combine
+
+// Tests of the core without a window. The same cases as ../tests/core_tests.cpp.
+// With an argument: writes the places of tiles into that file, for the comparison with the C++ version.
+
+struct LocalReader: ImageReading {
+    func properties(_ path: String) -> [String: Any]? {
+        guard let f = FileHandle(forReadingAtPath: path), let d = ImageDecoding.info(f) else { return nil }
+        return try? PropertyListSerialization.propertyList(from: d, format: nil) as? [String: Any]
+    }
+    func image(_ path: String, pixels: Int, large: Bool) -> CGImage? { nil }
+}
+
+nonisolated(unsafe) var bad = 0, good = 0
+func check(_ ok: Bool, _ what: @autoclosure () -> String, line: Int = #line) { if ok { good += 1 } else { bad += 1; print("FAIL line \(line): \(what())") } }
+func same<T: Equatable>(_ a: T, _ b: T, line: Int = #line) { check(a == b, "\(a) is not \(b)", line: line) }
+
+@MainActor func picture(_ url: URL, _ w: Int = 60, _ h: Int = 40) {
+    try! FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    c.setFillColor(CGColor(red: 0, green: 0.4, blue: 0, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    let d = CGImageDestinationCreateWithURL(url as CFURL, (url.pathExtension == "png" ? "public.png" : "public.jpeg") as CFString, 1, nil)!
+    CGImageDestinationAddImage(d, c.makeImage()!, nil)
+    precondition(CGImageDestinationFinalize(d))
+}
+@MainActor func until(_ seconds: Double = 10, line: Int = #line, _ ok: () -> Bool) {
+    let end = Date().addingTimeInterval(seconds)
+    while !ok() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    check(ok(), "did not happen in time", line: line)
+}
+@MainActor func names(_ l: Library) -> [String] { (0..<l.count).map { l.picture($0)!.name } }
+@MainActor func find(_ l: Library, _ n: String) -> Int { names(l).firstIndex(of: n) ?? -1 }
+
+let temp = FileManager.default.temporaryDirectory.appendingPathComponent("bamboo-pictures-test-\(UUID().uuidString)")
+@MainActor func folder(_ n: String) -> URL { let u = temp.appendingPathComponent(n); try! FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u }
+
+func ms(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12) -> Int { Grouping.exif(String(format: "%04d:%02d:%02d %02d:05:00", y, m, d, h))! }
+
+// Dates
+same(Grouping.week.title(ms(2027, 1, 3)), "Week 53, 28 December 2026 to 3 January 2027")
+same(Grouping.week.key(ms(2026, 12, 28)), Grouping.week.key(ms(2027, 1, 3)))
+check(Grouping.week.key(ms(2027, 1, 4)) != Grouping.week.key(ms(2027, 1, 3)), "Monday starts a week")
+same(Grouping.hour.title(ms(2026, 7, 14, 9)), "14 July 2026, 9:00")
+same(Grouping.month.title(ms(2024, 2, 29)), "February 2024")
+same(Grouping.day.title(ms(1901, 3, 1)), "1 March 1901")
+same(Grouping.dateTimeText(ms(2026, 7, 14, 9)), "14 July 2026, 9:05")
+for t in ["2023:02:29 10:00:00", "0000:00:00 00:00:00", "    :  :     :  :  ", ""] { same(Grouping.exif(t), nil) }
+var utc = Calendar(identifier: .gregorian); utc.timeZone = .gmt; utc.locale = Locale(identifier: "en_GB"); utc.firstWeekday = 2; utc.minimumDaysInFirstWeek = 4
+for n in stride(from: -30_000, to: 40_000, by: 37) {    // against the system's calendar
+    let c = utc.dateComponents([.year, .month, .day, .weekOfYear, .weekday], from: Date(timeIntervalSince1970: Double(n) * 86_400)), d = Grouping.Day(number: n)
+    check(c.year == d.year && c.month == d.month && c.day == d.day && c.weekOfYear == d.week && (c.weekday! + 5) % 7 + 1 == d.weekday, "day \(n): \(d) \(c)")
+}
+
+// Tiles
+func items(_ grouped: Bool) -> [TileLayout.Item] { (0..<400).map { .init(aspect: $0 % 17 == 0 ? 6 : $0 % 5 == 0 ? 0.66 : 1.5, group: grouped ? $0 / 23 : 0) } }
+var golden: [[String: Any]] = []
+for mode in TileLayout.Mode.allCases {
+    for gap in [0.0, 1, 6, 24] {
+        for size in [0.4, 1, 2.4] {
+            for grouped in [false, true] {
+                let l = TileLayout(items(grouped), .init(mode: mode, width: 1048, gap: gap, size: size, grouped: grouped))
+                golden.append(["mode": TileLayout.Mode.allCases.firstIndex(of: mode)!, "gap": gap, "size": size, "grouped": grouped, "length": l.length,
+                               "headings": l.headings.map(\.pos), "rects": l.rects.prefix(120).flatMap { [$0.minX, $0.minY, $0.width, $0.height] }])
+                if mode == .film { continue }
+                let pad = TileLayout.margin(mode, gap), r = l.rects
+                for i in r.indices {
+                    check(r[i].width > 0 && r[i].height > 0 && r[i].minX >= pad - 0.01 && r[i].maxX <= 1048 - pad + 0.01 && r[i].maxY <= l.length - pad + 0.01, "\(mode) \(gap) \(size): \(r[i])")
+                    if i > 0 { check(r[i].minY == r[i - 1].minY ? r[i].minX - r[i - 1].maxX == gap : r[i].minY >= r[i - 1].maxY, "\(mode) gap before \(i)") }
+                }
+                same(l.headings.count, grouped ? 18 : 0)
+                for y in stride(from: 0, to: l.length, by: 333) {
+                    let v = l.visible(y, y + 800)
+                    for i in r.indices { check(v.contains(i) == (r[i].maxY >= y && r[i].minY <= y + 800), "visible \(i) at \(y)") }
+                }
+                same(l.index(at: CGPoint(x: r[7].midX, y: r[7].midY)), 7)
+            }
+        }
+    }
+}
+if CommandLine.arguments.count > 1 {
+    try! JSONSerialization.data(withJSONObject: golden).write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+}
+do {
+    let l = TileLayout(Array(repeating: .init(aspect: 1, group: 0), count: 20), .init(mode: .squares))
+    let below = l.neighbour(1, 0, 1)
+    same(l.rects[below].minX, l.rects[1].minX)
+    same(l.neighbour(below, 0, -1), 1)
+    same(l.neighbour(0, 0, -1), 0)
+    same(l.neighbour(19, 1, 0), 19)
+}
+
+// Folders, albums, and a file that goes away and comes back
+do {
+    let pics = folder("pics"), data = folder("data"), root = pics.path
+    for n in ["a.png", "b.jpg", "Trip/c.jpg", "Trip/Den Kočky/d.jpg", ".hidden/x.jpg"] { picture(pics.appendingPathComponent(n)) }
+    try! Data("x".utf8).write(to: pics.appendingPathComponent("notes.txt.jpgx"))
+    var inner = 0
+    do {
+        let l = Library(data: data, reader: LocalReader())
+        l.addFolder(pics)
+        until { !l.scanning }
+        same(l.total, 4)
+        same(l.picture(find(l, "a.png"))?.width, 60)
+        same(l.folderRows.count, 1)
+        l.flip("folder:" + root)
+        same(l.folderRows.count, 2)
+        same(l.folderRows[1].count, 2)
+        l.scope = "folder:" + root + "/Trip"
+        same(l.count, 2)
+        l.scope = "all"
+        l.search = "trip KOCKY"
+        same(l.count, 1)
+        l.search = ""
+        let top = l.createAlbum("Mountains", parent: 0)
+        inner = l.createAlbum(" Tatras ", parent: top)
+        l.addToAlbum(top, find(l, "a.png"))
+        l.addToAlbum(inner, find(l, "a.png"))
+        l.addToAlbum(inner, find(l, "c.jpg"))
+        same(l.albumRows[0].count, 2)   // each picture once
+        same(l.albumRows[1].name, "Tatras")
+        l.scope = "album:\(top)"
+        same(l.count, 2)
+        l.star(find(l, "c.jpg"))
+        same(l.starredCount, 1)
+        check(FileManager.default.fileExists(atPath: data.appendingPathComponent("albums.json").path), "albums.json")
+        l.stop()
+    }
+    let c = pics.appendingPathComponent("Trip/c.jpg"), away = temp.appendingPathComponent("c.jpg")
+    try! FileManager.default.moveItem(at: c, to: away)
+    do { let l = Library(data: data, reader: LocalReader()); until { !l.scanning }; same(l.total, 3); same(l.starredCount, 0) }
+    try! FileManager.default.moveItem(at: away, to: c)
+    do {
+        let l = Library(data: data, reader: LocalReader())
+        until { !l.scanning }
+        same(l.total, 4)
+        same(l.starredCount, 1)
+        same(l.settings.flipped, ["folder:" + root])
+        l.scope = "album:\(inner)"
+        same(l.count, 2)
+        l.deleteAlbum(l.albumRows[0].album)
+        same(l.albumRows.count, 0)
+        same(l.scope, "all")
+        same(l.total, 4)
+        // The whole folder goes away, as a disk that is taken out: nothing is marked as missing.
+        let moved = temp.appendingPathComponent("moved")
+        try! FileManager.default.moveItem(at: pics, to: moved)
+        l.rescan(); until { !l.scanning }
+        same(l.total, 4)
+        try! FileManager.default.moveItem(at: moved, to: pics)
+        l.removeFolder(root)
+        same(l.total, 0)
+    }
+    check(FileManager.default.fileExists(atPath: root + "/a.png"), "the pictures are never touched")
+}
+
+// Selection
+do {
+    let pics = folder("nine")
+    for i in 0..<9 { picture(pics.appendingPathComponent("\(i).png")) }
+    let l = Library(data: folder("data2"), reader: LocalReader())
+    l.addFolder(pics)
+    until { !l.scanning }
+    l.toggle(2, range: true)    // Shift with nothing selected sets the start
+    l.toggle(5, range: true)
+    same(l.selection.count, 4)
+    l.toggle(3, range: false)
+    same(l.selection.count, 3)
+    check(!l.isSelected(3), "3 is not selected")
+    l.selectAll()
+    same(l.selection.count, 9)
+    l.search = "4.png"
+    same(l.selection.count, 1)  // what is hidden is not selected
+    l.scope = "starred"
+    same(l.selection.count, 0)
+    l.scope = "all"; l.search = ""
+    picture(pics.appendingPathComponent("new.png"))
+    until { l.total == 10 }
+}
+
+// 50,000 pictures. Their folder is away, as a disk that is not connected, so no files are needed.
+do {
+    let d = folder("data5")
+    var many = (0..<50_000).map { i in
+        Picture(path: "/nowhere/pictures/\(i % 300)/IMG_\(i).jpg", camera: "Google Pixel 9 Pro", modified: i, bytes: 1, width: i % 5 == 0 ? 3000 : 4000, height: 3500, taken: ms(2020, 1, 1) + (i * 7_919 % 50_000) * 3_600_000)
+    }
+    do { let s = try! Store(folder: d); try! s.save(&many); try! s.setRoot("/nowhere/pictures", true) }
+    var times: [String] = []
+    @MainActor func time(_ what: String, _ limit: Double, _ work: () -> Void) {
+        let t = Date(); work(); let took = Date().timeIntervalSince(t) * 1000
+        times.append("\(what) \(Int(took.rounded())) ms")
+        check(took < limit, "\(what) took \(took) ms")
+    }
+    var l: Library!
+    time("open", 3000) { l = Library(data: d, reader: LocalReader()) }
+    same(l.count, 50_000)
+    time("search", 400) { l.search = "pixel 2021 499" }
+    check(l.count > 0 && l.count < 5000, "found \(l.count)")
+    time("all again", 400) { l.search = "" }
+    time("size of tiles", 60) { l.setTileSize(1.3) }
+    time("group", 100) { l.setGroup(.week) }
+    time("select all", 200) { l.selectAll() }
+    time("star all", 1500) { l.star() }
+    same(l.starredCount, 50_000)
+    print("50,000 pictures: " + times.joined(separator: ", "))
+}
+
+// A broken file stays in the library
+do {
+    let pics = folder("broken")
+    try! Data("not a picture".utf8).write(to: pics.appendingPathComponent("broken.jpg"))
+    let l = Library(data: folder("data3"), reader: LocalReader())
+    l.addFolder(pics)
+    until { !l.scanning }
+    same(l.total, 1)
+    same(l.picture(0)?.readable, false)
+}
+// A file that is not an index
+do {
+    let d = folder("data4")
+    try! Data(repeating: 65, count: 9000).write(to: d.appendingPathComponent("library.sqlite"))
+    let l = Library(data: d, reader: LocalReader())
+    check(!l.problem.isEmpty, "a damaged index is reported")
+    same(l.createAlbum("x", parent: 0), 0)
+}
+
+try? FileManager.default.removeItem(at: temp)
+print(bad == 0 ? "ALL PASSED (\(good) checks)" : "FAILED \(bad) of \(good + bad)")
+exit(bad == 0 ? 0 : 1)

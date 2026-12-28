@@ -1,6 +1,6 @@
 # Bamboo Pictures: design
 
-Status 2026-12-28: version 0.1 is built (see "State of 0.1"). What is not under "Decided by David" is a proposal.
+Status 2026-12-28: version 0.1 is built for Linux and Windows, and natively for the Mac (see "State of 0.1"). What is not under "Decided by David" is a proposal.
 Facts were checked on 2026-12-28 unless marked "to verify".
 
 ## Goal
@@ -340,7 +340,20 @@ Windows was tried in the VM only, with software drawing in a session without a s
 Windows package: 191 MB unpacked, 69 MB as .zip, 43 MB as .7z. The biggest parts are Unicode data of ICU (32 MB) and
 encoders which libheif and libavif bring along (x265 22 MB, SVT-AV1 8 MB, rav1e 3 MB) and which 0.1 never uses. Own
 builds of these libraries without encoders would save them. Conversion to HEIC or AVIF would need some of them.
-Put off: decoding in a separate process, sidecar files, frosted glass on the Mac.
+Put off for Linux and Windows: decoding in a separate process. For all: sidecar files.
+
+The Mac version (folder `mac/`, started 2026-12-28 after David said "start with the Mac") has the same functions. About 3 MB.
+
+- `Core/` has the same rules as `src/`: places of tiles, grouping, index, library. The tables of the index and
+  `albums.json` are the same. A change of a rule belongs in both. On 2026-12-28 the places of tiles from both
+  versions were compared: 96 layouts, 47,148 numbers, no difference.
+- `Decoder/` is a cut of the service of Bamboo Files: a sandboxed process with no rights reads the picture files, the
+  app only gets finished pixels. A damaged file can bring down that process and not the app. It decodes to
+  Display P3, so the wide colours of phones stay (Bamboo Files uses sRGB).
+- `App/`: tiles and viewer are AppKit with layers, made only for what is seen. The panel and the floating bars are
+  SwiftUI with the system's glass.
+- Built by one script with `swiftc`, no Xcode project, as Bamboo Files. Signed ad hoc, not notarized.
+- 50,000 entries in the index: open 0.2 s, search 13 ms, new places of all tiles 1 ms (without decoding pictures).
 
 ## Publishing
 
@@ -374,7 +387,7 @@ All of these but AlternativeTo are for the Mac only. Windows and Linux need list
 
 ## Open questions
 
-1. When does the Mac version start: now beside 0.1 for Windows and Linux, or after import works there?
+1. (Answered 2026-12-28: the Mac version starts now, beside the other one.)
 2. Order of stages: import and backup before editing?
 3. Google Photos: a prepared folder with instructions, or leave it out?
 4. When a local picture is deleted, should the app offer to delete its copy on Immich too? Proposal: no.

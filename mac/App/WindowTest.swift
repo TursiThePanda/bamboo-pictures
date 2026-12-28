@@ -1,0 +1,184 @@
+#if TESTING
+import AppKit
+
+/// Drives the real window with real events and writes pictures of it. The window stays invisible and never takes
+/// the keyboard, so it can run while somebody works. Started by build.sh --test.
+@MainActor
+final class WindowTest {
+    private let m: MainWindow, reader: DecoderClient, out: URL
+    private var bad = 0, good = 0, log = ""
+    private var l: Library { m.library }
+    init(_ m: MainWindow, _ reader: DecoderClient, _ out: String) { self.m = m; self.reader = reader; self.out = URL(fileURLWithPath: out) }
+
+    func start() {
+        m.window.setContentSize(CGSize(width: 1280, height: 800))
+        m.window.alphaValue = 0
+        m.window.ignoresMouseEvents = true
+        m.window.orderBack(nil)
+        Task { await run(); finish() }
+    }
+    private func finish() {
+        log += bad == 0 ? "ALL PASSED (\(good) checks)\n" : "FAILED \(bad) of \(bad + good)\n"
+        try? log.write(to: out.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+        NSApp.terminate(nil)
+    }
+    private func check(_ ok: Bool, _ what: String) { if ok { good += 1 } else { bad += 1; log += "FAIL \(what)\n" } }
+    private func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+    private func until(_ what: String, _ s: Double = 15, _ ok: () -> Bool) async {
+        let end = Date().addingTimeInterval(s)
+        while !ok() && Date() < end { await wait(0.03) }
+        check(ok(), what)
+    }
+    private func picture(_ name: String) async {
+        await wait(0.6)
+        guard let v = m.window.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        v.cacheDisplay(in: v.bounds, to: r)
+        try? r.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent(name + ".png"))
+    }
+    private func mouse(_ t: NSEvent.EventType, _ p: CGPoint, _ mods: NSEvent.ModifierFlags = []) {
+        let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: m.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        m.window.sendEvent(e)
+    }
+    private func click(_ view: NSView, _ p: CGPoint, _ mods: NSEvent.ModifierFlags = []) { let q = view.convert(p, to: nil); mouse(.leftMouseDown, q, mods); mouse(.leftMouseUp, q, mods) }
+    private func key(_ c: String, _ code: UInt16 = 0, _ mods: NSEvent.ModifierFlags = []) {
+        let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: m.window.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!
+        if mods.contains(.command) { if !(NSApp.mainMenu?.performKeyEquivalent(with: e) ?? false) { m.window.sendEvent(e) } } else { m.window.sendEvent(e) }
+    }
+    private let right = String(UnicodeScalar(NSRightArrowFunctionKey)!), left = String(UnicodeScalar(NSLeftArrowFunctionKey)!), down = String(UnicodeScalar(NSDownArrowFunctionKey)!)
+    private func middle(_ i: Int) -> CGPoint { let r = l.layout.rects[i]; return CGPoint(x: r.midX, y: r.midY) }
+    private var pressedClose: NSButton? { m.window.standardWindowButton(.closeButton) }
+
+    private func run() async {
+        let g = m.gallery, v = m.viewer, c = g.canvas!
+        await until("pictures are read", 60) { !l.scanning && l.total > 0 }
+        let probe = out.appendingPathComponent("probe.txt")
+        try? "x".write(to: probe, atomically: true, encoding: .utf8)
+        check(reader.sandboxed(probe.path), "the decoder cannot open files itself")
+        check(l.count > 20, "enough pictures: \(l.count)")
+        // Each kind of picture is read by the decoder.
+        for kind in ["jpg", "png", "gif", "bmp", "tiff", "heic", "avif", "webp", "jxl"] {
+            guard let i = (0..<l.count).first(where: { (l.picture($0)!.name as NSString).pathExtension == kind }) else { check(false, "no sample of \(kind)"); continue }
+            let p = l.picture(i)!
+            var image: CGImage?, done = false
+            _ = m.thumbs.load(p, 320) { image = $0; done = true }
+            await until("answer for \(kind)") { done }
+            check(p.readable && image != nil && abs(Double(image!.width) / Double(image!.height) - p.aspect) < 0.03, "\(kind) is read")
+        }
+        await picture("tiles")
+        await l.setGroupForTest(.month); await picture("tiles-month")
+        for mode in [TileLayout.Mode.squares, .list, .film] { l.setMode(mode); await picture("\(mode.rawValue)") }
+        l.setMode(.tiles); l.setGroup(.none)
+        g.setGap(0); await picture("no-gaps"); check(l.margin == 0, "gap 0 goes to the edge")
+        g.setGap(6)
+
+        // Selecting
+        check(g.pane.contentView.bounds.minY == 0, "at the start")
+        click(c, middle(1), .command); check(l.selection.count == 1, "⌘ click selects")
+        click(c, middle(4), .shift); check(l.selection.count == 4, "⇧ click selects to there: \(l.selection.count)")
+        click(c, middle(2)); check(l.selection.count == 3, "a click takes one out while selecting")
+        await picture("selected")
+        // The menu sends ⌘A to the key window, which this one never is.
+        check(NSApp.mainMenu?.items.flatMap { $0.submenu?.items ?? [] }.first { $0.keyEquivalent == "a" }?.action == #selector(NSResponder.selectAll(_:)), "⌘A is in the menu")
+        m.window.firstResponder?.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil); check(l.selection.count == l.count, "⌘A selects all: \(l.selection.count)")
+        key("\u{1b}", 53); check(l.selection.isEmpty, "Esc clears")
+
+        // Moving the window, and that its hidden title bar takes no clicks
+        func hit(_ x: Double, _ y: Double) -> NSView? { m.window.contentView!.superview!.hitTest(CGPoint(x: x, y: m.window.frame.height - y)) }
+        check(hit(150, 20) is DragStrip && hit(800, 5) is DragStrip, "the window can be moved")
+        check(hit(800, 24) === c, "the top row of pictures takes clicks: \(String(describing: hit(800, 24)))")
+
+        // How the window looks for real: put behind all other windows for a moment and taken by the system.
+        if CGPreflightScreenCaptureAccess() {
+            m.window.alphaValue = 1; m.window.orderBack(nil)
+            l.toggle(1, range: false); await shot("real-selected"); l.clearSelection()
+            l.setTheme("light"); await shot("real-light"); l.setTheme("dark")
+            m.viewer.open(5); await wait(0.1); await shot("real-opening", 0); await wait(1); m.viewer.toggleDetails(); await shot("real-viewer")
+            l.setTheme("light"); await shot("real-viewer-light"); l.setTheme("system")
+            m.viewer.close(); await until("closed") { !v.active }
+            m.window.alphaValue = 0
+        } else { log += "no permission for real pictures of the window\n" }
+
+        // Opening from a tile
+        let i = 2, id = l.picture(i)!.id
+        click(c, middle(i))
+        check(v.active && v.moving, "a click opens")
+        await wait(0.12); await grab("opening")
+        await until("opened") { !v.moving && v.sharp }
+        await wait(0.4)
+        check(v.controls && g.isHidden, "the controls are there, the tiles are away")
+        await picture("viewer")
+        check(hit(104, 14).map { $0.isDescendant(of: v) && $0 !== v } ?? false, "Back takes clicks: \(String(describing: hit(104, 14)))")
+        check(hit(640, 24) === v && hit(640, 4) is DragStrip, "the picture takes clicks at the top")
+        click(v, CGPoint(x: 640, y: 400)); check(v.bare, "a click hides the controls")
+        await picture("viewer-bare")
+        click(v, CGPoint(x: 640, y: 400)); check(!v.bare, "the second brings them back")
+        key("i"); await wait(0.3); check(v.model.details, "I shows details"); await picture("viewer-details")
+        key("\u{1b}", 53); check(!v.model.details && v.active, "Esc closes the details first")
+        key("s"); check(l.starredCount == 1 && v.model.picture?.starred == true, "S gives a star")
+        key("+"); check(v.zoom == 1.5, "+ zooms"); await wait(0.3)
+        let f = v.pictureFrame; v.zoom(by: 2, at: CGPoint(x: 200, y: 200))
+        let q = v.pictureFrame; check(v.zoom == 3 && abs((200 - f.minX) / f.width - (200 - q.minX) / q.width) < 0.01, "zoom keeps the point under the pointer")
+        key("0"); check(v.zoom == 1, "0 fits")
+        key(right, 124); check(v.index == i + 1, "→ next"); key(left, 123); check(v.index == i && l.picture(v.index!)!.id == id, "← back")
+        for _ in 0..<5 { key(right, 124) }
+        await wait(0.3)
+        key("\u{1b}", 53); await wait(0.1); await grab("closing")
+        await until("closed") { !v.active }
+        check(!g.isHidden && g.current == i + 5 && g.opened == nil, "back at the picture that was open last")
+        await wait(0.5)
+        check(m.window.firstResponder === c, "the tiles have the keyboard")
+        // Closing in the middle of opening
+        click(c, middle(0)); await wait(0.05); key("\u{1b}", 53)
+        await until("closed at once") { !v.active }
+        await wait(0.4); check(!g.isHidden && g.alphaValue == 1, "the tiles are back")
+
+        // Keyboard in the tiles
+        key(right, 124); key(right, 124); key(down, 125); check(g.keys && g.current > 1, "arrows move")
+        await picture("cursor")
+        key("\r", 36); await until("Return opens") { v.active && !v.moving }
+        key("\u{1b}", 53); await until("and closes") { !v.active }
+
+        // Size of tiles
+        let size = l.input.size
+        g.resizeTiles(1.3, at: CGPoint(x: 300, y: 300)); check(l.input.size > size, "pinch makes tiles larger")
+        l.setTileSize(1)
+        let far = l.count - 5
+        g.reveal(far, centre: true); let before = g.canvas.convert(middle(far), to: g)
+        g.resizeTiles(1.25, at: before); let after = g.canvas.convert(middle(far), to: g)
+        check(abs(after.y - before.y) < 120, "the picture under the pointer stays: \(before.y) \(after.y)")
+        l.setTileSize(1)
+
+        // Albums, search
+        l.toggle(0, range: false); l.toggle(2, range: false)
+        m.state.newAlbum(for: .selection); m.state.naming?.text = "Mountains"; await wait(0.4); await picture("naming")
+        m.state.endNaming(true, l)
+        let a = l.albumTree.first?.album ?? 0
+        check(l.albumTree.first?.count == 2 && l.selection.isEmpty, "a new album takes the selection")
+        _ = l.createAlbum("Tatras", parent: a)
+        l.scope = "album:\(a)"; check(l.count == 2, "the album shows its pictures"); await picture("album")
+        l.scope = "all"; l.search = "nothing like this"; check(l.count == 0, "search"); await picture("nothing")
+        l.search = ""
+        m.state.settingsOpen = true; await wait(0.8)
+        if let w = NSApp.windows.first(where: { $0 !== m.window && $0.isVisible && $0.className.contains("Popover") }) { check(true, "settings"); w.alphaValue = 0 } else { check(false, "settings open") }
+        m.state.settingsOpen = false
+        l.setTheme("dark"); await picture("dark"); l.setTheme("light"); await picture("light"); l.setTheme("system")
+        l.setGroup(.year); l.setMode(.film); await picture("film-year")
+        click(g, CGPoint(x: g.bounds.midX, y: 300)); await until("the film strip opens") { v.active && !v.moving }
+        key("\u{1b}", 53); await until("and closes") { !v.active }
+    }
+    private func shot(_ name: String, _ after: Double = 0.7) async {
+        await wait(after)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-x", "-o", "-l\(m.window.windowNumber)", out.appendingPathComponent(name + ".png").path]
+        try? p.run()
+        while p.isRunning { await wait(0.02) }
+    }
+    private func grab(_ name: String) async {
+        guard let v = m.window.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        v.cacheDisplay(in: v.bounds, to: r)
+        try? r.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent(name + ".png"))
+    }
+}
+extension Library { func setGroupForTest(_ g: Grouping) async { setGroup(g) } }
+#endif

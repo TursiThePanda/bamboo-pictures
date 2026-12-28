@@ -1,0 +1,146 @@
+import Foundation
+import SQLite3
+
+/// The index in library.sqlite. The same tables as the version for Windows and Linux (../src/Store.cpp).
+@MainActor
+final class Store {
+    struct Failure: Error, CustomStringConvertible { let description: String }
+    private nonisolated(unsafe) var db: OpaquePointer?
+
+    init(folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard sqlite3_open(folder.appendingPathComponent("library.sqlite").path, &db) == SQLITE_OK else { throw failure() }
+        sqlite3_busy_timeout(db, 3000)
+        try run("PRAGMA journal_mode=WAL")
+        try run("PRAGMA synchronous=NORMAL")
+        try run("PRAGMA foreign_keys=ON")
+        var version = 0
+        try rows("PRAGMA user_version") { version = $0.int(0) }
+        if version > 1 { throw Failure(description: "The library was made by a newer Bamboo Pictures.") }
+        for sql in [
+            "CREATE TABLE IF NOT EXISTS roots(path TEXT PRIMARY KEY)",
+            "CREATE TABLE IF NOT EXISTS pictures(id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, camera TEXT, modified INTEGER, bytes INTEGER, width INTEGER, height INTEGER, taken INTEGER, from_file INTEGER, starred INTEGER NOT NULL DEFAULT 0, missing INTEGER NOT NULL DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS albums(id INTEGER PRIMARY KEY, parent INTEGER REFERENCES albums(id) ON DELETE CASCADE, name TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS album_pictures(album INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE, picture INTEGER NOT NULL REFERENCES pictures(id) ON DELETE CASCADE, PRIMARY KEY(album, picture)) WITHOUT ROWID",
+            "PRAGMA user_version=1",
+        ] { try run(sql) }
+    }
+
+    deinit { sqlite3_close_v2(db) }
+
+    // MARK: SQLite
+
+    enum Value { case int(Int), text(String), null }
+    struct Row {
+        let statement: OpaquePointer
+        func int(_ i: Int32) -> Int { Int(sqlite3_column_int64(statement, i)) }
+        func text(_ i: Int32) -> String { sqlite3_column_text(statement, i).map { String(cString: $0) } ?? "" }
+    }
+
+    private func failure() -> Failure { Failure(description: db.map { String(cString: sqlite3_errmsg($0)) } ?? "The library cannot be opened.") }
+
+    private func prepare(_ sql: String) throws -> OpaquePointer {
+        var s: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &s, nil) == SQLITE_OK, let s else { throw failure() }
+        return s
+    }
+
+    private func step(_ s: OpaquePointer, _ values: [Value], _ each: (Row) -> Void = { _ in }) throws {
+        defer { sqlite3_reset(s) }
+        for (i, v) in values.enumerated() {
+            switch v {
+            case .int(let n): sqlite3_bind_int64(s, Int32(i + 1), Int64(n))
+            case .text(let t): sqlite3_bind_text(s, Int32(i + 1), t, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            case .null: sqlite3_bind_null(s, Int32(i + 1))
+            }
+        }
+        while true {
+            switch sqlite3_step(s) {
+            case SQLITE_ROW: each(Row(statement: s))
+            case SQLITE_DONE: return
+            default: throw failure()
+            }
+        }
+    }
+
+    private func rows(_ sql: String, _ values: [Value] = [], _ each: (Row) -> Void) throws {
+        let s = try prepare(sql)
+        defer { sqlite3_finalize(s) }
+        try step(s, values, each)
+    }
+
+    private func run(_ sql: String, _ values: [Value] = []) throws { try rows(sql, values) { _ in } }
+
+    /// All or nothing.
+    private func many(_ sql: String, _ work: (OpaquePointer) throws -> Void) throws {
+        try run("BEGIN IMMEDIATE")
+        do {
+            let s = try prepare(sql)
+            defer { sqlite3_finalize(s) }
+            try work(s)
+        } catch { try? run("ROLLBACK"); throw error }
+        try run("COMMIT")
+    }
+
+    // MARK: Reading
+
+    func pictures() throws -> [Picture] {
+        var out: [Picture] = []
+        try rows("SELECT id, path, camera, modified, bytes, width, height, taken, from_file, starred, missing FROM pictures") {
+            out.append(Picture(id: $0.int(0), path: $0.text(1), camera: $0.text(2), modified: $0.int(3), bytes: $0.int(4), width: $0.int(5), height: $0.int(6),
+                               taken: $0.int(7), takenFromFile: $0.int(8) != 0, starred: $0.int(9) != 0, missing: $0.int(10) != 0))
+        }
+        return out
+    }
+    func roots() throws -> [String] {
+        var out: [String] = []
+        try rows("SELECT path FROM roots ORDER BY path COLLATE NOCASE") { out.append($0.text(0)) }
+        return out
+    }
+    func albums() throws -> [Album] {
+        var out: [Album] = []
+        try rows("SELECT id, COALESCE(parent, 0), name FROM albums") { out.append(Album(id: $0.int(0), parent: $0.int(1), name: $0.text(2))) }
+        return out.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+    func albumPictures() throws -> [Int: Set<Int>] {
+        var out: [Int: Set<Int>] = [:]
+        try rows("SELECT album, picture FROM album_pictures") { out[$0.int(0), default: []].insert($0.int(1)) }
+        return out
+    }
+
+    // MARK: Writing
+
+    func setRoot(_ path: String, _ on: Bool) throws { try run(on ? "INSERT OR IGNORE INTO roots(path) VALUES(?)" : "DELETE FROM roots WHERE path=?", [.text(path)]) }
+
+    /// An existing row keeps its id, star and albums. Fills them into `pictures`.
+    func save(_ pictures: inout [Picture]) throws {
+        var done = pictures
+        try many("INSERT INTO pictures(path, camera, modified, bytes, width, height, taken, from_file) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET camera=excluded.camera, modified=excluded.modified, bytes=excluded.bytes, width=excluded.width, height=excluded.height, taken=excluded.taken, from_file=excluded.from_file, missing=0 RETURNING id, starred") { s in
+            for i in done.indices {
+                let p = done[i]
+                try step(s, [.text(p.path), .text(p.camera), .int(p.modified), .int(p.bytes), .int(p.width), .int(p.height), .int(p.taken), .int(p.takenFromFile ? 1 : 0)]) {
+                    done[i].id = $0.int(0)
+                    done[i].starred = $0.int(1) != 0
+                    done[i].missing = false
+                }
+            }
+        }
+        pictures = done
+    }
+
+    private func each(_ sql: String, _ front: [Value], _ ids: some Collection<Int>) throws {
+        guard !ids.isEmpty else { return }
+        try many(sql) { s in for id in ids { try step(s, front + [.int(id)]) } }
+    }
+    func setMissing(_ ids: [Int], _ on: Bool) throws { try each("UPDATE pictures SET missing=? WHERE id=?", [.int(on ? 1 : 0)], ids) }
+    func setStarred(_ ids: Set<Int>, _ on: Bool) throws { try each("UPDATE pictures SET starred=? WHERE id=?", [.int(on ? 1 : 0)], ids) }
+    func setInAlbum(_ album: Int, _ ids: Set<Int>, _ on: Bool) throws {
+        try each(on ? "INSERT OR IGNORE INTO album_pictures(album, picture) VALUES(?,?)" : "DELETE FROM album_pictures WHERE album=? AND picture=?", [.int(album)], ids)
+    }
+    func deleteAlbums(_ ids: [Int]) throws { try each("DELETE FROM albums WHERE id=?", [], ids) }
+    func addAlbum(_ name: String, parent: Int) throws -> Int {
+        try run("INSERT INTO albums(name, parent) VALUES(?, ?)", [.text(name), parent == 0 ? .null : .int(parent)])
+        return Int(sqlite3_last_insert_rowid(db))
+    }
+    func renameAlbum(_ id: Int, _ name: String) throws { try run("UPDATE albums SET name=? WHERE id=?", [.text(name), .int(id)]) }
+}
