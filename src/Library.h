@@ -42,6 +42,7 @@ class Library : public QObject
     Q_PROPERTY(QVariantList albumRows READ albumRows NOTIFY albumsChanged)
     Q_PROPERTY(QVariantList albumTree READ albumTree NOTIFY albumsChanged) // all albums, also folded ones
     Q_PROPERTY(QVariantList folderRows READ folderRows NOTIFY foldersChanged)
+    Q_PROPERTY(QStringList roots READ roots NOTIFY treesChanged)
     Q_PROPERTY(bool hasFolders READ hasFolders NOTIFY treesChanged)
 
     Q_PROPERTY(int selected READ selected NOTIFY selectionChanged)
@@ -82,6 +83,7 @@ public:
     QVariantList albumRows() const { return m_albumRows; }
     QVariantList albumTree() const { return m_albumTree; }
     QVariantList folderRows() const { return m_folderRows; }
+    QStringList roots() const { return m_roots; }
     bool hasFolders() const { return !m_roots.isEmpty(); }
     int selected() const { return int(m_selection.size()); }
     int marks() const { return m_marks; }

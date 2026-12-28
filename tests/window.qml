@@ -24,6 +24,7 @@ TestCase {
         }
         return out
     }
+    function named(item, n) { if (item.objectName === n) return item; for (const c of item.children ?? []) { const f = named(c, n); if (f) return f } return null }
     function key(k, mod) { keyClick(k, mod ?? Qt.NoModifier); wait(40) }
 
     Timer { interval: 300; running: true; onTriggered: { try { t.run() } catch (e) { t.check(false, "exception " + e + " " + e.stack) } console.info(t.failed ? "FAILED " + t.failed : "ALL PASSED"); Qt.exit(t.failed ? 1 : 0) } }
@@ -65,8 +66,16 @@ TestCase {
         lib.group = "month"; wait(300); shot("months")
         for (const m of ["squares", "list", "film"]) { lib.mode = m; wait(500); shot(m); click1(m) }
         lib.group = "none"; lib.mode = "tiles"; wait(100)
-        lib.gap = 0; app.settings.visible = true; wait(300); shot("gap0"); app.settings.visible = false
-        lib.gap = 6
+        lib.gap = 0; wait(300); shot("gap0"); lib.gap = 6
+        const s = app.settings
+        s.open(); wait(500); check(s.visible && s.title === "View", "Settings is a window: " + s.title); shots.saveWindow(s, "shot-settings-view.png")
+        const tall = s.height, second = named(s.contentItem, "tab1")
+        mouseClick(second, 30, 30); wait(400)
+        check(s.title === "Folders" && s.height !== tall && s.height === s.tall, "the second tab, as tall as it needs: " + tall + " " + s.height)
+        check(lib.roots.length === 1, "it lists the folders"); shots.saveWindow(s, "shot-settings-folders.png")
+        s.requestActivate(); wait(300); const inside = Qt.createQmlObject("import QtTest; TestCase { when: false }", s.contentItem) // keys go to the window a TestCase is in
+        inside.keyClick(Qt.Key_Escape); wait(200); check(!s.visible, "Escape closes it"); s.close(); inside.destroy()
+        app.requestActivate(); wait(300)
 
         app.gallery.resizeTiles(0.5, 400, 300); wait(300); shot("small")
         const y = 300, lib2 = lib, i0 = lib.firstVisible(y, y)

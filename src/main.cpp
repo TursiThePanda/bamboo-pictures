@@ -13,6 +13,15 @@
 #include <QStandardPaths>
 #include <QtConcurrent>
 
+// KDE gives its own folder dialog only to a QApplication; a QGuiApplication gets the plain one of Qt.
+#ifdef Q_OS_LINUX
+#include <QApplication>
+#include <QWidget>
+using App = QApplication;
+#else
+using App = QGuiApplication;
+#endif
+
 // Saves what the window shows. Only for test scripts.
 class Shots : public QObject
 {
@@ -23,11 +32,22 @@ public:
     {
         if (auto *w = qobject_cast<QQuickWindow *>(engine->rootObjects().value(0))) w->grabWindow().save(file);
     }
+    Q_INVOKABLE void saveWindow(QQuickWindow *w, const QString &file) { w->grabWindow().save(file); }
+#ifdef Q_OS_LINUX
+    // The dialog of the desktop, which is no part of QML. Its class name, or nothing.
+    Q_INVOKABLE QString saveDialog(const QString &file)
+    {
+        for (QWidget *w : QApplication::topLevelWidgets()) {
+            if (w->isVisible()) { w->grab().save(file); return QString::fromLatin1(w->metaObject()->className()); }
+        }
+        return {};
+    }
+#endif
 };
 
 int main(int argc, char *argv[])
 {
-    QGuiApplication app(argc, argv);
+    App app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("bamboo-pictures"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Bamboo Pictures"));
     QGuiApplication::setApplicationVersion(QStringLiteral(BAMBOO_VERSION));

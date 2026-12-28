@@ -4,9 +4,8 @@ import QtQuick.Controls.Basic
 Rectangle {
     id: root
     required property Library library
-    property bool settingsOpen
     signal askFolder()
-    signal toggleSettings()
+    signal askSettings()
     signal made(int id)
     signal dropped()
     readonly property bool typing: search.activeFocus || naming !== null
@@ -173,6 +172,6 @@ Rectangle {
         id: bottom
         x: 10; width: parent.width - 20; anchors { bottom: parent.bottom; bottomMargin: 12 }
         Text { visible: root.library.scanning && root.library.scanned > 0; x: 10; height: 24; text: qsTr("Reading pictures: %1").arg(root.library.scanned); color: Theme.dim; font.pixelSize: 12 }
-        NavRow { glyph: "gear"; text: qsTr("Settings"); current: root.settingsOpen; onGo: root.toggleSettings() }
+        NavRow { glyph: "gear"; text: qsTr("Settings"); onGo: root.askSettings() }
     }
 }

@@ -19,7 +19,8 @@ ApplicationWindow {
     readonly property alias settings: settings
 
     function open(index) { if (!viewer.active && index >= 0) viewer.open(index) }
-    function askFolder() { folders.open() }
+    function askFolder(window) { folders.parentWindow = window ?? app; folders.open() }
+    onClosing: settings.close()
     // A new album may be made for pictures: they go in as soon as it has a name.
     property int waiting: -2 // -2 nothing, -1 the selection, else one picture
     function newAlbumFor(index) { if (viewer.active) viewer.close(); waiting = index; sidebar.newAlbum(0) }
@@ -34,9 +35,8 @@ ApplicationWindow {
         x: -width * viewer.grow
         visible: viewer.grow < 1
         enabled: !viewer.active
-        settingsOpen: settings.visible
         onAskFolder: app.askFolder()
-        onToggleSettings: settings.visible = !settings.visible
+        onAskSettings: settings.open()
         onMade: id => app.albumMade(id)
         onDropped: app.waiting = -2
     }
@@ -60,7 +60,7 @@ ApplicationWindow {
         anchors { bottom: parent.bottom; bottomMargin: gallery.film ? 122 : 26 }
         onAskAlbum: { albumMenu.index = -1; albumMenu.popup(app.contentItem, x + width / 2 - 110, y - albumMenu.tall - 8) }
     }
-    Settings { id: settings; visible: false; library: app.library; x: 244; anchors { bottom: parent.bottom; bottomMargin: 12 } }
+    Settings { id: settings; library: app.library; onAskFolder: app.askFolder(settings) }
     Viewer {
         id: viewer
         anchors.fill: parent
@@ -97,9 +97,10 @@ ApplicationWindow {
         Timer { id: fade; interval: 1800; onTriggered: note.opacity = 0 }
     }
 
-    Shortcut { sequences: [StandardKey.SelectAll]; enabled: !viewer.active && !sidebar.typing; onActivated: app.library.selectAll() }
-    Shortcut { sequences: [StandardKey.Find]; enabled: !viewer.active; onActivated: sidebar.find() }
-    Shortcut { sequence: "Escape"; enabled: !viewer.active && !sidebar.typing; onActivated: settings.visible ? settings.visible = false : app.library.clearSelection() }
+    Shortcut { sequences: [StandardKey.SelectAll]; enabled: !settings.active && !viewer.active && !sidebar.typing; onActivated: app.library.selectAll() }
+    Shortcut { sequences: [StandardKey.Find]; enabled: !settings.active && !viewer.active; onActivated: sidebar.find() }
+    Shortcut { sequence: "Escape"; enabled: !settings.active && !viewer.active && !sidebar.typing; onActivated: app.library.clearSelection() }
+    Shortcut { sequence: "Ctrl+,"; onActivated: settings.open() }
     Shortcut { sequences: [StandardKey.Quit]; onActivated: Qt.quit() }
 
     Loader { active: app.script.toString() !== ""; Component.onCompleted: if (active) setSource(app.script, { app: app }) }

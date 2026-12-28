@@ -10,6 +10,7 @@ static const QHash<QString, const char *> &paths()
         {QStringLiteral("star"), "M8 2.200l1.800 3.700 4 .6-2.900 2.800.7 4L8 11.400l-3.600 1.900.7-4L2.200 6.500l4-.6z"},
         {QStringLiteral("album"), "M3.500 5h9a1.500 1.500 0 0 1 1.500 1.500v6a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 12.500v-6A1.500 1.500 0 0 1 3.500 5zM4 3h8"},
         {QStringLiteral("folder"), "M2 4.500a1 1 0 0 1 1-1h3l1.500 1.500H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"},
+        {QStringLiteral("eye"), "M1.500 8C3 5 5.300 3.500 8 3.500S13 5 14.500 8C13 11 10.700 12.500 8 12.500S3 11 1.500 8zM10 8a2 2 0 1 1-4 0a2 2 0 1 1 4 0z"},
         {QStringLiteral("gear"), "M10.200 8a2.200 2.200 0 1 1-4.400 0a2.200 2.200 0 1 1 4.400 0zM8 1.800v2M8 12.200v2M1.800 8h2M12.200 8h2M3.600 3.600L5 5M11 11l1.400 1.400M3.600 12.400L5 11M11 5l1.400-1.400"},
         {QStringLiteral("search"), "M11 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0zM10 10l3.500 3.500"},
         {QStringLiteral("tiles"), "M2 2h7v5H2zM11 2h3v5h-3zM2 9h3v5H2zM7 9h7v5H7z"},

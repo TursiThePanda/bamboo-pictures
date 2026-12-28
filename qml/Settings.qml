@@ -1,45 +1,149 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-Rectangle {
+// A window of its own with icons on top, the same tabs as on the Mac. Changes show at once in the main window.
+Window {
     id: root
     required property Library library
-    width: 320; height: body.height + 34; radius: 14; color: Theme.popup; border { width: 1; color: Theme.line }
-    TapHandler {}
-    HoverHandler { blocking: true } // the tiles below do not react
-    Column {
-        id: body
-        x: 18; y: 16; width: parent.width - 36; spacing: 14
-        Item {
-            width: parent.width; height: 30
-            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Appearance"); color: Theme.ink; font { pixelSize: 16; weight: Font.DemiBold } }
-            IconButton { anchors.right: parent.right; implicitWidth: 30; implicitHeight: 30; glyph: "close"; glyphSize: 14; tip: qsTr("Close settings"); onClicked: root.visible = false }
-        }
-        Item {
-            width: parent.width; height: 18
-            Text { text: qsTr("Gaps between pictures"); color: Theme.ink; font.pixelSize: 13 }
-            Text { anchors.right: parent.right; text: root.library.gap === 0 ? qsTr("None, edge to edge") : qsTr("%1 px").arg(root.library.gap); color: Theme.dim; font.pixelSize: 13 }
-        }
+    property int tab: 0
+    signal askFolder()
+    readonly property var names: [qsTr("View"), qsTr("Folders")]
+    readonly property int tall: head.height + (tab === 0 ? view.height : folders.height) + 44
+
+    function open() { show(); raise(); requestActivate() }
+    title: names[tab]
+    flags: Qt.Dialog
+    color: Theme.panel
+    width: 480; height: tall
+    minimumWidth: width; maximumWidth: width; minimumHeight: tall; maximumHeight: tall
+
+    Shortcut { sequences: ["Escape", "Ctrl+W"]; onActivated: root.close(); onActivatedAmbiguously: root.close() }
+
+    component Card: Rectangle {
+        default property alias rows: column.data
+        width: parent.width; height: column.height; radius: 10; color: Theme.veil(Theme.ink, 0.05)
+        Column { id: column; width: parent.width }
+    }
+    component Line: Rectangle { x: 14; width: parent.width - 28; height: 1; color: Theme.veil(Theme.ink, 0.1) }
+    component Label: Text { color: Theme.ink; font.pixelSize: 13; textFormat: Text.PlainText }
+    component Level: Item {
+        id: level
+        property string text
+        property string shown
+        property alias from: slider.from
+        property alias to: slider.to
+        property alias stepSize: slider.stepSize
+        property real value
+        signal moved(real v)
+        width: parent.width; height: 44
+        Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: level.text }
         Slider {
-            id: gaps
-            width: parent.width; height: 22; from: 0; to: 24; stepSize: 1; snapMode: Slider.SnapAlways
-            value: root.library.gap
-            onMoved: root.library.gap = value
-            Accessible.name: qsTr("Gaps between pictures")
-            background: Rectangle { y: 9; width: gaps.width; height: 4; radius: 2; color: Theme.chosen; Rectangle { width: gaps.visualPosition * parent.width; height: 4; radius: 2; color: Theme.accent } }
-            handle: Rectangle { x: gaps.visualPosition * (gaps.width - width); y: 2; width: 18; height: 18; radius: 9; color: "white"; border { width: gaps.visualFocus ? 3 : 0; color: Theme.accent } }
+            id: slider
+            anchors { right: number.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+            width: 190; height: 22
+            value: level.value
+            onMoved: level.moved(value)
+            Accessible.name: level.text
+            background: Rectangle { y: 9; width: slider.width; height: 4; radius: 2; color: Theme.chosen; Rectangle { width: slider.visualPosition * parent.width; height: 4; radius: 2; color: Theme.accent } }
+            handle: Rectangle { x: slider.visualPosition * (slider.width - width); y: 2; width: 18; height: 18; radius: 9; color: "white"; border { width: slider.visualFocus ? 3 : 1; color: slider.visualFocus ? Theme.accent : Theme.line } }
         }
-        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("The margin and round corners follow the gap."); color: Theme.dim; font.pixelSize: 12 }
-        TextButton { text: qsTr("Default"); implicitHeight: 32; enabled: root.library.gap !== 6 || root.library.tileSize !== 1; onClicked: { root.library.gap = 6; root.library.tileSize = 1 } }
-        Rectangle {
-            width: parent.width; height: 32; radius: 8; color: Theme.field
-            Row {
-                anchors { fill: parent; margins: 2 } spacing: 2
-                Repeater {
-                    model: [["system", qsTr("System")], ["light", qsTr("Light")], ["dark", qsTr("Dark")]]
-                    TextButton { required property var modelData; width: (parent.width - 4) / 3; implicitHeight: 28; text: modelData[1]; fill: root.library.theme === modelData[0] ? Theme.chosen : "transparent"; onClicked: root.library.theme = modelData[0] }
+        Label { id: number; anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } width: 46; horizontalAlignment: Text.AlignRight; text: level.shown; color: Theme.dim }
+    }
+    component Note: Text { x: 14; width: parent.width - 28; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 12; textFormat: Text.PlainText }
+
+    Item {
+        id: head
+        width: parent.width; height: 74
+        Row {
+            anchors.centerIn: parent; spacing: 6
+            Repeater {
+                model: ["eye", "folder"]
+                AbstractButton {
+                    id: tabButton
+                    required property int index
+                    required property string modelData
+                    objectName: "tab" + index
+                    readonly property bool on: root.tab === index
+                    width: 76; height: 58; focusPolicy: Qt.TabFocus
+                    text: root.names[index]
+                    Accessible.role: Accessible.PageTab
+                    Accessible.name: text
+                    onClicked: root.tab = index
+                    background: Rectangle { radius: 8; color: tabButton.on ? Theme.veil(Theme.ink, 0.13) : tabButton.hovered ? Theme.hover : "transparent"; border { width: tabButton.visualFocus ? 2 : 0; color: Theme.accent } }
+                    contentItem: Item {
+                        Glyph { anchors.horizontalCenter: parent.horizontalCenter; y: 3; size: 24; name: tabButton.modelData; color: tabButton.on ? Theme.ink : Theme.dim }
+                        Label { anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom } font.pixelSize: 12; text: tabButton.text; color: tabButton.on ? Theme.ink : Theme.dim }
+                    }
                 }
             }
         }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }
+    }
+
+    Column {
+        id: view
+        visible: root.tab === 0
+        x: 20; y: head.height + 20; width: parent.width - 40; spacing: 12
+        Card {
+            Item {
+                width: parent.width; height: 48
+                Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Appearance") }
+                Rectangle {
+                    anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                    width: 240; height: 32; radius: 8; color: Theme.field
+                    Row {
+                        anchors { fill: parent; margins: 2 } spacing: 2
+                        Repeater {
+                            model: [["system", qsTr("System")], ["light", qsTr("Light")], ["dark", qsTr("Dark")]]
+                            TextButton { required property var modelData; width: (parent.width - 4) / 3; implicitHeight: 28; text: modelData[1]; fill: root.library.theme === modelData[0] ? Theme.chosen : "transparent"; onClicked: root.library.theme = modelData[0] }
+                        }
+                    }
+                }
+            }
+        }
+        Card {
+            Level { text: qsTr("Gaps between pictures"); from: 0; to: 24; stepSize: 1; value: root.library.gap; shown: root.library.gap === 0 ? qsTr("None") : qsTr("%1 px").arg(root.library.gap); onMoved: v => root.library.gap = v }
+            Line {}
+            Level { text: qsTr("Size of tiles"); from: 0.4; to: 2.4; value: root.library.tileSize; shown: qsTr("%1 %").arg(Math.round(root.library.tileSize * 100)); onMoved: v => root.library.tileSize = v }
+            Line {}
+            Item {
+                width: parent.width; height: 52
+                TextButton { x: 14; anchors.verticalCenter: parent.verticalCenter; implicitHeight: 32; text: qsTr("Default Sizes"); enabled: root.library.gap !== 6 || root.library.tileSize !== 1; onClicked: { root.library.gap = 6; root.library.tileSize = 1 } }
+            }
+        }
+        Note { text: qsTr("The margin and the round corners follow the gap. Without a gap the pictures go from edge to edge. The size of tiles also changes with a pinch on the touchpad or with Ctrl and the mouse wheel.") }
+    }
+
+    Column {
+        id: folders
+        visible: root.tab === 1
+        x: 20; y: head.height + 20; width: parent.width - 40; spacing: 12
+        Card {
+            Label { visible: list.count === 0; x: 14; height: 44; verticalAlignment: Text.AlignVCenter; text: qsTr("No folders yet"); color: Theme.dim }
+            ListView {
+                id: list
+                width: parent.width; height: Math.min(6, count) * 45; clip: true; boundsBehavior: Flickable.StopAtBounds
+                model: root.library.roots
+                ScrollBar.vertical: ScrollBar { policy: list.count > 6 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+                delegate: Item {
+                    id: folder
+                    required property string modelData
+                    width: list.width; height: 45
+                    Glyph { x: 14; anchors.verticalCenter: parent.verticalCenter; name: "folder"; color: Theme.ink }
+                    Label { anchors { left: parent.left; leftMargin: 40; right: gone.left; rightMargin: 12; verticalCenter: parent.verticalCenter } elide: Text.ElideMiddle; text: folder.modelData }
+                    TextButton { id: gone; anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } implicitHeight: 30; text: qsTr("Remove"); Accessible.name: qsTr("Remove %1").arg(folder.modelData); onClicked: root.library.removeFolder(folder.modelData) }
+                    Line { anchors.bottom: parent.bottom }
+                }
+            }
+            Item {
+                width: parent.width; height: 52
+                Row {
+                    x: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                    TextButton { implicitHeight: 32; text: qsTr("Add Folder…"); onClicked: root.askFolder() }
+                    TextButton { implicitHeight: 32; text: qsTr("Look for New Pictures"); enabled: list.count > 0 && !root.library.scanning; onClicked: root.library.rescan() }
+                }
+            }
+        }
+        Note { text: qsTr("Pictures stay where they are. A removed folder only leaves the library; its stars and albums come back when you add it again.") }
     }
 }
