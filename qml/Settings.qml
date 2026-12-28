@@ -8,7 +8,9 @@ Window {
     property int tab: 0
     signal askFolder()
     readonly property var names: [qsTr("View"), qsTr("Folders")]
-    readonly property int tall: head.height + (tab === 0 ? view.height : folders.height) + 44
+    // The same for both tabs, so the window does not jump. The list of folders scrolls after six rows and always fits.
+    readonly property int tall: head.height + view.height + 44
+    readonly property real spare: view.height - folders.height
 
     function open() { show(); raise(); requestActivate() }
     title: names[tab]
@@ -123,7 +125,7 @@ Window {
             Item {
                 width: parent.width; height: 48
                 Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Size of an open picture") }
-                Choice { choices: [["fill", qsTr("Fill the window")], ["actual", qsTr("Actual size")]]; value: root.library.actualSize ? "actual" : "fill"; onChosen: v => root.library.actualSize = v === "actual" }
+                Choice { choices: [["fit", qsTr("Fit")], ["fill", qsTr("Fill")], ["actual", qsTr("Actual")]]; value: root.library.pictureSize; onChosen: v => root.library.pictureSize = v }
             }
             Line {}
             Item {
@@ -132,7 +134,7 @@ Window {
                 Choice { choices: [["step", qsTr("Next, previous")], ["zoom", qsTr("Zoom")]]; value: root.library.wheel; onChosen: v => root.library.wheel = v }
             }
         }
-        Note { text: qsTr("At actual size a small picture stays sharp and small, and a large one reaches over the edges and is moved by dragging. A pinch on the touchpad, or Ctrl and the mouse wheel, always zooms.") }
+        Note { text: qsTr("Fit shows the whole picture and never enlarges it, so a small one stays sharp. Fill enlarges small ones to the window. At actual size a large picture reaches over the edges and is moved by dragging. A pinch on the touchpad, or Ctrl and the mouse wheel, always zooms.") }
     }
 
     Column {

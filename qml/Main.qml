@@ -85,7 +85,7 @@ ApplicationWindow {
         MenuRow { text: qsTr("Remove from This Album"); visible: pictureMenu.album > 0; onTriggered: app.library.removeFromAlbum(pictureMenu.album, pictureMenu.target) }
         MenuRow { text: qsTr("Show in Folder"); onTriggered: app.library.showInFolder(pictureMenu.index) }
         MenuRow { text: qsTr("Copy Path"); onTriggered: app.library.copyPath(pictureMenu.index) }
-        MenuRow { text: app.library.actualSize ? qsTr("Fill the Window") : qsTr("Actual Size"); visible: viewer.active; onTriggered: viewer.toggleActual() }
+        MenuRow { text: app.library.pictureSize === "actual" ? qsTr("Fit in the Window") : qsTr("Actual Size"); visible: viewer.active; onTriggered: viewer.toggleActual() }
         MenuRow { text: viewer.details ? qsTr("Hide Details") : qsTr("Show Details"); visible: viewer.active; onTriggered: viewer.toggleDetails() }
         MenuRow { text: app.library.viewerFilm ? qsTr("Hide Film Strip") : qsTr("Show Film Strip"); visible: viewer.active; onTriggered: viewer.toggleFilm() }
     }

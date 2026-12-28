@@ -13,8 +13,12 @@ final class SettingsWindow {
         window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
         tabs.tabStyle = .toolbar
         func tab(_ title: String, _ symbol: String, _ view: some View) {
-            let c = NSHostingController(rootView: view.frame(width: Self.width).fixedSize(horizontal: false, vertical: true))
-            c.sizingOptions = [.preferredContentSize]
+            // The window follows the height of what is in the tab, see Tabs.fit.
+            let n = tabs.tabViewItems.count, whole = view.frame(width: Self.width).fixedSize(horizontal: false, vertical: true)
+            tabs.heights.append(NSHostingController(rootView: whole).sizeThatFits(in: CGSize(width: Self.width, height: 10_000)).height)
+            let c = NSHostingController(rootView: whole.onGeometryChange(for: Double.self) { $0.size.height } action: { [weak tabs] in tabs?.changed(n, $0) }
+                .frame(maxHeight: .infinity, alignment: .top))
+            c.sizingOptions = []
             c.title = title
             let i = NSTabViewItem(viewController: c)
             i.label = title
@@ -28,10 +32,12 @@ final class SettingsWindow {
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.tabbingMode = .disallowed
+        tabs.fit(animated: false)
     }
 
     func show(over main: NSWindow) {
         if !window.isVisible {
+            tabs.fit(animated: false)
             window.layoutIfNeeded()
             let m = main.frame, s = window.frame.size
             window.setFrameOrigin(CGPoint(x: m.midX - s.width / 2, y: m.maxY - 90 - s.height))
@@ -41,11 +47,29 @@ final class SettingsWindow {
     func select(_ i: Int) { tabs.selectedTabViewItemIndex = i }
 }
 
-/// The window is named after the tab.
+/// The window is named after the tab and grows or shrinks to its height, its top edge stays.
 private final class Tabs: NSTabViewController {
+    var heights: [Double] = []
+    func changed(_ i: Int, _ height: Double) {
+        guard heights.indices.contains(i), abs(heights[i] - height) > 0.5 else { return }
+        heights[i] = height
+        if i == selectedTabViewItemIndex { fit(animated: true) }
+    }
+    func fit(animated: Bool) {
+        guard let window = view.window, heights.indices.contains(selectedTabViewItemIndex) else { return }
+        let inside = window.contentLayoutRect.height, old = window.frame, height = old.height - inside + heights[selectedTabViewItemIndex]
+        let new = CGRect(x: old.minX, y: old.maxY - height, width: SettingsWindow.width, height: height)
+        guard animated, window.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { window.setFrame(new, display: true); return }
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = 0.25
+            c.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
+            window.animator().setFrame(new, display: true)
+        }
+    }
     override func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
         super.tabView(tabView, didSelect: item)
         view.window?.title = item?.label ?? ""
+        fit(animated: true)
     }
     override func viewWillAppear() {
         super.viewWillAppear()
@@ -90,16 +114,17 @@ private struct ViewSettings: View {
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
             Section {
-                Picker("Size of an open picture", selection: Binding(get: { library.settings.actualSize }, set: { library.setActualSize($0) })) {
-                    Text("Fill the window").tag(false)
-                    Text("Actual size").tag(true)
+                Picker("Size of an open picture", selection: Binding(get: { library.settings.pictureSize }, set: { library.setPictureSize($0) })) {
+                    Text("Fit in the window").tag("fit")
+                    Text("Fill the window").tag("fill")
+                    Text("Actual size").tag("actual")
                 }
                 Picker("Scrolling an open picture", selection: Binding(get: { library.settings.wheel }, set: { library.setWheel($0) })) {
                     Text("Next or previous picture").tag("step")
                     Text("Zoom").tag("zoom")
                 }
             } footer: {
-                Text("At actual size a small picture stays sharp and small, and a large one reaches over the edges and is moved by dragging. A pinch on the trackpad, or ⌃ or ⌘ and the mouse wheel, always zooms.")
+                Text("Fit shows the whole picture and never enlarges it, so a small one stays sharp. Fill enlarges small ones to the window. At actual size a large picture reaches over the edges and is moved by dragging. A pinch on the trackpad, or ⌃ or ⌘ and the mouse wheel, always zooms.")
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
         }

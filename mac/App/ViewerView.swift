@@ -72,7 +72,7 @@ final class ViewerView: NSView {
         film.pick = { [weak self] i in if let self, let now = self.index { self.step(i - now); self.window?.makeFirstResponder(self) } }
         addSubview(film); addSubview(side)
         for b in bars { b.alphaValue = 0; addSubview(b) }
-        library.$settings.map(\.actualSize).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.free = false; self?.shift = .zero; self?.showControls() }.store(in: &bag)
+        library.$settings.map(\.pictureSize).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.free = false; self?.shift = .zero; self?.showControls() }.store(in: &bag)
         library.$settings.map(\.viewerFilm).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.showControls() }.store(in: &bag)
         library.layoutChanged.sink { [weak self] in self?.follow() }.store(in: &bag)
         model.$details.dropFirst().removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.showControls() }.store(in: &bag)
@@ -99,14 +99,16 @@ final class ViewerView: NSView {
         return CGSize(width: h * a, height: h)
     }
     /// The zoom counts from the size that fits the window. Home is where a picture starts and where 0 goes back to:
-    /// it fills the window, or one point of it is one point of the screen.
+    /// fit = the whole picture, never enlarged; fill = as large as the window; actual = one point of it is one point of the screen.
     var home: Double {
-        guard library.settings.actualSize, let p = model.picture, p.width > 0, fit.width > 0 else { return 1 }
-        return Double(p.width) / (window?.backingScaleFactor ?? 2) / fit.width
+        let size = library.settings.pictureSize
+        guard size != "fill", let p = model.picture, p.width > 0, fit.width > 0 else { return 1 }
+        let actual = Double(p.width) / (window?.backingScaleFactor ?? 2) / fit.width
+        return size == "actual" ? actual : min(1, actual)
     }
     private var free = false            // zoomed by hand
     private func goHome() { free = false; place(home, .zero) }
-    func toggleActual() { free = false; library.setActualSize(!library.settings.actualSize) }
+    func toggleActual() { free = false; library.setPictureSize(library.settings.pictureSize == "actual" ? "fit" : "actual") }
     var pictureFrame: CGRect {
         let w = fit.width * zoom, h = fit.height * zoom, scale = window?.backingScaleFactor ?? 2
         // On whole points of the screen, or a picture at its actual size would be blurred.
@@ -276,7 +278,7 @@ final class ViewerView: NSView {
         let scale = window?.backingScaleFactor ?? 2
         if art.contents == nil { art.contents = thumbs.cached(p, 1280) ?? thumbs.cached(p, 640) ?? thumbs.cached(p, 320) }
         let screen = Int((max(bounds.width, bounds.height) * scale / 512).rounded(.up)) * 512
-        let pixels = zoom > 1.2 || zoom > 1 && library.settings.actualSize ? 8192 : max(1024, screen), key = "\(p.id)/\(p.modified)/\(pixels)"
+        let pixels = zoom > 1.2 || zoom > 1 && library.settings.pictureSize == "actual" ? 8192 : max(1024, screen), key = "\(p.id)/\(p.modified)/\(pixels)"
         guard key != shownKey else { return }
         if let i = thumbs.cached(p, pixels, large: true) { put(i); shownKey = key; return }
         if moving { return }

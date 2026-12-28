@@ -34,7 +34,7 @@ class Library : public QObject
     Q_PROPERTY(double radius READ radius NOTIFY viewChanged)
     Q_PROPERTY(QString wheel READ wheel WRITE setWheel NOTIFY wheelChanged) // step or zoom, in the viewer
     Q_PROPERTY(bool subfolders READ subfolders WRITE setSubfolders NOTIFY subfoldersChanged) // a folder shows also what is in its subfolders
-    Q_PROPERTY(bool actualSize READ actualSize WRITE setActualSize NOTIFY actualSizeChanged) // an open picture is not fitted to the window
+    Q_PROPERTY(QString pictureSize READ pictureSize WRITE setPictureSize NOTIFY pictureSizeChanged) // of an open one: fit, fill or actual
     Q_PROPERTY(bool autoLook READ autoLook WRITE setAutoLook NOTIFY autoLookChanged)         // for new pictures
     Q_PROPERTY(bool viewerFilm READ viewerFilm WRITE setViewerFilm NOTIFY viewerFilmChanged) // small pictures under the open one
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
@@ -84,8 +84,8 @@ public:
     void setWheel(const QString &w);
     bool subfolders() const { return m_subfolders; }
     void setSubfolders(bool on);
-    bool actualSize() const { return m_actualSize; }
-    void setActualSize(bool on);
+    QString pictureSize() const { return m_pictureSize; }
+    void setPictureSize(const QString &s);
     bool autoLook() const { return m_autoLook; }
     void setAutoLook(bool on);
     static inline int lookEvery = 5 * 60 * 1000; // ms; network folders do not report what other computers change
@@ -153,7 +153,7 @@ signals:
     void themeChanged();
     void wheelChanged();
     void viewerFilmChanged();
-    void actualSizeChanged();
+    void pictureSizeChanged();
     void autoLookChanged();
     void subfoldersChanged();
     void layoutChanged();
@@ -187,8 +187,8 @@ private:
     std::vector<Album> m_albums;
     QHash<int, QSet<int>> m_inAlbum;
 
-    QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_theme, m_wheel;
-    bool m_viewerFilm = false, m_subfolders = true, m_actualSize = false, m_autoLook = true;
+    QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_theme, m_wheel, m_pictureSize;
+    bool m_viewerFilm = false, m_subfolders = true, m_autoLook = true;
     TileLayout::Input m_in;
     TileLayout m_layout;
     std::vector<int> m_shown; // positions in m_all

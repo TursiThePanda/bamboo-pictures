@@ -98,6 +98,7 @@ final class WindowTest {
             m.window.alphaValue = 0
         } else { log += "no permission for real pictures of the window\n" }
 
+        l.setPictureSize("fill")
         // Opening from a tile
         let i = 2, id = l.picture(i)!.id
         click(c, middle(i))
@@ -129,9 +130,18 @@ final class WindowTest {
         let q = v.pictureFrame; check(v.zoom == 3 && abs((200 - f.minX) / f.width - (200 - q.minX) / q.width) < 0.01, "zoom keeps the point under the pointer")
         key("0"); check(v.zoom == 1, "0 fits")
         let px = Double(v.model.picture!.width), dots = m.window.backingScaleFactor
-        key("1"); await wait(0.6); check(l.settings.actualSize && abs(v.pictureFrame.width * dots - px) < 0.01, "1 shows the actual size: \(v.pictureFrame.width * dots) of \(px)"); await picture("viewer-actual")
+        key("1"); await wait(0.6); check(l.settings.pictureSize == "actual" && abs(v.pictureFrame.width * dots - px) < 0.01, "1 shows the actual size: \(v.pictureFrame.width * dots) of \(px)"); await picture("viewer-actual")
         key(right, 124); key(left, 123); check(abs(v.pictureFrame.width * dots - px) < 0.01, "also after going on and back")
-        key("1"); await wait(0.5); check(!l.settings.actualSize && v.zoom == 1, "and 1 again fills the window: \(v.zoom)")
+        key("1"); await wait(0.5)
+        // A small and a large window for the same picture: whole in both, never larger than it is.
+        let whole = v.pictureFrame.width * dots; check(l.settings.pictureSize == "fit" && whole <= px + 0.01 && v.pictureFrame.height <= v.area.height + 0.5, "1 again fits: \(whole) of \(px)"); await picture("viewer-fit")
+        check(abs(whole - min(px, v.area.width * dots, v.area.height * dots * v.model.picture!.aspect)) < 0.5, "as large as it can be without being enlarged")
+        do {
+        let high = (0..<l.count).first { l.picture($0)!.height > 1100 } ?? i; check(high != i, "a sample higher than the small window")
+        v.step(high - i); m.window.setContentSize(CGSize(width: 760, height: 480)); await wait(0.3); let px = Double(v.model.picture!.width)
+        let less = min(px, v.area.width * dots, v.area.height * dots * v.model.picture!.aspect); check(abs(v.pictureFrame.width * dots - less) < 0.5 && less < px, "a picture larger than the window is shown whole: \(v.pictureFrame.width * dots) of \(px)")
+        await picture("viewer-fit-high"); v.step(i - high); m.window.setContentSize(CGSize(width: 1280, height: 800)); l.setPictureSize("fill"); await wait(0.5); check(v.zoom == 1, "fill enlarges it")
+        }
         func wheel(_ n: Int32, _ mods: CGEventFlags = []) {
             let e = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: n, wheel2: 0, wheel3: 0)!
             e.flags = mods
@@ -193,7 +203,10 @@ final class WindowTest {
         m.state.openSettings(); check(w.window.isVisible, "Settings opens a window"); await wait(0.5)
         w.window.orderBack(nil)
         let tall = w.window.frame.height
-        w.window.alphaValue = 1; await shot("settings-view", 0.3, w.window); w.select(1); await shot("settings-folders", 0.8, w.window); w.window.alphaValue = 0
+        w.window.alphaValue = 1; await shot("settings-view", 0.3, w.window); w.select(1)
+        var heights: [Double] = []; for _ in 0..<16 { heights.append(w.window.frame.height); await wait(0.02) }
+        check(Set(heights.filter { abs($0 - heights[0]) > 2 && abs($0 - w.window.frame.height) > 2 }).count >= 3, "the height changes smoothly: \(heights)"); await shot("settings-folders", 0.8, w.window); w.window.alphaValue = 0
+        let top = w.window.frame.maxY; w.select(0); await wait(0.5); check(w.window.frame.height == tall && abs(w.window.frame.maxY - top) < 1, "and back, the top edge stays: \(w.window.frame.height) of \(tall)"); w.select(1); await wait(0.5)
         check(w.window.frame.width == SettingsWindow.width && tall > 250 && w.window.frame.height != tall, "the window is as tall as the tab: \(tall) \(w.window.frame)")
         check(w.window.title == "Folders", "the window is named after the tab: \(w.window.title)")
         m.state.setTileSize(1.5); m.state.setGap(12); check(l.input.size == 1.5 && l.margin == 20 && l.input.gap == 12, "sliders change the tiles")

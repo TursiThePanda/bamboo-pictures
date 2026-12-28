@@ -67,8 +67,12 @@ FocusScope {
         zoom = z; shift = Qt.point(Math.max(-mx, Math.min(mx, x)), Math.max(-my, Math.min(my, y)))
     }
     // The zoom counts from the size that fits the window. Home is where a picture starts and where 0 goes back to:
-    // it fills the window, or one point of it is one point of the screen.
-    readonly property real home: library.actualSize && pic.width > 0 && fit.width > 0 ? pic.width / Screen.devicePixelRatio / fit.width : 1
+    // fit = the whole picture, never enlarged; fill = as large as the window; actual = one point of it is one point of the screen.
+    readonly property real home: {
+        if (library.pictureSize === "fill" || !(pic.width > 0) || fit.width <= 0) return 1
+        const actual = pic.width / Screen.devicePixelRatio / fit.width
+        return library.pictureSize === "actual" ? actual : Math.min(1, actual)
+    }
     property bool free: false       // zoomed by hand
     readonly property bool roams: free && zoom > 1 // two fingers move it
     onHomeChanged: if (!free) place(home, shift.x, shift.y)
@@ -76,7 +80,7 @@ FocusScope {
     onRoomChanged: place(zoom, shift.x, shift.y)
     onTallChanged: place(zoom, shift.x, shift.y)
     function goHome() { free = false; place(home, 0, 0) }
-    function toggleActual() { library.actualSize = !library.actualSize; goHome() }
+    function toggleActual() { library.pictureSize = library.pictureSize === "actual" ? "fit" : "actual"; goHome() }
 
     // Scrolling goes to the next or previous picture: one for each notch of a wheel, one for each movement on a touchpad.
     property real turned: 0
@@ -142,7 +146,7 @@ FocusScope {
         source: root.active ? root.library.thumb(root.index, 640) : ""
         // The large picture waits for the end of the animation, so decoding cannot disturb it.
         better: root.active && t === 1 ? root.library.full(root.index, large) : ""
-        readonly property int large: root.zoom > 1.2 || root.zoom > 1 && root.library.actualSize ? 8192 : Math.max(1024, Math.ceil(Math.max(root.width, root.height) * Screen.devicePixelRatio / 512) * 512)
+        readonly property int large: root.zoom > 1.2 || root.zoom > 1 && root.library.pictureSize === "actual" ? 8192 : Math.max(1024, Math.ceil(Math.max(root.width, root.height) * Screen.devicePixelRatio / 512) * 512)
     }
     Text { x: (root.room - width) / 2; y: (root.tall - height) / 2; visible: root.grow === 1 && (root.pic.readable === false || art.failed); text: qsTr("This picture cannot be read"); color: Theme.dim; font.pixelSize: 15 }
 

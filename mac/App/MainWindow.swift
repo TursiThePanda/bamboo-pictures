@@ -155,7 +155,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         add("Copy Path") { [weak self] in if let p = self?.library.picture(index) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.path, forType: .string) } }
         if open {
             m.addItem(.separator())
-            add(library.settings.actualSize ? "Fill the Window" : "Actual Size") { [weak self] in self?.viewer.toggleActual() }
+            add(library.settings.pictureSize == "actual" ? "Fit in the Window" : "Actual Size") { [weak self] in self?.viewer.toggleActual() }
             add(viewer.model.details ? "Hide Details" : "Show Details") { [weak self] in self?.viewer.toggleDetails() }
             add(library.settings.viewerFilm ? "Hide Film Strip" : "Show Film Strip") { [weak self] in self?.viewer.toggleFilm() }
         }

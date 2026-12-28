@@ -43,9 +43,12 @@ TestCase {
         mouseClick(app.contentItem, app.width / 2, app.height / 2); wait(300); check(view.bare, "a click hides the controls"); shot("bare")
         mouseClick(app.contentItem, app.width / 2, app.height / 2); wait(250); check(!view.bare, "the next click shows them")
         const ratio = app.Screen.devicePixelRatio, px = view.pic.width; key(Qt.Key_1); wait(200)
-        check(lib.actualSize && near(view.fit.width * view.zoom * ratio, px), "1 shows the actual size: " + (view.fit.width * view.zoom * ratio) + " of " + px); shot("actual")
+        check(lib.pictureSize === "actual" && near(view.fit.width * view.zoom * ratio, px), "1 shows the actual size: " + (view.fit.width * view.zoom * ratio) + " of " + px); shot("actual")
         key(Qt.Key_Right); key(Qt.Key_Left); check(near(view.fit.width * view.zoom * ratio, px), "also after going on and back")
-        key(Qt.Key_1); check(!lib.actualSize && view.zoom === 1, "and 1 again fills the window")
+        key(Qt.Key_1); wait(100); const most = () => Math.min(px, view.room * ratio, view.tall * ratio * view.aspect), wide = () => view.fit.width * view.zoom * ratio
+        check(lib.pictureSize === "fit" && near(wide(), most()), "1 again fits it without enlarging: " + wide() + " of " + px); shot("fit")
+        const w0 = app.width, h0 = app.height; app.width = 2200; app.height = 1500; wait(300); check(near(wide(), most()) && wide() <= px + 1, "also in another window: " + wide() + " in " + view.room + " x " + view.tall); app.width = w0; app.height = h0; wait(300)
+        lib.pictureSize = "fill"; check(view.zoom === 1, "fill enlarges small ones")
         const wheel = (d, mod) => { mouseWheel(app.contentItem, 800, 300, 0, d, Qt.NoButton, mod ?? Qt.NoModifier); wait(60) }
         wheel(-120); check(view.index === 2 && view.zoom === 1, "the wheel goes to the next picture: " + view.index)
         wheel(-120); wheel(120); wheel(120); check(view.index === 1, "and back, one for each notch: " + view.index)
@@ -88,7 +91,7 @@ TestCase {
         s.open(); wait(500); check(s.visible && s.title === "View", "Settings is a window: " + s.title); shots.saveWindow(s, "shot-settings-view.png")
         const tall = s.height, second = named(s.contentItem, "tab1")
         mouseClick(second, 30, 30); wait(400)
-        check(s.title === "Folders" && s.height !== tall && s.height === s.tall, "the second tab, as tall as it needs: " + tall + " " + s.height)
+        check(s.title === "Folders" && s.height === tall && s.height === s.tall && s.spare > 5 * 45, "the second tab, as tall as the first and with room for six folders: " + s.height + ", " + s.spare + " left")
         const look = named(s.contentItem, "autoLook"); check(look.on && look.visible, "new pictures are looked for by itself"); look.clicked(); wait(100); check(!lib.autoLook, "which can be turned off"); shots.saveWindow(s, "shot-settings-by-hand.png"); look.clicked(); wait(200)
         check(lib.roots.length === 1, "it lists the folders"); shots.saveWindow(s, "shot-settings-folders.png")
         s.requestActivate(); wait(300); const inside = Qt.createQmlObject("import QtTest; TestCase { when: false }", s.contentItem) // keys go to the window a TestCase is in

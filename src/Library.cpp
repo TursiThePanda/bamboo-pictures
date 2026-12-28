@@ -45,7 +45,7 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     m_wheel = m_settings->value("wheel", "step").toString();
     m_viewerFilm = m_settings->value("viewerFilm", false).toBool();
     m_subfolders = m_settings->value("subfolders", true).toBool();
-    m_actualSize = m_settings->value("actualSize", false).toBool();
+    m_pictureSize = m_settings->value("pictureSize", "fit").toString();
     m_autoLook = m_settings->value("autoLook", true).toBool();
     m_in.gap = std::clamp(m_settings->value("gap", 6).toDouble(), 0.0, 24.0);
     m_in.row = std::clamp(m_settings->value("rowSize", 1).toDouble(), 0.7, 5.0);
@@ -96,7 +96,7 @@ void Library::saveSettings()
     m_settings->setValue("wheel", m_wheel);
     m_settings->setValue("viewerFilm", m_viewerFilm);
     m_settings->setValue("subfolders", m_subfolders);
-    m_settings->setValue("actualSize", m_actualSize);
+    m_settings->setValue("pictureSize", m_pictureSize);
     m_settings->setValue("autoLook", m_autoLook);
     m_settings->setValue("gap", m_in.gap);
     m_settings->setValue("tileSize", m_in.size);
@@ -221,11 +221,11 @@ void Library::setTileSize(double s)
     m_save.start();
 }
 
-void Library::setActualSize(bool on)
+void Library::setPictureSize(const QString &s)
 {
-    if (on == m_actualSize) return;
-    m_actualSize = on;
-    emit actualSizeChanged();
+    if (s == m_pictureSize) return;
+    m_pictureSize = s;
+    emit pictureSizeChanged();
     m_save.start();
 }
 

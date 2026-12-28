@@ -9,7 +9,7 @@ final class Library: ObservableObject {
         var gap = 6.0, tileSize = 1.0, rowSize = 1.0
         var wheel = "step"          // what scrolling an open picture does: step or zoom
         var viewerFilm = false      // small pictures under the open one
-        var actualSize = false      // an open picture is not fitted to the window
+        var pictureSize = "fit"     // of an open one: fit, fill or actual
         var autoLook = true         // for new pictures
         var subfolders = true       // a folder shows also what is in its subfolders
         var flipped: Set<String> = []
@@ -168,7 +168,7 @@ final class Library: ObservableObject {
         rebuildTrees()
         if scope.hasPrefix("folder:") { refresh(); scopeChanged.send() }
     }
-    func setActualSize(_ on: Bool) { set { $0.actualSize = on } }
+    func setPictureSize(_ s: String) { set { $0.pictureSize = s } }
     func setAutoLook(_ on: Bool) {
         guard on != settings.autoLook else { return }
         set { $0.autoLook = on }
@@ -463,6 +463,6 @@ extension Library.Settings {
         func read<T: Decodable>(_ key: CodingKeys, _ to: inout T) { if let v = try? c.decode(T.self, forKey: key) { to = v } }
         read(.mode, &mode); read(.group, &group); read(.theme, &theme)
         read(.gap, &gap); read(.tileSize, &tileSize); read(.rowSize, &rowSize)
-        read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.actualSize, &actualSize); read(.autoLook, &autoLook); read(.flipped, &flipped)
+        read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.pictureSize, &pictureSize); read(.autoLook, &autoLook); read(.flipped, &flipped)
     }
 }
