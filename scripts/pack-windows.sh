@@ -1,7 +1,7 @@
 #!/bin/sh
 # Packs the built Windows program with exactly the libraries it needs. Runs in the MSYS2 UCRT64 shell:
 #   scripts/pack-windows.sh <folder for the build>     (after scripts/build-windows.sh)
-# Every run makes a new folder pack-<time> with BambooPictures/, a .zip and a .7z.
+# Every run makes a new folder pack-<time> with BambooPictures/ and a .zip.
 set -e
 src=$(cd "$(dirname "$0")/.." && pwd)
 out=$1; pack=$out/pack-$(date +%Y%m%d-%H%M%S); app=$pack/BambooPictures
@@ -30,6 +30,7 @@ while [ -n "$todo" ]; do
 done
 cd "$pack"
 /c/Windows/System32/tar.exe -a -cf BambooPictures.zip BambooPictures
-/c/Windows/System32/tar.exe -a -cf BambooPictures.7z BambooPictures
-du -sm BambooPictures BambooPictures.zip BambooPictures.7z
+# Smaller, but takes about two minutes: scripts/pack-windows.sh <folder> 7z
+[ "$2" = 7z ] && /c/Windows/System32/tar.exe -a -cf BambooPictures.7z BambooPictures
+du -sm BambooPictures*
 echo "$app"
