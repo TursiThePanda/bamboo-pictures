@@ -1,6 +1,6 @@
-# Bamboo Pictures: design proposal
+# Bamboo Pictures: design
 
-Status 2026-12-28: proposal, nothing decided beyond the section "Decided by David", no code.
+Status 2026-12-28: version 0.1 is built (see "State of 0.1"). What is not under "Decided by David" is a proposal.
 Facts were checked on 2026-12-28 unless marked "to verify".
 
 ## Goal
@@ -315,6 +315,10 @@ Import and Immich come before editing because that is where existing apps leave 
 
 In: folders, tiles, squares, list, film strip, grouping, gap and tile size, albums inside albums, stars, search,
 selecting, viewer with animation and zoom, light and dark look. It writes nothing into picture folders.
+Measured on an RTX 5070 Ti in a hidden session, 1920 x 1200: with 50 000 pictures (200 different ones, hard
+linked) scrolling holds 60 frames a second at every speed, search takes about 70 ms. Rare longer frames come
+also when nothing moves, so they belong to the hidden session. A real screen, a trackpad pinch and
+a library of 50 000 different pictures were not tried.
 Put off: decoding in a separate process, sidecar files, frosted glass on the Mac.
 
 ## Publishing

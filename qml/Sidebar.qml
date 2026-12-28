@@ -46,15 +46,15 @@ Rectangle {
     ActionMenu {
         id: albumMenu
         property var album: null
-        MenuItem { text: qsTr("New Album Inside…"); onTriggered: root.newAlbum(albumMenu.album.id) }
-        MenuItem { text: qsTr("Rename…"); onTriggered: root.naming = { parent: -1, rename: albumMenu.album.id, text: albumMenu.album.name } }
-        MenuItem { text: qsTr("Delete Album…"); onTriggered: remove.ask(albumMenu.album) }
+        MenuRow { text: qsTr("New Album Inside…"); onTriggered: root.newAlbum(albumMenu.album.id) }
+        MenuRow { text: qsTr("Rename…"); onTriggered: root.naming = { parent: -1, rename: albumMenu.album.id, text: albumMenu.album.name } }
+        MenuRow { text: qsTr("Delete Album…"); onTriggered: remove.ask(albumMenu.album) }
     }
     ActionMenu {
         id: folderMenu
         property var folder: null
-        MenuItem { text: qsTr("Look for New Pictures"); onTriggered: root.library.rescan() }
-        MenuItem { text: qsTr("Remove from Library"); visible: folderMenu.folder?.root ?? false; onTriggered: root.library.removeFolder(folderMenu.folder.path) }
+        MenuRow { text: qsTr("Look for New Pictures"); onTriggered: root.library.rescan() }
+        MenuRow { text: qsTr("Remove from Library"); visible: folderMenu.folder?.root ?? false; onTriggered: root.library.removeFolder(folderMenu.folder.path) }
     }
     Dialog {
         id: remove

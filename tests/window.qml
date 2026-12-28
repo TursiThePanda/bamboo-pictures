@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import QtQuick.Controls.Basic
 
 // Drives the real window: bamboo-pictures --data <empty folder> --script tests/window.qml <folder with pictures>
 // Pictures of each step go to the data folder given in BAMBOO_SHOTS (current folder by default).
@@ -73,9 +74,20 @@ TestCase {
         app.sidebar.find(); wait(50); for (const k of [Qt.Key_P, Qt.Key_1]) keyClick(k); wait(300)
         check(lib.count > 0 && lib.count < lib.total, "search: " + lib.count); key(Qt.Key_Escape); check(lib.count === lib.total, "Escape clears the search")
         lib.theme = "light"; wait(300); shot("light"); lib.theme = "dark"
+        const q = tileAt(2); mouseClick(app.contentItem, q.x, q.y, Qt.RightButton); wait(250); shot("menu"); press("Add or Remove Star")
+        check(lib.starredCount === 0, "right-click menu takes the star away: " + lib.starredCount); lib.star(2)
+        click(4, Qt.ControlModifier); mouseClick(app.contentItem, 232 + 524, 748); wait(250); shot("albums"); press("Mountains")
+        check(lib.albumTree[0].count === 3, "Add to Album from the bar: " + lib.albumTree.map(x => x.name + " " + x.count)); check(lib.selected === 0, "the selection is cleared after it")
+        mouseClick(app.contentItem, 80, albumRowY(), Qt.RightButton); wait(250); press("Delete Album…"); wait(250); shot("delete"); press("Delete Album"); wait(200); check(lib.albumTree.length === 0, "album deleted with those inside: " + lib.albumTree.length); check(lib.total === lib.count, "no picture was lost")
         lib.scope = "starred"; wait(200); check(lib.count === 1, "starred")
         lib.scope = "all"
     }
+    function press(text) { // clicks a button or a menu row that lies over the window
+        const f = i => { for (const c of i.children ?? []) { if (c.visible && c.text === text && c.clicked) return c; const r = f(c); if (r) return r } return null }
+        const b = f(app.Overlay.overlay); if (!b) { check(false, "no " + text); return }
+        mouseClick(b, b.width / 2, b.height / 2); wait(200)
+    }
+    function albumRowY() { const f = i => { for (const c of i.children ?? []) { if (c.text === "Mountains" && c.canAdd) return c; const r = f(c); if (r) return r } return null }; return f(app.sidebar).mapToItem(app.contentItem, 0, 14).y }
     function click1(m) { // opening and closing works in every view
         const view = app.viewer
         app.gallery.openPicture(m === "film" ? app.gallery.current : 5); wait(100)

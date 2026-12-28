@@ -72,7 +72,7 @@ ApplicationWindow {
         visible: !viewer.active && app.library.selected > 0
         x: 232 + (parent.width - 232 - width) / 2
         anchors { bottom: parent.bottom; bottomMargin: gallery.film ? 122 : 26 }
-        onAskAlbum: { albumMenu.index = -1; albumMenu.popup(app.contentItem, x + width / 2 - 110, y - Math.min(albumMenu.implicitHeight, 420) - 8) }
+        onAskAlbum: { albumMenu.index = -1; albumMenu.popup(app.contentItem, x + width / 2 - 110, y - albumMenu.tall - 8) }
     }
     Settings { id: settings; visible: false; library: app.library; x: 244; anchors { bottom: parent.bottom; bottomMargin: 12 } }
     Viewer {
@@ -80,7 +80,7 @@ ApplicationWindow {
         anchors.fill: parent
         library: app.library; gallery: gallery
         onClosed: gallery.forceActiveFocus()
-        onAskAlbum: item => { albumMenu.index = index; const p = item.mapToItem(app.contentItem, 0, 0); albumMenu.popup(app.contentItem, p.x, p.y - Math.min(albumMenu.implicitHeight, 420) - 10) }
+        onAskAlbum: item => { albumMenu.index = index; const p = item.mapToItem(app.contentItem, 0, 0); albumMenu.popup(app.contentItem, p.x, p.y - albumMenu.tall - 10) }
     }
 
     AlbumMenu { id: albumMenu; library: app.library; onNewAlbum: i => app.newAlbumFor(i); onAdded: name => { if (index < 0) app.library.clearSelection(); note.show(qsTr("Added to %1").arg(name)) } }
@@ -92,12 +92,12 @@ ApplicationWindow {
         readonly property int target: many ? -1 : index
         readonly property int album: app.library.scope.startsWith("album:") ? Number(app.library.scope.slice(6)) : 0
         function show(i) { index = -1; index = i; popup() }
-        MenuItem { text: qsTr("Open"); onTriggered: app.open(pictureMenu.index) }
-        MenuItem { text: qsTr("Add or Remove Star"); onTriggered: app.library.star(pictureMenu.target) }
-        MenuItem { text: qsTr("Add to Album…"); onTriggered: { albumMenu.index = pictureMenu.target; albumMenu.popup() } }
-        MenuItem { text: qsTr("Remove from This Album"); visible: pictureMenu.album > 0; onTriggered: app.library.removeFromAlbum(pictureMenu.album, pictureMenu.target) }
-        MenuItem { text: qsTr("Show in Folder"); onTriggered: app.library.showInFolder(pictureMenu.index) }
-        MenuItem { text: qsTr("Copy Path"); onTriggered: app.library.copyPath(pictureMenu.index) }
+        MenuRow { text: qsTr("Open"); onTriggered: app.open(pictureMenu.index) }
+        MenuRow { text: qsTr("Add or Remove Star"); onTriggered: app.library.star(pictureMenu.target) }
+        MenuRow { text: qsTr("Add to Album…"); onTriggered: { albumMenu.index = pictureMenu.target; albumMenu.popup() } }
+        MenuRow { text: qsTr("Remove from This Album"); visible: pictureMenu.album > 0; onTriggered: app.library.removeFromAlbum(pictureMenu.album, pictureMenu.target) }
+        MenuRow { text: qsTr("Show in Folder"); onTriggered: app.library.showInFolder(pictureMenu.index) }
+        MenuRow { text: qsTr("Copy Path"); onTriggered: app.library.copyPath(pictureMenu.index) }
     }
 
     Rectangle {
