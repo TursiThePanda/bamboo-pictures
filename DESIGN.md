@@ -12,7 +12,8 @@ of Bamboo Files, not a replacement for its picture viewer.
 ## Decided by David (2026-12-28)
 
 - Name: Bamboo Pictures.
-- Technology: Qt 6 with C++, built on Mothership, Windows in the Windows VM on carrier. Not in Rust as a whole;
+- The Mac version is native, in Swift, as Bamboo Files. The Qt version is for Windows and Linux.
+- Technology there: Qt 6 with C++, built on Mothership, Windows in the Windows VM on carrier. Not in Rust as a whole;
   the separate decoding process in Rust stays a later option.
 - The code lives only on the home Forgejo for now, not on GitHub. The working copy is on the NAS, so every
   machine and the Windows VM reach it.
@@ -220,7 +221,14 @@ a new file.
 
 ## Technology
 
-Recommendation: Qt 6 with Qt Quick for the window, a C++ core, SQLite for the index.
+Two programs with one design: Swift with AppKit and SwiftUI on the Mac, Qt 6 with a C++ core on Windows and Linux.
+The text below about Qt is about the second one; where it names macOS, it was written before that decision.
+
+The Mac version can take the viewer, the decoder, the server clients and the phone helper from Bamboo Files.
+The price is that every function is written twice. To keep the two alike, they share this document, the format of
+albums.json, the layout and grouping rules with their test cases, and the numbers of the design.
+
+Qt 6 with Qt Quick for the window, a C++ core, SQLite for the index.
 
 - One user interface for three systems, drawn on the GPU (Metal, Direct3D, OpenGL or Vulkan). The same
   shaders that draw a slider's preview also make the export, so the result is the same everywhere.
@@ -340,7 +348,8 @@ All of these but AlternativeTo are for the Mac only. Windows and Linux need list
 
 ## Rejected options and why
 
-- Swift for the Mac plus separate Windows and Linux apps: three user interfaces to write and test.
+- One Qt program for all three systems: this was the plan until David wanted the Mac native (2026-12-28).
+- Three separate native apps: three user interfaces to write and test.
 - Tauri 2 (Lap uses it and proves it works): on Linux it depends on the WebKitGTK of the distribution,
   so speed and picture handling vary between machines. Second choice if the Qt trial fails.
 - .NET for Windows (David asked 2026-12-28): a second program with its own interface, so every function and every
@@ -356,7 +365,7 @@ All of these but AlternativeTo are for the Mac only. Windows and Linux need list
 
 ## Open questions
 
-1. The Mac build: it has to be made on a Mac, and Qt is not installed there (David said no on 2026-12-28).
+1. When does the Mac version start: now beside 0.1 for Windows and Linux, or after import works there?
 2. Order of stages: import and backup before editing?
 3. Google Photos: a prepared folder with instructions, or leave it out?
 4. When a local picture is deleted, should the app offer to delete its copy on Immich too? Proposal: no.

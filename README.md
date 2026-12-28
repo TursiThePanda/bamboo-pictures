@@ -1,6 +1,6 @@
 # Bamboo Pictures
 
-A photo library for Linux, Windows and macOS: tiles, albums inside albums, grouping by date and a viewer.
+A photo library for Linux and Windows (the Mac version will be a native app of its own): tiles, albums inside albums, grouping by date and a viewer.
 Pictures stay in their own folders and the app writes nothing into them.
 
 Version 0.1 is a first build. The plan is in [DESIGN.md](DESIGN.md).
