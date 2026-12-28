@@ -9,6 +9,7 @@ class Frost: NSVisualEffectView {
     /// 0 is a solid window, 1 the bare glass.
     var clear = 0.0 { didSet { veil.alpha = material == Frost.text ? pow(1 - clear, 1.5) : 1 - clear } }
     var veiled: Double { veil.alpha }
+    var black: Bool { get { veil.black } set { veil.black = newValue } }
     init(_ m: NSVisualEffectView.Material) {
         super.init(frame: .zero)
         material = m
@@ -25,10 +26,11 @@ class Frost: NSVisualEffectView {
 /// dark one, or a dark window behind a light one.
 final class Veil: NSView {
     var alpha = 1.0 { didSet { if alpha != oldValue { needsDisplay = true } } }
+    var black = false { didSet { if black != oldValue { needsDisplay = true } } }
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
         let night = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        layer?.backgroundColor = CGColor(gray: night ? 0.12 * alpha : 1 - 0.07 * alpha, alpha: alpha)
+        layer?.backgroundColor = black ? .black : CGColor(gray: night ? 0.12 * alpha : 1 - 0.07 * alpha, alpha: alpha)
     }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

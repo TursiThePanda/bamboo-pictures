@@ -26,7 +26,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     let window: NSWindow
     private(set) lazy var settings = SettingsWindow(library: library, state: state)
     let gallery: GalleryView, viewer: ViewerView
-    private let root = FlippedView(), side = Frost(Frost.text), back = Frost(Frost.open)
+    private let root = FlippedView(), side = Frost(Frost.text), back = Frost(Frost.open), black = NSView()
     private let bar: Floating, note: QuietHost, empty: Floating
     private let panelStrip = DragStrip(), topStrip = DragStrip()
     private var bag: Set<AnyCancellable> = []
@@ -61,7 +61,10 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         side.addSubview(panel)
         panel.autoresizingMask = [.width, .height]
         side.addSubview(panelStrip)
-        [back, gallery, topStrip, empty, bar, side, viewer, note].forEach(root.addSubview)
+        [back, black, gallery, topStrip, empty, bar, side, viewer, note].forEach(root.addSubview)
+        black.wantsLayer = true
+        black.layer?.backgroundColor = .black
+        black.alphaValue = 0
         root.onLayout = { [weak self] in self?.place() }
 
         state.addFolder = { [weak self] in self?.addFolder(nil) }
@@ -85,15 +88,29 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         library.layoutChanged.sink { [weak self] in self?.root.needsLayout = true }.store(in: &bag)
         library.$scanning.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
         state.$note.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
-        library.$settings.map(\.glass).removeDuplicates().sink { [weak self] g in if let self { for f in self.frosts { f.clear = min(1, max(0, g)) } } }.store(in: &bag)
+        library.$settings.map(\.glass).removeDuplicates().sink { [weak self] in self?.setGlass($0) }.store(in: &bag)
         library.$settings.map(\.theme).removeDuplicates().sink { NSApp.appearance = $0 == "light" ? NSAppearance(named: .aqua) : $0 == "dark" ? NSAppearance(named: .darkAqua) : nil }.store(in: &bag)
     }
 
     var frosts: [Frost] { [back, side, viewer.side, viewer.film] }
+    private func setGlass(_ g: Double) { for f in frosts { f.clear = full ? 0 : min(1, max(0, g)) } }
+    /// On the full screen nothing is behind the window and glass would only show its own blue grey tint. The window is
+    /// solid there, light or dark as the rest, and an open picture lies on black.
+    private(set) var full = false {
+        didSet {
+            setGlass(library.settings.glass)
+            viewer.film.black = full
+            viewer.appearance = full ? NSAppearance(named: .darkAqua) : nil
+            black.alphaValue = full && viewer.active ? 1 : 0
+            viewer.needsLayout = true
+        }
+    }
+    var onBlack: Bool { full && black.alphaValue == 1 }
 
     private func place() {
         let w = Self.panelWidth, b = root.bounds
         back.frame = b
+        black.frame = b
         side.frame = CGRect(x: panelHidden ? -w : 0, y: 0, width: w, height: b.height)
         panel.frame = side.bounds
         panelStrip.frame = CGRect(x: 0, y: b.height - 40, width: w, height: 40)     // the panel counts from the bottom
@@ -126,6 +143,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
             c.timingFunction = timing
             side.animator().setFrameOrigin(CGPoint(x: open ? -Self.panelWidth : 0, y: 0))
             gallery.animator().alphaValue = open ? 0 : 1
+            black.animator().alphaValue = open && full ? 1 : 0
         } completionHandler: { MainActor.assumeIsolated { [weak self] in
             guard let self, self.panelHidden == open else { return }
             self.side.isHidden = open       // nothing behind the picture can be reached by keys or VoiceOver
@@ -136,8 +154,10 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         for k in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { window.standardWindowButton(k)?.animator().alphaValue = shown ? 1 : 0 }
     }
     func escape() { library.clearSelection() }
+    func windowWillEnterFullScreen(_ n: Notification) { full = true }
     func windowDidEnterFullScreen(_ n: Notification) { viewer.needsLayout = true }
-    func windowDidExitFullScreen(_ n: Notification) { viewer.needsLayout = true }
+    func windowDidFailToEnterFullScreen(_ w: NSWindow) { full = false }
+    func windowDidExitFullScreen(_ n: Notification) { full = false }
 
     // MARK: Trash, copies, pictures from outside
 

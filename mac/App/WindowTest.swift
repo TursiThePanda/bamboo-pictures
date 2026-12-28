@@ -115,6 +115,13 @@ final class WindowTest {
             m.viewer.open(5); await wait(0.1); await shot("real-opening", 0); await wait(1); m.viewer.toggleDetails(); await wait(0.1); await shot("real-details-moving", 0); m.viewer.toggleFilm(); await shot("real-viewer", 1.2); m.viewer.zoom(by: 3, at: CGPoint(x: 400, y: 300)); await shot("real-viewer-zoomed"); m.viewer.zoom(by: 0.1, at: .zero)
             l.setTheme("light"); await shot("real-viewer-light"); m.viewer.toggleFilm(); l.setTheme("system")
             m.viewer.close(); await shot("real-closing", 0.05); await until("closed") { !v.active }
+            // As on the full screen, without going there
+            let note = Notification(name: NSWindow.willEnterFullScreenNotification)
+            m.windowWillEnterFullScreen(note); check(m.frosts.allSatisfy { $0.veiled == 1 } && !m.onBlack, "the full screen is solid")
+            await shot("full-dark"); l.setTheme("light"); await shot("full-light")
+            m.viewer.open(5); await wait(0.6); check(m.onBlack, "an open picture lies on black there"); m.viewer.toggleFilm(); m.viewer.toggleDetails(); await shot("full-viewer-light", 1); m.viewer.toggleFilm(); m.viewer.toggleDetails(); await wait(0.4)
+            m.viewer.close(); await until("closed") { !v.active }; await wait(0.2); check(!m.onBlack, "and the tiles do not"); m.windowDidExitFullScreen(note)
+            check(m.frosts.allSatisfy { $0.veiled < 0.5 }, "in a window the glass is back"); l.setTheme("system")
             m.window.alphaValue = 0
         } else { log += "no permission for real pictures of the window\n" }
 

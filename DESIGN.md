@@ -334,6 +334,8 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
   the glass, because without it the text of a dark window could not be read above a white one. The glass also stays when
   another window is in front. Settings > View has a slider for its transparency (David, 2026-12-28): 60 % is the usual
   value, 0 is a solid window. It is off when Reduce Transparency is on in macOS.
+- On the full screen of the Mac the window is solid, dark or light as the interface, and an open picture lies on black with
+  dark controls (David, 2026-12-28). Nothing is behind the window there, so glass showed only its own blue grey tint.
 - When the viewer closes, the other pictures are there the whole time (David, 2026-12-28); only the open one moves.
 - Windows and Linux have a solid background so far. To be tried (David asked, 2026-12-28): Mica or Acrylic on Windows 11
   22H2 and newer, the blur of the compositor on Linux (`ext-background-effect-v1`: Plasma 6.7, GNOME 51). Where the
