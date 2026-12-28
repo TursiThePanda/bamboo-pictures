@@ -42,6 +42,10 @@ TestCase {
         wait(400); check(view.grow === 1, "open"); wait(600); shot("open")
         mouseClick(app.contentItem, app.width / 2, app.height / 2); wait(300); check(view.bare, "a click hides the controls"); shot("bare")
         mouseClick(app.contentItem, app.width / 2, app.height / 2); wait(250); check(!view.bare, "the next click shows them")
+        const ratio = app.Screen.devicePixelRatio, px = view.pic.width; key(Qt.Key_1); wait(200)
+        check(lib.actualSize && near(view.fit.width * view.zoom * ratio, px), "1 shows the actual size: " + (view.fit.width * view.zoom * ratio) + " of " + px); shot("actual")
+        key(Qt.Key_Right); key(Qt.Key_Left); check(near(view.fit.width * view.zoom * ratio, px), "also after going on and back")
+        key(Qt.Key_1); check(!lib.actualSize && view.zoom === 1, "and 1 again fills the window")
         const wheel = (d, mod) => { mouseWheel(app.contentItem, 800, 300, 0, d, Qt.NoButton, mod ?? Qt.NoModifier); wait(60) }
         wheel(-120); check(view.index === 2 && view.zoom === 1, "the wheel goes to the next picture: " + view.index)
         wheel(-120); wheel(120); wheel(120); check(view.index === 1, "and back, one for each notch: " + view.index)
@@ -85,6 +89,7 @@ TestCase {
         const tall = s.height, second = named(s.contentItem, "tab1")
         mouseClick(second, 30, 30); wait(400)
         check(s.title === "Folders" && s.height !== tall && s.height === s.tall, "the second tab, as tall as it needs: " + tall + " " + s.height)
+        const look = named(s.contentItem, "autoLook"); check(look.on && look.visible, "new pictures are looked for by itself"); look.clicked(); wait(100); check(!lib.autoLook, "which can be turned off"); shots.saveWindow(s, "shot-settings-by-hand.png"); look.clicked(); wait(200)
         check(lib.roots.length === 1, "it lists the folders"); shots.saveWindow(s, "shot-settings-folders.png")
         s.requestActivate(); wait(300); const inside = Qt.createQmlObject("import QtTest; TestCase { when: false }", s.contentItem) // keys go to the window a TestCase is in
         inside.keyClick(Qt.Key_Escape); wait(200); check(!s.visible, "Escape closes it"); s.close(); inside.destroy()
@@ -95,9 +100,19 @@ TestCase {
         app.gallery.resizeTiles(1.4, 400, y); check(lib.tileSize > 0.6, "pinch changes the size: " + lib.tileSize.toFixed(2)); lib.tileSize = 1
         lib.mode = "list"; wait(200); const low = lib.rect(1).height
         app.gallery.resizeTiles(2.5, 400, 200); wait(400); shot("list-large"); check(lib.rect(1).height > low * 2 && lib.tileSize === 1, "pinch makes the rows of the list larger: " + low + " " + lib.rect(1).height)
-        lib.rowSize = 1; lib.mode = "tiles"; wait(200)
-        app.sidebar.find(); wait(50); for (const k of [Qt.Key_P, Qt.Key_1]) keyClick(k); wait(300)
-        check(lib.count > 0 && lib.count < lib.total, "search: " + lib.count); key(Qt.Key_Escape); check(lib.count === lib.total, "Escape clears the search")
+        lib.rowSize = 1; wait(200); const pane = named(app.gallery, "pane"); pane.contentY = 0
+        for (let n = 0; n < 3; ++n) { mouseWheel(app.contentItem, 700, 400, 0, -120); wait(230) }
+        check(near(pane.contentY, 0.6 * pane.height), "three slow notches go three fifths of the window: " + pane.contentY + " of " + pane.height); pane.contentY = 0
+        for (let n = 0; n < 6; ++n) { mouseWheel(app.contentItem, 700, 400, 0, -120); wait(20) }
+        wait(250); check(pane.contentY > 1.5 * pane.height, "six fast ones much further: " + pane.contentY); pane.contentY = 0
+        lib.mode = "tiles"; wait(200)
+        lib.scope = "folder:" + lib.roots[0]; wait(200); const deep = lib.count, toggle = named(app.sidebar, "subfolders"), rowCount = lib.folderRows[0].count
+        mouseClick(toggle, 150, 12); wait(300); shot("no-subfolders"); check(!lib.subfolders && lib.count < deep && lib.folderRows[0].count === lib.count, "a folder without its subfolders: " + deep + " " + lib.count)
+        mouseClick(toggle, 150, 12); wait(200); check(lib.subfolders && lib.count === deep && lib.folderRows[0].count === rowCount, "and with them again")
+        lib.scope = "all"; wait(100); check(!toggle.enabled, "the choice is for folders only")
+        app.sidebar.find(); wait(50); for (const k of [Qt.Key_P, Qt.Key_1]) keyClick(k)
+        for (let n = 0; n < 40 && lib.search === ""; ++n) wait(50)
+        check(lib.count > 0 && lib.count < lib.total, "search: " + lib.count + " for " + lib.search + ", keys go to " + app.activeFocusItem + ", active " + app.active); key(Qt.Key_Escape); check(lib.count === lib.total, "Escape clears the search")
         lib.theme = "light"; wait(300); shot("light"); lib.theme = "dark"
         const q = tileAt(2); mouseClick(app.contentItem, q.x, q.y, Qt.RightButton); wait(250); shot("menu"); press("Add or Remove Star")
         check(lib.starredCount === 0, "right-click menu takes the star away: " + lib.starredCount); lib.star(2)

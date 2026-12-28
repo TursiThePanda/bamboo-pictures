@@ -205,6 +205,35 @@ do {
     print("50,000 pictures: " + times.joined(separator: ", "))
 }
 
+// Looking by the clock, and by hand only
+do {
+    let pics = folder("clock"); picture(pics.appendingPathComponent("a.png"))
+    let every = Library.lookEvery; Library.lookEvery = 0.2
+    let l = Library(data: folder("data7"), reader: LocalReader())
+    l.addFolder(pics)
+    until { !l.scanning && l.total == 1 }
+    var looks = 0
+    let count = l.$scanning.sink { if $0 { looks += 1 } }
+    until { looks >= 2 }
+    l.setAutoLook(false)
+    until { !l.scanning }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3)); looks = 0
+    picture(pics.appendingPathComponent("b.png"))
+    let end = Date().addingTimeInterval(2.5); while Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    same(looks, 0)
+    l.rescan(); until { l.total == 2 }
+    count.cancel(); Library.lookEvery = every
+}
+// A folder that another computer writes to: BAMBOO_REMOTE=<empty folder>, then put a picture there from elsewhere.
+if let remote = ProcessInfo.processInfo.environment["BAMBOO_REMOTE"] {
+    let every = Library.lookEvery; Library.lookEvery = 3
+    let l = Library(data: folder("data6"), reader: LocalReader())
+    l.addFolder(URL(fileURLWithPath: remote))
+    until { !l.scanning }
+    same(l.total, 0)
+    until(40) { l.total == 1 }
+    Library.lookEvery = every
+}
 // A broken file stays in the library
 do {
     let pics = folder("broken")

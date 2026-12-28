@@ -185,6 +185,7 @@ final class GalleryView: NSView {
             NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: s.contentView)
         }
         pane.hasVerticalScroller = true
+        pane.verticalLineScroll = 48        // for a mouse wheel; a trackpad gives its own distance
         strip.hasHorizontalScroller = true
         strip.sideways = true
         bigHolder.wantsLayer = true

@@ -1,5 +1,6 @@
 #include "Grouping.h"
 #include "Library.h"
+#include <utility>
 #include "Metadata.h"
 #include "Thumbnails.h"
 #include <QDateTime>
@@ -183,6 +184,44 @@ private slots:
         QCOMPARE(l.total(), 1);
         picture(pics.path() + "/b.png");
         QTRY_COMPARE_WITH_TIMEOUT(l.total(), 2, 8000);
+    }
+
+    void looksByTheClock()
+    {
+        const int before = std::exchange(Library::lookEvery, 200);
+        QTemporaryDir pics, data;
+        picture(pics.path() + "/a.png");
+        Library l(data.path());
+        l.addFolder(QUrl::fromLocalFile(pics.path()));
+        settle(l);
+        int looks = 0;
+        connect(&l, &Library::scanChanged, this, [&] { looks += l.scanning(); });
+        QTRY_VERIFY_WITH_TIMEOUT(looks >= 2, 5000);
+        l.setAutoLook(false);
+        settle(l);
+        QTest::qWait(300);
+        looks = 0;
+        picture(pics.path() + "/b.png");
+        QTest::qWait(2200);
+        QCOMPARE(looks, 0);
+        l.rescan();
+        QTRY_COMPARE(l.total(), 2);
+        Library::lookEvery = before;
+    }
+
+    // A folder that another computer writes to: BAMBOO_REMOTE=<empty folder>, then put a picture there from elsewhere.
+    void remoteFolder()
+    {
+        const QString remote = qEnvironmentVariable("BAMBOO_REMOTE");
+        if (remote.isEmpty()) QSKIP("BAMBOO_REMOTE is not set");
+        const int before = std::exchange(Library::lookEvery, 3000);
+        QTemporaryDir data;
+        Library l(data.path());
+        l.addFolder(QUrl::fromLocalFile(remote));
+        settle(l);
+        QCOMPARE(l.total(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(l.total(), 1, 40000);
+        Library::lookEvery = before;
     }
 
     void brokenPictureStays()

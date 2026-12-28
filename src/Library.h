@@ -9,6 +9,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QRectF>
 #include <QSettings>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QUrl>
 #include <QVariant>
@@ -32,6 +33,9 @@ class Library : public QObject
     Q_PROPERTY(double margin READ margin NOTIFY viewChanged)
     Q_PROPERTY(double radius READ radius NOTIFY viewChanged)
     Q_PROPERTY(QString wheel READ wheel WRITE setWheel NOTIFY wheelChanged) // step or zoom, in the viewer
+    Q_PROPERTY(bool subfolders READ subfolders WRITE setSubfolders NOTIFY subfoldersChanged) // a folder shows also what is in its subfolders
+    Q_PROPERTY(bool actualSize READ actualSize WRITE setActualSize NOTIFY actualSizeChanged) // an open picture is not fitted to the window
+    Q_PROPERTY(bool autoLook READ autoLook WRITE setAutoLook NOTIFY autoLookChanged)         // for new pictures
     Q_PROPERTY(bool viewerFilm READ viewerFilm WRITE setViewerFilm NOTIFY viewerFilmChanged) // small pictures under the open one
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
 
@@ -78,6 +82,13 @@ public:
     double radius() const { return TileLayout::radius(m_in.gap); }
     QString wheel() const { return m_wheel; }
     void setWheel(const QString &w);
+    bool subfolders() const { return m_subfolders; }
+    void setSubfolders(bool on);
+    bool actualSize() const { return m_actualSize; }
+    void setActualSize(bool on);
+    bool autoLook() const { return m_autoLook; }
+    void setAutoLook(bool on);
+    static inline int lookEvery = 5 * 60 * 1000; // ms; network folders do not report what other computers change
     bool viewerFilm() const { return m_viewerFilm; }
     void setViewerFilm(bool on);
     QString theme() const { return m_theme; }
@@ -134,6 +145,7 @@ public:
 
     Q_INVOKABLE void showInFolder(int i) const;
     Q_INVOKABLE void copyPath(int i) const;
+    Q_INVOKABLE void showFolder(const QString &path) const;
 
 signals:
     void scopeChanged();
@@ -141,6 +153,9 @@ signals:
     void themeChanged();
     void wheelChanged();
     void viewerFilmChanged();
+    void actualSizeChanged();
+    void autoLookChanged();
+    void subfoldersChanged();
     void layoutChanged();
     void treesChanged();
     void albumsChanged();  // only when a row really changed, so typing a name is not interrupted
@@ -173,7 +188,7 @@ private:
     QHash<int, QSet<int>> m_inAlbum;
 
     QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_theme, m_wheel;
-    bool m_viewerFilm = false;
+    bool m_viewerFilm = false, m_subfolders = true, m_actualSize = false, m_autoLook = true;
     TileLayout::Input m_in;
     TileLayout m_layout;
     std::vector<int> m_shown; // positions in m_all
@@ -184,7 +199,9 @@ private:
     QSet<int> m_selection;
 
     QFileSystemWatcher m_watcher;
-    QTimer m_soon, m_rescan, m_save;
+    QTimer m_soon, m_rescan, m_save, m_regular;
+    QElapsedTimer m_scanTime;
+    void lookLater();
     QFuture<void> m_work;
     std::shared_ptr<Scan> m_scan;
     bool m_scanning = false, m_again = false;

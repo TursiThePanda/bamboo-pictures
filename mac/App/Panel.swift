@@ -105,6 +105,13 @@ struct Panel: View {
                     }
                     .labelsHidden().fixedSize()
                 }
+                // Means something only for a folder. It stays in its place, so the list below does not jump.
+                HStack {
+                    Text("Include subfolders").foregroundStyle(.secondary)
+                    Spacer()
+                    Toggle("Include subfolders", isOn: Binding(get: { library.settings.subfolders }, set: { library.setSubfolders($0) })).toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                }
+                .disabled(!library.scope.hasPrefix("folder:")).opacity(library.scope.hasPrefix("folder:") ? 1 : 0.45)
             }
             .padding(.horizontal, 12)
             List(selection: Binding(get: { library.scope }, set: { if let s = $0 { library.scope = s } })) {
@@ -127,7 +134,7 @@ struct Panel: View {
                 Section(isExpanded: $state.foldersOpen) {
                     ForEach(library.folderRows) { f in
                         tree(f, "folder").help(f.path).contextMenu {
-                            Button("Look for New Pictures") { library.rescan() }
+                            if !library.settings.autoLook { Button("Look for New Pictures") { library.rescan() } }
                             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f.path)]) }
                             if f.isRoot { Divider(); Button("Remove from Library") { library.removeFolder(f.path) } }
                         }
@@ -224,6 +231,7 @@ struct EmptyNote: View {
     private var text: String {
         if !library.problem.isEmpty { return library.problem }
         if library.roots.isEmpty { return "Pictures stay where they are. Bamboo Pictures only remembers them." }
+        if library.search.isEmpty && library.scope.hasPrefix("folder:") && !library.settings.subfolders { return "Pictures in its subfolders are left out. Turn on Include subfolders to see them." }
         return library.search.isEmpty && library.scopeAlbum != 0 ? "Select pictures and choose Add to Album." : ""
     }
 }

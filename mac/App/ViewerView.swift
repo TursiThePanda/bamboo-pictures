@@ -72,6 +72,7 @@ final class ViewerView: NSView {
         film.pick = { [weak self] i in if let self, let now = self.index { self.step(i - now); self.window?.makeFirstResponder(self) } }
         addSubview(film); addSubview(side)
         for b in bars { b.alphaValue = 0; addSubview(b) }
+        library.$settings.map(\.actualSize).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.free = false; self?.shift = .zero; self?.showControls() }.store(in: &bag)
         library.$settings.map(\.viewerFilm).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.showControls() }.store(in: &bag)
         library.layoutChanged.sink { [weak self] in self?.follow() }.store(in: &bag)
         model.$details.dropFirst().removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.showControls() }.store(in: &bag)
@@ -97,9 +98,20 @@ final class ViewerView: NSView {
         let a = model.picture?.aspect ?? 1, h = min(area.height, area.width / a)
         return CGSize(width: h * a, height: h)
     }
+    /// The zoom counts from the size that fits the window. Home is where a picture starts and where 0 goes back to:
+    /// it fills the window, or one point of it is one point of the screen.
+    var home: Double {
+        guard library.settings.actualSize, let p = model.picture, p.width > 0, fit.width > 0 else { return 1 }
+        return Double(p.width) / (window?.backingScaleFactor ?? 2) / fit.width
+    }
+    private var free = false            // zoomed by hand
+    private func goHome() { free = false; place(home, .zero) }
+    func toggleActual() { free = false; library.setActualSize(!library.settings.actualSize) }
     var pictureFrame: CGRect {
-        let w = fit.width * zoom, h = fit.height * zoom
-        return CGRect(x: (area.width - w) / 2 + shift.x, y: (area.height - h) / 2 + shift.y, width: w, height: h)
+        let w = fit.width * zoom, h = fit.height * zoom, scale = window?.backingScaleFactor ?? 2
+        // On whole points of the screen, or a picture at its actual size would be blurred.
+        func whole(_ v: Double) -> Double { (v * scale).rounded() / scale }
+        return CGRect(x: whole((area.width - w) / 2 + shift.x), y: whole((area.height - h) / 2 + shift.y), width: w, height: h)
     }
     private func place(_ z: Double, _ s: CGPoint) {
         zoom = z
@@ -111,7 +123,8 @@ final class ViewerView: NSView {
     }
     func zoom(by factor: Double, at p: CGPoint) {
         guard active, !moving else { return }
-        let z = min(8, max(1, zoom * factor)), q = z / zoom, cx = p.x - area.midX, cy = p.y - area.midY
+        free = true
+        let z = min(max(8, home * 2), max(min(1, home), zoom * factor)), q = z / zoom, cx = p.x - area.midX, cy = p.y - area.midY
         place(z, CGPoint(x: cx - (cx - shift.x) * q, y: cy - (cy - shift.y) * q))
     }
     override func layout() {
@@ -119,7 +132,7 @@ final class ViewerView: NSView {
         arrange()
     }
     private func arrange() {
-        if active && !moving { place(zoom, shift) }
+        if active && !moving { place(free ? zoom : home, shift) }
         let a = area
         message.frame = CGRect(x: 0, y: a.midY - 10, width: a.width, height: 20)
         strip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 10)
@@ -158,8 +171,8 @@ final class ViewerView: NSView {
         guard let p = library.picture(i) else { return }
         index = i
         pictureId = p.id
-        zoom = 1; shift = .zero
         model.picture = p; model.index = i; model.count = library.count
+        free = false; zoom = home; shift = .zero
         shownKey = ""; sharp = false
         effectiveAppearance.performAsCurrentDrawingAppearance {
             message.foregroundColor = NSColor.secondaryLabelColor.cgColor
@@ -263,7 +276,7 @@ final class ViewerView: NSView {
         let scale = window?.backingScaleFactor ?? 2
         if art.contents == nil { art.contents = thumbs.cached(p, 1280) ?? thumbs.cached(p, 640) ?? thumbs.cached(p, 320) }
         let screen = Int((max(bounds.width, bounds.height) * scale / 512).rounded(.up)) * 512
-        let pixels = zoom > 1.2 ? 8192 : max(1024, screen), key = "\(p.id)/\(p.modified)/\(pixels)"
+        let pixels = zoom > 1.2 || zoom > 1 && library.settings.actualSize ? 8192 : max(1024, screen), key = "\(p.id)/\(p.modified)/\(pixels)"
         guard key != shownKey else { return }
         if let i = thumbs.cached(p, pixels, large: true) { put(i); shownKey = key; return }
         if moving { return }
@@ -279,7 +292,7 @@ final class ViewerView: NSView {
     /// The next and the previous picture are made ready.
     private func prepare(_ pixels: Int) {
         ahead.forEach { $0.cancel() }
-        guard let i = index, zoom == 1 else { ahead = []; return }
+        guard let i = index, !free else { ahead = []; return }
         ahead = [i - 1, i + 1].compactMap { library.picture($0) }.filter { $0.readable && thumbs.cached($0, max(1024, pixels), large: true) == nil }
             .map { thumbs.load($0, max(1024, pixels), large: true) { _ in } }
     }
@@ -324,11 +337,11 @@ final class ViewerView: NSView {
     override func scrollWheel(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil), fine = e.hasPreciseScrollingDeltas, stepping = library.settings.wheel != "zoom"
         let dx = e.scrollingDeltaX, dy = e.scrollingDeltaY, d = abs(dx) > abs(dy) ? dx : dy
-        if !e.modifierFlags.isDisjoint(with: [.command, .control]) || !stepping && (abs(dy) >= abs(dx) || zoom > 1) {
+        if !e.modifierFlags.isDisjoint(with: [.command, .control]) || !stepping && (abs(dy) >= abs(dx) || free && zoom > 1) {
             zoom(by: exp(fine ? max(-60, min(60, dy)) * 0.006 : max(-4, min(4, dy)) * 0.12), at: p)
             return
         }
-        if fine && zoom > 1 { place(zoom, CGPoint(x: shift.x + dx, y: shift.y + dy)); return }
+        if fine && free && zoom > 1 { place(zoom, CGPoint(x: shift.x + dx, y: shift.y + dy)); return }
         guard d != 0 || e.phase == .began else { return }
         if !fine { step(d < 0 ? 1 : -1); return }      // one picture for each notch of the wheel
         // One picture for one movement of the fingers. A mouse that scrolls smoothly has no phases, there a pause ends it.
@@ -355,7 +368,8 @@ final class ViewerView: NSView {
             case "f": toggleFilm()
             case "+", "=": zoom(by: 1.5, at: middle)
             case "-": zoom(by: 1 / 1.5, at: middle)
-            case "0": place(1, .zero)
+            case "0": goHome()
+            case "1": toggleActual()
             default: super.keyDown(with: e)
             }
         }

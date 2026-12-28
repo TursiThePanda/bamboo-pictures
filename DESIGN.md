@@ -298,6 +298,8 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
 - Zoom: always a pinch, or Ctrl and the wheel (David, 2026-12-28), on the Mac Cmd too, because macOS can take
   Ctrl for its own zoom. Towards the pointer, 1x to 8x (proposal). A zoomed picture is moved by dragging or by
   two fingers on a trackpad. Double click does not zoom, it would flash the controls.
+- An open picture fills the window or has its actual size, one point of it on one point of the screen (David,
+  2026-12-28): Settings, the right-click menu or 1. Larger pictures start in the middle and are dragged.
 - Film strip under the open picture (David, 2026-12-28): a button in the bottom bar or F, remembered. A click
   on a small picture opens it. It is separate from the film strip view of the library.
 - Right click on the open picture: the menu of its tile without Open, plus details and film strip (David, 2026-12-28).
@@ -308,6 +310,12 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
 - Tile size: pinch over the tiles or squares changes it (David, 2026-12-28), also on the import screen. With
   a mouse Ctrl or Cmd and the wheel, the plain wheel scrolls (proposal). The picture under the pointer
   stays in place. The size is remembered (proposal). Needs thumbnails in more than one size.
+- A folder shows its own pictures and those in its subfolders; "Include subfolders" in the panel turns the second
+  part off (David, 2026-12-28). On by default. The numbers beside the folders follow it.
+- New pictures are looked for automatically (David, 2026-12-28): folders are watched and also read every five minutes,
+  because network folders do not report changes made elsewhere. "Look for New Pictures" is shown only when this is off.
+- Linux and Windows: a notch of the wheel moves a fifth of the window, up to six times that when it turns fast
+  (David found the plain Qt step too slow, 2026-12-28).
 - List: the same gestures change the height of the rows and their pictures (David, 2026-12-28). It has a size of
   its own, 70 to 500 %, so the tiles keep theirs.
 - A mark on a tile only when something needs attention (backup failed).

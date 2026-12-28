@@ -155,6 +155,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         add("Copy Path") { [weak self] in if let p = self?.library.picture(index) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.path, forType: .string) } }
         if open {
             m.addItem(.separator())
+            add(library.settings.actualSize ? "Fill the Window" : "Actual Size") { [weak self] in self?.viewer.toggleActual() }
             add(viewer.model.details ? "Hide Details" : "Show Details") { [weak self] in self?.viewer.toggleDetails() }
             add(library.settings.viewerFilm ? "Hide Film Strip" : "Show Film Strip") { [weak self] in self?.viewer.toggleFilm() }
         }
@@ -190,6 +191,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     @objc func rescan(_ s: Any?) { library.rescan() }
     func validateMenuItem(_ i: NSMenuItem) -> Bool {
         switch i.action {
+        case #selector(rescan(_:)): i.isHidden = library.settings.autoLook; return !library.scanning
         case #selector(setView(_:)): i.state = TileLayout.Mode.allCases[i.tag] == library.mode ? .on : .off; return !viewer.active
         case #selector(setGroup(_:)): i.state = Grouping.allCases[i.tag] == library.group ? .on : .off; return !viewer.active
         default: return window.attachedSheet == nil

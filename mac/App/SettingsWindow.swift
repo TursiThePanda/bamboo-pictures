@@ -90,12 +90,16 @@ private struct ViewSettings: View {
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
             Section {
+                Picker("Size of an open picture", selection: Binding(get: { library.settings.actualSize }, set: { library.setActualSize($0) })) {
+                    Text("Fill the window").tag(false)
+                    Text("Actual size").tag(true)
+                }
                 Picker("Scrolling an open picture", selection: Binding(get: { library.settings.wheel }, set: { library.setWheel($0) })) {
                     Text("Next or previous picture").tag("step")
                     Text("Zoom").tag("zoom")
                 }
             } footer: {
-                Text("A pinch on the trackpad, or ⌃ or ⌘ and the mouse wheel, always zooms.")
+                Text("At actual size a small picture stays sharp and small, and a large one reaches over the edges and is moved by dragging. A pinch on the trackpad, or ⌃ or ⌘ and the mouse wheel, always zooms.")
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
         }
@@ -119,10 +123,16 @@ private struct FolderSettings: View {
                 }
                 HStack {
                     Button("Add Folder…") { state.addFolder() }
-                    Button("Look for New Pictures") { library.rescan() }.disabled(library.roots.isEmpty || library.scanning)
+                    if !library.settings.autoLook { Button("Look for New Pictures") { library.rescan() }.disabled(library.roots.isEmpty || library.scanning) }
                 }
             } footer: {
                 Text("Pictures stay where they are. A removed folder only leaves the library; its stars and albums come back when you add it again.")
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+            }
+            Section {
+                Toggle("Look for new pictures automatically", isOn: Binding(get: { library.settings.autoLook }, set: { library.setAutoLook($0) }))
+            } footer: {
+                Text("The folders are watched and also read every five minutes, because network folders do not report what other computers change.")
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
         }

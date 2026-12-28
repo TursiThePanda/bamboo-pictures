@@ -48,17 +48,19 @@ public:
 #elif defined(Q_OS_WIN)
     Q_INVOKABLE QString saveDialog(const QString &)
     {
-        QString found;
+        QStringList found;
         EnumWindows([](HWND w, LPARAM out) -> BOOL {
             DWORD process = 0;
             wchar_t name[64] = {};
             GetWindowThreadProcessId(w, &process);
             GetClassNameW(w, name, 64);
-            if (process != GetCurrentProcessId() || !IsWindowVisible(w) || wcscmp(name, L"#32770") != 0) return TRUE;
-            *reinterpret_cast<QString *>(out) = QStringLiteral("Windows dialog");
-            return FALSE;
+            if (process == GetCurrentProcessId()) *reinterpret_cast<QStringList *>(out) << QString::fromWCharArray(name) + (IsWindowVisible(w) ? u"" : u" (hidden)");
+            return TRUE;
         }, reinterpret_cast<LPARAM>(&found));
-        return found;
+        // Hidden when the program runs without a desktop, as over ssh.
+        if (found.contains(u"#32770") || found.contains(u"#32770 (hidden)")) return QStringLiteral("Windows dialog");
+        qInfo() << "windows of the program:" << found;
+        return {};
     }
 #endif
 };

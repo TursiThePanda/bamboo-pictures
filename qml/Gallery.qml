@@ -22,6 +22,7 @@ FocusScope {
         else openPicture(i)
     }
     function reveal(i, centre) {
+        glide.stop()
         const r = library.rect(i)
         if (film) {
             const x = Math.max(0, Math.min(strip.contentWidth - strip.width, r.x + r.width / 2 - strip.width / 2))
@@ -42,6 +43,7 @@ FocusScope {
         return library.mode === "list" ? Qt.rect(r.x + 4, r.y + 2 - pane.contentY, Math.round((r.height - 4) * 10 / 7), r.height - 4) : Qt.rect(r.x, r.y - pane.contentY, r.width, r.height)
     }
     function resizeTiles(factor, px, py) {
+        glide.stop()
         if (film || !library.count) return
         // The picture under the pointer stays under it.
         const y = pane.contentY + py, a = library.firstVisible(y, y), b = library.lastVisible(y, y)
@@ -56,7 +58,7 @@ FocusScope {
 
     Connections {
         target: root.library
-        function onScopeChanged() { pane.contentY = 0; strip.contentX = 0; root.current = 0 }
+        function onScopeChanged() { glide.stop(); pane.contentY = 0; strip.contentX = 0; root.current = 0 }
         function onLayoutChanged() { if (root.current >= root.library.count) root.current = Math.max(0, root.library.count - 1) }
         function onViewChanged() { if (root.film) Qt.callLater(root.reveal, root.current, true) }
     }
@@ -72,7 +74,7 @@ FocusScope {
         else if (event.key === Qt.Key_S && event.modifiers === Qt.NoModifier) { if (library.count) library.star(library.selected ? -1 : current); event.accepted = true }
         else if (event.key === Qt.Key_Home) { current = 0; reveal(0, false); event.accepted = true }
         else if (event.key === Qt.Key_End) { current = Math.max(0, library.count - 1); reveal(current, false); event.accepted = true }
-        else if (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) { pane.contentY = Math.max(0, Math.min(Math.max(0, pane.contentHeight - pane.height), pane.contentY + (event.key === Qt.Key_PageDown ? 0.9 : -0.9) * pane.height)); event.accepted = true }
+        else if (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) { glide.stop(); pane.contentY = Math.max(0, Math.min(Math.max(0, pane.contentHeight - pane.height), pane.contentY + (event.key === Qt.Key_PageDown ? 0.9 : -0.9) * pane.height)); event.accepted = true }
     }
 
     // A fixed set of tiles is reused while scrolling: tile n shows picture n, n + pool, n + 2 pool and so on.
@@ -104,12 +106,30 @@ FocusScope {
 
     Flickable {
         id: pane
+        objectName: "pane"
         anchors.fill: parent
         visible: !root.film
         contentHeight: Math.max(height, root.library.length)
         boundsBehavior: Flickable.StopAtBounds
         clip: true
-        ScrollBar.vertical: ScrollBar { width: 9; policy: ScrollBar.AsNeeded; minimumSize: 0.04 }
+        ScrollBar.vertical: ScrollBar { width: 14; padding: 3; policy: ScrollBar.AsNeeded; minimumSize: 0.06; onPressedChanged: if (pressed) glide.stop() }
+        // A notch of the wheel goes a fifth of the window, and further the faster the wheel turns.
+        NumberAnimation { id: glide; target: pane; property: "contentY"; duration: 170; easing.type: Easing.OutCubic }
+        WheelHandler {
+            property real boost: 1
+            property real last: 0
+            acceptedDevices: PointerDevice.Mouse
+            acceptedModifiers: Qt.NoModifier
+            onWheel: event => {
+                const now = Date.now(), turns = event.angleDelta.y / 120, on = glide.running && (glide.to - pane.contentY) * turns < 0
+                boost = on && now - last < 90 ? Math.min(6, boost + 0.35 * Math.abs(turns)) : 1
+                last = now
+                const y = (on ? glide.to : pane.contentY) - turns * pane.height * 0.2 * boost
+                glide.stop()
+                glide.to = Math.max(0, Math.min(pane.contentHeight - pane.height, y))
+                glide.start()
+            }
+        }
         Repeater {
             model: root.film ? 0 : Math.min(root.library.headingCount, 40)
             Row {
@@ -189,7 +209,7 @@ FocusScope {
             color: Theme.ink; font { pixelSize: 16; weight: Font.DemiBold }
             text: root.library.problem !== "" ? qsTr("The library cannot be opened") : parent.fresh ? qsTr("Add a folder with pictures") : root.library.scanning && root.library.total === 0 ? qsTr("Reading pictures…") : root.library.search !== "" ? qsTr("Nothing found") : root.library.scope.startsWith("album:") ? qsTr("This album is empty") : root.library.scope === "starred" ? qsTr("No starred pictures") : qsTr("No pictures here")
         }
-        Line { text: root.library.problem !== "" ? root.library.problem : parent.fresh ? qsTr("Pictures stay where they are. Bamboo Pictures only remembers them.") : root.library.search === "" && root.library.scope.startsWith("album:") ? qsTr("Select pictures and use Add to Album.") : "" ; visible: text !== "" }
+        Line { text: root.library.problem !== "" ? root.library.problem : parent.fresh ? qsTr("Pictures stay where they are. Bamboo Pictures only remembers them.") : root.library.search === "" && root.library.scope.startsWith("album:") ? qsTr("Select pictures and use Add to Album.") : root.library.search === "" && root.library.scope.startsWith("folder:") && !root.library.subfolders ? qsTr("Pictures in its subfolders are left out. Turn on Include subfolders to see them.") : "" ; visible: text !== "" }
         TextButton { anchors.horizontalCenter: parent.horizontalCenter; visible: parent.fresh && root.library.problem === ""; text: qsTr("Add Folder…"); main: true; onClicked: root.askFolder() }
     }
 }

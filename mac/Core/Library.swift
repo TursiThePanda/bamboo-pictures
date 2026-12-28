@@ -9,6 +9,9 @@ final class Library: ObservableObject {
         var gap = 6.0, tileSize = 1.0, rowSize = 1.0
         var wheel = "step"          // what scrolling an open picture does: step or zoom
         var viewerFilm = false      // small pictures under the open one
+        var actualSize = false      // an open picture is not fitted to the window
+        var autoLook = true         // for new pictures
+        var subfolders = true       // a folder shows also what is in its subfolders
         var flipped: Set<String> = []
     }
 
@@ -106,13 +109,13 @@ final class Library: ObservableObject {
     private func refresh() {
         let album: Set<Int>? = scope.hasPrefix("album:") ? albumAndInside(scopeAlbum).reduce(into: []) { $0.formUnion(inAlbum[$1] ?? []) } : nil
         let folder = scope.hasPrefix("folder:") ? String(scope.dropFirst(7)) : nil
-        let starred = scope == "starred"
+        let starred = scope == "starred", inside = settings.subfolders
         let words = search.split(whereSeparator: \.isWhitespace).map { Self.fold(String($0)) }.filter { !$0.isEmpty }
         shown = all.indices.filter { i in
             guard inRoots[i], !all[i].missing else { return false }
             if starred && !all[i].starred { return false }
             if let album, !album.contains(all[i].id) { return false }
-            if let folder, !isUnder(all[i].path, folder) { return false }
+            if let folder, !(inside ? isUnder(all[i].path, folder) : all[i].folder == folder) { return false }
             return words.allSatisfy { Self.contains(haystack[i], $0) }
         }
         let keys = all.map(\.taken)
@@ -159,6 +162,19 @@ final class Library: ObservableObject {
     func setTileSize(_ s: Double) { let v = min(2.4, max(0.4, s)); guard v != input.size else { return }; set { $0.tileSize = v }; relayout() }
     func setRowSize(_ s: Double) { let v = min(5, max(0.7, s)); guard v != input.row else { return }; set { $0.rowSize = v }; relayout() }
     func setWheel(_ w: String) { set { $0.wheel = w } }
+    func setSubfolders(_ on: Bool) {
+        guard on != settings.subfolders else { return }
+        set { $0.subfolders = on }
+        rebuildTrees()
+        if scope.hasPrefix("folder:") { refresh(); scopeChanged.send() }
+    }
+    func setActualSize(_ on: Bool) { set { $0.actualSize = on } }
+    func setAutoLook(_ on: Bool) {
+        guard on != settings.autoLook else { return }
+        set { $0.autoLook = on }
+        watchFolders()
+        if on { rescan() } else { rescanning?.cancel(); regular?.cancel() }
+    }
     func setViewerFilm(_ on: Bool) { set { $0.viewerFilm = on } }
     func setTheme(_ t: String) { set { $0.theme = t } }
     func setPaneWidth(_ w: Double) {
@@ -217,7 +233,7 @@ final class Library: ObservableObject {
             func addFolders(_ f: String, _ depth: Int) {
                 let inside = (kids[f] ?? []).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
                 let key = "folder:" + f, open = settings.flipped.contains(key)     // folders start closed
-                folders.append(TreeRow(key: key, path: f, name: FileManager.default.displayName(atPath: f), count: sum[f] ?? 0, depth: depth, kids: !inside.isEmpty, open: open))
+                folders.append(TreeRow(key: key, path: f, name: FileManager.default.displayName(atPath: f), count: (settings.subfolders ? sum : inFolder)[f] ?? 0, depth: depth, kids: !inside.isEmpty, open: open))
                 if open { for k in inside { addFolders(k, depth + 1) } }
             }
             addFolders(root, 0)
@@ -332,9 +348,22 @@ final class Library: ObservableObject {
 
     private func rootsChanged() {
         inRoots = all.map { p in roots.contains { isUnder(p.path, $0) } }
-        watch = FolderWatch(roots) { [weak self] in Task { @MainActor in self?.rescanSoon() } }
+        watchFolders()
         refresh()
         rebuildTrees()
+    }
+    private func watchFolders() { watch = settings.autoLook ? FolderWatch(roots) { [weak self] in Task { @MainActor in self?.rescanSoon() } } : nil }
+    /// Network folders do not report what other computers change, so the folders are also read by the clock. A slow one less often.
+    static var lookEvery = 300.0
+    private var regular: Task<Void, Never>?, scanStart = Date()
+    private func lookLater() {
+        regular?.cancel()
+        guard settings.autoLook, !roots.isEmpty else { return }
+        let wait = min(3600, max(Self.lookEvery, 20 * Date().timeIntervalSince(scanStart)))
+        regular = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            if !Task.isCancelled { self?.rescan() }
+        }
     }
     private func rescanSoon() {
         rescanning?.cancel()
@@ -365,6 +394,7 @@ final class Library: ObservableObject {
         guard store != nil, !roots.isEmpty else { return }
         let s = Scan(roots: roots, known: Dictionary(uniqueKeysWithValues: all.map { ($0.path, ($0.modified, $0.bytes)) }), reader: reader)
         scan = s
+        scanStart = Date()
         scanning = true
         scanned = 0
         Thread.detachNewThread { [weak self] in
@@ -421,7 +451,7 @@ final class Library: ObservableObject {
         }
         scan = nil
         scanning = false
-        if again { again = false; rescan() }
+        if again { again = false; rescan() } else { lookLater() }
     }
 }
 
@@ -433,6 +463,6 @@ extension Library.Settings {
         func read<T: Decodable>(_ key: CodingKeys, _ to: inout T) { if let v = try? c.decode(T.self, forKey: key) { to = v } }
         read(.mode, &mode); read(.group, &group); read(.theme, &theme)
         read(.gap, &gap); read(.tileSize, &tileSize); read(.rowSize, &rowSize)
-        read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.flipped, &flipped)
+        read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.actualSize, &actualSize); read(.autoLook, &autoLook); read(.flipped, &flipped)
     }
 }

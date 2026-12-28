@@ -128,6 +128,10 @@ final class WindowTest {
         let f = v.pictureFrame; v.zoom(by: 2, at: CGPoint(x: 200, y: 200))
         let q = v.pictureFrame; check(v.zoom == 3 && abs((200 - f.minX) / f.width - (200 - q.minX) / q.width) < 0.01, "zoom keeps the point under the pointer")
         key("0"); check(v.zoom == 1, "0 fits")
+        let px = Double(v.model.picture!.width), dots = m.window.backingScaleFactor
+        key("1"); await wait(0.6); check(l.settings.actualSize && abs(v.pictureFrame.width * dots - px) < 0.01, "1 shows the actual size: \(v.pictureFrame.width * dots) of \(px)"); await picture("viewer-actual")
+        key(right, 124); key(left, 123); check(abs(v.pictureFrame.width * dots - px) < 0.01, "also after going on and back")
+        key("1"); await wait(0.5); check(!l.settings.actualSize && v.zoom == 1, "and 1 again fills the window: \(v.zoom)")
         func wheel(_ n: Int32, _ mods: CGEventFlags = []) {
             let e = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: n, wheel2: 0, wheel3: 0)!
             e.flags = mods
@@ -179,6 +183,10 @@ final class WindowTest {
         l.scope = "album:\(a)"; check(l.count == 2, "the album shows its pictures"); await picture("album")
         l.scope = "all"; l.search = "nothing like this"; check(l.count == 0, "search"); await picture("nothing")
         l.search = ""
+        l.scope = "folder:" + l.roots[0]; let deep = l.count
+        l.setSubfolders(false); check(l.count < deep && l.folderRows.first?.count == l.count, "a folder without its subfolders: \(deep) \(l.count)"); await picture("no-subfolders")
+        if CGPreflightScreenCaptureAccess() { m.window.alphaValue = 1; await shot("real-no-subfolders"); m.window.alphaValue = 0 }
+        l.setSubfolders(true); check(l.count == deep && l.folderRows.first?.count == deep, "and with them again"); l.scope = "all"
         // Settings
         let w = m.settings
         w.window.alphaValue = 0

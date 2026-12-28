@@ -122,11 +122,17 @@ Window {
         Card {
             Item {
                 width: parent.width; height: 48
+                Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Size of an open picture") }
+                Choice { choices: [["fill", qsTr("Fill the window")], ["actual", qsTr("Actual size")]]; value: root.library.actualSize ? "actual" : "fill"; onChosen: v => root.library.actualSize = v === "actual" }
+            }
+            Line {}
+            Item {
+                width: parent.width; height: 48
                 Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Scrolling an open picture") }
                 Choice { choices: [["step", qsTr("Next, previous")], ["zoom", qsTr("Zoom")]]; value: root.library.wheel; onChosen: v => root.library.wheel = v }
             }
         }
-        Note { text: qsTr("A pinch on the touchpad, or Ctrl and the mouse wheel, always zooms.") }
+        Note { text: qsTr("At actual size a small picture stays sharp and small, and a large one reaches over the edges and is moved by dragging. A pinch on the touchpad, or Ctrl and the mouse wheel, always zooms.") }
     }
 
     Column {
@@ -155,10 +161,12 @@ Window {
                 Row {
                     x: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                     TextButton { implicitHeight: 32; text: qsTr("Add Folder…"); onClicked: root.askFolder() }
-                    TextButton { implicitHeight: 32; text: qsTr("Look for New Pictures"); enabled: list.count > 0 && !root.library.scanning; onClicked: root.library.rescan() }
+                    TextButton { implicitHeight: 32; text: qsTr("Look for New Pictures"); visible: !root.library.autoLook; enabled: list.count > 0 && !root.library.scanning; onClicked: root.library.rescan() }
                 }
             }
         }
+        Card { Toggle { objectName: "autoLook"; width: parent.width; height: 44; text: qsTr("Look for new pictures automatically"); on: root.library.autoLook; onTurned: v => root.library.autoLook = v } }
+        Note { text: qsTr("The folders are watched and also read every five minutes, because network folders do not report what other computers change.") }
         Note { text: qsTr("Pictures stay where they are. A removed folder only leaves the library; its stars and albums come back when you add it again.") }
     }
 }

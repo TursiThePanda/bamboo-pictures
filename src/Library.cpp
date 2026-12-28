@@ -44,6 +44,9 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     m_theme = m_settings->value("theme", "system").toString();
     m_wheel = m_settings->value("wheel", "step").toString();
     m_viewerFilm = m_settings->value("viewerFilm", false).toBool();
+    m_subfolders = m_settings->value("subfolders", true).toBool();
+    m_actualSize = m_settings->value("actualSize", false).toBool();
+    m_autoLook = m_settings->value("autoLook", true).toBool();
     m_in.gap = std::clamp(m_settings->value("gap", 6).toDouble(), 0.0, 24.0);
     m_in.row = std::clamp(m_settings->value("rowSize", 1).toDouble(), 0.7, 5.0);
     m_in.size = std::clamp(m_settings->value("tileSize", 1).toDouble(), 0.4, 2.4);
@@ -57,6 +60,8 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     m_rescan.setSingleShot(true);
     m_rescan.setInterval(1500);
     connect(&m_rescan, &QTimer::timeout, this, &Library::rescan);
+    m_regular.setSingleShot(true);
+    connect(&m_regular, &QTimer::timeout, this, &Library::rescan);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_rescan.start(); });
     m_save.setSingleShot(true);
     m_save.setInterval(500);
@@ -90,6 +95,9 @@ void Library::saveSettings()
     m_settings->setValue("theme", m_theme);
     m_settings->setValue("wheel", m_wheel);
     m_settings->setValue("viewerFilm", m_viewerFilm);
+    m_settings->setValue("subfolders", m_subfolders);
+    m_settings->setValue("actualSize", m_actualSize);
+    m_settings->setValue("autoLook", m_autoLook);
     m_settings->setValue("gap", m_in.gap);
     m_settings->setValue("tileSize", m_in.size);
     m_settings->setValue("rowSize", m_in.row);
@@ -138,7 +146,7 @@ void Library::refresh()
         const Picture &p = m_all[i];
         if (starred && !p.starred) continue;
         if (byAlbum && !album.contains(p.id)) continue;
-        if (!folder.isEmpty() && !under(p.path, folder)) continue;
+        if (!folder.isEmpty() && !(m_subfolders ? under(p.path, folder) : p.folder() == folder)) continue;
         if (!visible(p)) continue;
         if (!words.isEmpty()) {
             const QDate d = QDateTime::fromMSecsSinceEpoch(p.taken, QTimeZone::UTC).date();
@@ -210,6 +218,42 @@ void Library::setTileSize(double s)
     m_in.size = s;
     relayout();
     emit viewChanged();
+    m_save.start();
+}
+
+void Library::setActualSize(bool on)
+{
+    if (on == m_actualSize) return;
+    m_actualSize = on;
+    emit actualSizeChanged();
+    m_save.start();
+}
+
+void Library::setAutoLook(bool on)
+{
+    if (on == m_autoLook) return;
+    m_autoLook = on;
+    emit autoLookChanged();
+    m_save.start();
+    if (on) return rescan(); // watches again when it is done
+    m_rescan.stop();
+    m_regular.stop();
+    if (const auto old = m_watcher.directories(); !old.isEmpty()) m_watcher.removePaths(old);
+}
+
+// The next look by the clock. A slow folder is looked at less often.
+void Library::lookLater()
+{
+    if (m_autoLook && !m_roots.isEmpty()) m_regular.start(int(std::clamp<qint64>(20 * m_scanTime.elapsed(), lookEvery, 3600 * 1000)));
+}
+
+void Library::setSubfolders(bool on)
+{
+    if (on == m_subfolders) return;
+    m_subfolders = on;
+    emit subfoldersChanged();
+    rebuildTrees();
+    if (m_scope.startsWith(u"folder:")) { refresh(); emit scopeChanged(); }
     m_save.start();
 }
 
@@ -358,7 +402,7 @@ void Library::rebuildTrees()
             const QString key = QStringLiteral("folder:") + f;
             const bool open = m_flipped.contains(key); // folders start closed
             const QString name = f.section(u'/', -1);
-            m_folderRows << QVariantMap{{"key", key}, {"path", f}, {"name", name.isEmpty() ? f : name}, {"count", sum.value(f)}, {"depth", depth}, {"kids", !inside.isEmpty()}, {"open", open}, {"root", depth == 0}};
+            m_folderRows << QVariantMap{{"key", key}, {"path", f}, {"name", name.isEmpty() ? f : name}, {"count", m_subfolders ? sum.value(f) : inFolder.value(f)}, {"depth", depth}, {"kids", !inside.isEmpty()}, {"open", open}, {"root", depth == 0}};
             if (open)
                 for (const QString &k : std::as_const(inside)) folders(k, depth + 1);
         };
@@ -551,6 +595,8 @@ void Library::rescan()
     scan->roots = m_roots;
     for (const Picture &p : m_all) scan->known.insert(p.path, {p.modified, p.bytes});
     m_scan = scan;
+    m_regular.stop();
+    m_scanTime.start();
     m_scanning = true;
     m_scanned = 0;
     emit scanChanged();
@@ -636,7 +682,7 @@ void Library::finish(const std::shared_ptr<Scan> &scan)
         if (!gone.empty()) m_store.setMissing(gone, true);
         if (!back.empty()) m_store.setMissing(back, false);
         if (const auto old = m_watcher.directories(); !old.isEmpty()) m_watcher.removePaths(old);
-        if (!scan->folders.isEmpty()) m_watcher.addPaths(scan->folders.first(std::min<qsizetype>(scan->folders.size(), 4000)));
+        if (m_autoLook && !scan->folders.isEmpty()) m_watcher.addPaths(scan->folders.first(std::min<qsizetype>(scan->folders.size(), 4000)));
         if (!gone.empty() || !back.empty() || m_scanned) {
             refresh();
             rebuildTrees();
@@ -646,6 +692,7 @@ void Library::finish(const std::shared_ptr<Scan> &scan)
     m_scan.reset();
     emit scanChanged();
     if (std::exchange(m_again, false)) rescan();
+    else lookLater();
 }
 
 // ---- desktop
@@ -667,6 +714,8 @@ void Library::showInFolder(int i) const
     if (!QDBusConnection::sessionBus().send(call)) QDesktopServices::openUrl(QUrl::fromLocalFile(p->folder()));
 #endif
 }
+
+void Library::showFolder(const QString &path) const { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); }
 
 void Library::copyPath(int i) const
 {

@@ -51,7 +51,8 @@ Rectangle {
     ActionMenu {
         id: folderMenu
         property var folder: null
-        MenuRow { text: qsTr("Look for New Pictures"); onTriggered: root.library.rescan() }
+        MenuRow { text: qsTr("Show in Folder"); onTriggered: root.library.showFolder(folderMenu.folder.path) }
+        MenuRow { text: qsTr("Look for New Pictures"); visible: !root.library.autoLook; onTriggered: root.library.rescan() }
         MenuRow { text: qsTr("Remove from Library"); visible: folderMenu.folder?.root ?? false; onTriggered: root.library.removeFolder(folderMenu.folder.path) }
     }
     Dialog {
@@ -122,6 +123,15 @@ Rectangle {
                 delegate: ItemDelegate { id: choice; required property var modelData; required property int index; width: ListView.view.width; height: 28; highlighted: groups.highlightedIndex === index; contentItem: Text { text: choice.modelData.text; color: choice.highlighted ? Theme.accentInk : Theme.ink; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter } background: Rectangle { radius: 6; color: choice.highlighted ? Theme.accent : "transparent" } }
                 popup: Popup { popupType: Popup.Item; y: groups.height + 4; width: 120; padding: 5; implicitHeight: contentItem.implicitHeight + 10; background: Rectangle { radius: 10; color: Theme.popup; border { width: 1; color: Theme.line } } contentItem: ListView { implicitHeight: contentHeight; model: groups.delegateModel; currentIndex: groups.highlightedIndex } }
             }
+        }
+        // Means something only for a folder. It stays in its place, so the list below does not jump.
+        Toggle {
+            objectName: "subfolders"
+            width: parent.width; inset: 10; ink: Theme.dim
+            enabled: root.library.scope.startsWith("folder:")
+            text: qsTr("Include subfolders")
+            on: root.library.subfolders
+            onTurned: v => root.library.subfolders = v
         }
     }
     Flickable {

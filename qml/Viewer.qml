@@ -38,7 +38,7 @@ FocusScope {
     readonly property real tall: height - 96 * rise
     readonly property size fit: { const h = Math.min(tall, room / aspect); return Qt.size(h * aspect, h) }
 
-    function start(i) { index = i; pictureId = library.info(i).id ?? 0; zoom = 1; shift = Qt.point(0, 0) }
+    function start(i) { index = i; pictureId = library.info(i).id ?? 0; goHome() }
     function tile() { const r = gallery.frameOf(index); return Qt.rect(gallery.x + r.x, gallery.y + r.y, r.width, r.height) }
     function open(i) {
         leaving = false; bare = false; details = false
@@ -48,7 +48,7 @@ FocusScope {
     }
     function close() {
         if (!active || leaving) return
-        zoom = 1; shift = Qt.point(0, 0); details = false
+        details = false
         from = tile(); leaving = true
         motion.to = 0; motion.restart()
     }
@@ -58,16 +58,25 @@ FocusScope {
     }
     function zoomAt(factor, px, py) {
         if (grow < 1) return
-        const z = Math.max(1, Math.min(8, zoom * factor)), q = z / zoom, cx = px - room / 2, cy = py - tall / 2
+        const z = Math.max(Math.min(1, home), Math.min(Math.max(8, home * 2), zoom * factor)), q = z / zoom; free = true; const cx = px - room / 2, cy = py - tall / 2
         place(z, cx - (cx - shift.x) * q, cy - (cy - shift.y) * q)
     }
     function place(z, x, y) {
-        if (z <= 1.001) { zoom = 1; shift = Qt.point(0, 0); return }
+        if (Math.abs(z - 1) < 0.001) z = 1
         const mx = Math.max(0, (fit.width * z - room) / 2), my = Math.max(0, (fit.height * z - tall) / 2)
         zoom = z; shift = Qt.point(Math.max(-mx, Math.min(mx, x)), Math.max(-my, Math.min(my, y)))
     }
-    onRoomChanged: if (zoom > 1) place(zoom, shift.x, shift.y)
-    onTallChanged: if (zoom > 1) place(zoom, shift.x, shift.y)
+    // The zoom counts from the size that fits the window. Home is where a picture starts and where 0 goes back to:
+    // it fills the window, or one point of it is one point of the screen.
+    readonly property real home: library.actualSize && pic.width > 0 && fit.width > 0 ? pic.width / Screen.devicePixelRatio / fit.width : 1
+    property bool free: false       // zoomed by hand
+    readonly property bool roams: free && zoom > 1 // two fingers move it
+    onHomeChanged: if (!free) place(home, shift.x, shift.y)
+    onFitChanged: place(free ? zoom : home, shift.x, shift.y)
+    onRoomChanged: place(zoom, shift.x, shift.y)
+    onTallChanged: place(zoom, shift.x, shift.y)
+    function goHome() { free = false; place(home, 0, 0) }
+    function toggleActual() { library.actualSize = !library.actualSize; goHome() }
 
     // Scrolling goes to the next or previous picture: one for each notch of a wheel, one for each movement on a touchpad.
     property real turned: 0
@@ -113,7 +122,8 @@ FocusScope {
         case Qt.Key_F: toggleFilm(); break
         case Qt.Key_Plus: case Qt.Key_Equal: zoomAt(1.5, room / 2, tall / 2); break
         case Qt.Key_Minus: zoomAt(1 / 1.5, room / 2, tall / 2); break
-        case Qt.Key_0: place(1, 0, 0); break
+        case Qt.Key_0: goHome(); break
+        case Qt.Key_1: toggleActual(); break
         default: event.accepted = false
         }
     }
@@ -121,8 +131,10 @@ FocusScope {
     Picture {
         id: art
         readonly property real t: root.grow
-        x: root.from.x * (1 - t) + ((root.room - width) / 2 + root.shift.x) * t
-        y: root.from.y * (1 - t) + ((root.tall - height) / 2 + root.shift.y) * t
+        // On whole points of the screen, or a picture at its actual size would be blurred.
+        function whole(v) { return t === 1 ? Math.round(v * Screen.devicePixelRatio) / Screen.devicePixelRatio : v }
+        x: whole(root.from.x * (1 - t) + ((root.room - width) / 2 + root.shift.x) * t)
+        y: whole(root.from.y * (1 - t) + ((root.tall - height) / 2 + root.shift.y) * t)
         width: root.from.width * (1 - t) + root.fit.width * root.zoom * t
         height: root.from.height * (1 - t) + root.fit.height * root.zoom * t
         aspect: root.aspect
@@ -130,7 +142,7 @@ FocusScope {
         source: root.active ? root.library.thumb(root.index, 640) : ""
         // The large picture waits for the end of the animation, so decoding cannot disturb it.
         better: root.active && t === 1 ? root.library.full(root.index, large) : ""
-        readonly property int large: root.zoom > 1.2 ? 8192 : Math.max(1024, Math.ceil(Math.max(root.width, root.height) * Screen.devicePixelRatio / 512) * 512)
+        readonly property int large: root.zoom > 1.2 || root.zoom > 1 && root.library.actualSize ? 8192 : Math.max(1024, Math.ceil(Math.max(root.width, root.height) * Screen.devicePixelRatio / 512) * 512)
     }
     Text { x: (root.room - width) / 2; y: (root.tall - height) / 2; visible: root.grow === 1 && (root.pic.readable === false || art.failed); text: qsTr("This picture cannot be read"); color: Theme.dim; font.pixelSize: 15 }
 
@@ -154,7 +166,7 @@ FocusScope {
         onWheel: wheel => {
             const ctrl = wheel.modifiers & Qt.ControlModifier, stepping = !ctrl && root.library.wheel !== "zoom"
             const touchpad = (wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0) && Math.abs(wheel.angleDelta.y) < 120
-            if (touchpad && stepping && root.zoom > 1) root.place(root.zoom, root.shift.x + wheel.pixelDelta.x, root.shift.y + wheel.pixelDelta.y)
+            if (touchpad && stepping && root.roams) root.place(root.zoom, root.shift.x + wheel.pixelDelta.x, root.shift.y + wheel.pixelDelta.y)
             else if (stepping) root.turn(Math.abs(wheel.angleDelta.x) > Math.abs(wheel.angleDelta.y) ? wheel.angleDelta.x : wheel.angleDelta.y, touchpad)
             else root.zoomAt(Math.exp(Math.max(-240, Math.min(240, wheel.angleDelta.y)) * 0.002), wheel.x, wheel.y)
         }
