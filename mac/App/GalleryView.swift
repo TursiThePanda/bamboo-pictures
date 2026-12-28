@@ -320,14 +320,16 @@ final class GalleryView: NSView {
         if film { showBig(); return bigFrame.offsetBy(dx: bigHolder.frame.minX, dy: bigHolder.frame.minY) }
         guard library.layout.rects.indices.contains(i) else { return .zero }
         var r = library.layout.rects[i]
-        if library.mode == .list { r = CGRect(x: r.minX + 4, y: r.minY + 2, width: 60, height: 42) }
+        if library.mode == .list { r = Tile.linePicture(r) }
         return r.offsetBy(dx: 0, dy: -pane.contentView.bounds.minY)
     }
 
     func resizeTiles(_ factor: Double, at p: CGPoint) {
-        guard library.mode == .tiles || library.mode == .squares, library.count > 0 else { return }
+        guard !film, library.count > 0 else { return }
         // The picture under the pointer stays under it.
-        keepingPlace(at: canvas.convert(p, from: self)) { library.setTileSize(library.input.size * factor) }
+        keepingPlace(at: canvas.convert(p, from: self)) {
+            if library.mode == .list { library.setRowSize(library.input.row * factor) } else { library.setTileSize(library.input.size * factor) }
+        }
     }
     func setGap(_ g: Double) { keepingPlace { library.setGap(g) } }
 
@@ -389,7 +391,7 @@ final class GalleryScroll: NSScrollView {
     weak var gallery: GalleryView?
     var sideways = false
     override func scrollWheel(with e: NSEvent) {
-        if e.modifierFlags.contains(.command), let g = gallery {
+        if !e.modifierFlags.isDisjoint(with: [.command, .control]), let g = gallery {
             g.resizeTiles(exp(max(-40, min(40, e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 1 : 8))) * 0.006), at: g.convert(e.locationInWindow, from: nil))
         } else if sideways, abs(e.scrollingDeltaY) > abs(e.scrollingDeltaX) {
             // A wheel turns up and down, the strip goes sideways.

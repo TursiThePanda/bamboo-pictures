@@ -292,9 +292,15 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
 - A click on the open picture hides the floating controls, the next click brings them back (David,
   2026-12-28). They stay hidden while going to other pictures with the arrow keys. In the editor a
   click hides nothing.
-- Zoom: pinch or mouse wheel (David, 2026-12-28), towards the pointer, 1x to 8x (proposal). A zoomed
-  picture is moved by dragging. Double click does not zoom, it would flash the controls. Proposal: two
-  fingers on a trackpad move the zoomed picture, only a pinch zooms; the mock-up cannot tell them apart.
+- Details slide in from the right as a side panel, 290 wide, and the picture moves beside it (David, 2026-12-28).
+- Scrolling an open picture goes to the next or previous one; Settings can change it to zoom, on all three
+  systems (David, 2026-12-28). One picture for a notch of the wheel or for one movement of the fingers.
+- Zoom: always a pinch, or Ctrl and the wheel (David, 2026-12-28), on the Mac Cmd too, because macOS can take
+  Ctrl for its own zoom. Towards the pointer, 1x to 8x (proposal). A zoomed picture is moved by dragging or by
+  two fingers on a trackpad. Double click does not zoom, it would flash the controls.
+- Film strip under the open picture (David, 2026-12-28): a button in the bottom bar or F, remembered. A click
+  on a small picture opens it. It is separate from the film strip view of the library.
+- Right click on the open picture: the menu of its tile without Open, plus details and film strip (David, 2026-12-28).
 - Albums in the panel are a tree: an arrow folds an album, plus beside it makes an album inside, plus at the
   heading makes a top one. Enter saves the name, Esc cancels. The list scrolls, Settings stays in sight.
 - Date groups always go one under another, also short ones (David, 2026-12-28).
@@ -302,6 +308,8 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
 - Tile size: pinch over the tiles or squares changes it (David, 2026-12-28), also on the import screen. With
   a mouse Ctrl or Cmd and the wheel, the plain wheel scrolls (proposal). The picture under the pointer
   stays in place. The size is remembered (proposal). Needs thumbnails in more than one size.
+- List: the same gestures change the height of the rows and their pictures (David, 2026-12-28). It has a size of
+  its own, 70 to 500 %, so the tiles keep theirs.
 - A mark on a tile only when something needs attention (backup failed).
 - Frosted glass uses the material of macOS. Windows and Linux get a solid dark or light background:
   Linux has no common way to do it that works on every desktop. Windows 11 could come later.

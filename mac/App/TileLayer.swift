@@ -51,7 +51,7 @@ final class Tile {
         isHidden = false
         frame = f
         let line = look.kind == .line, tile = look.kind == .tile
-        art.frame = line ? CGRect(x: 4, y: 2, width: 60, height: 42) : bounds
+        art.frame = line ? Self.linePicture(bounds) : bounds
         art.cornerRadius = tile ? look.radius : 4
         art.opacity = look.ghost ? 0 : look.kind == .strip && !look.current ? 0.72 : 1
         row.frame = bounds
@@ -133,19 +133,21 @@ final class Tile {
         if line && cells.isEmpty { cells = [Self.text(13, .semibold), Self.text(13, .regular), Self.text(13, .regular, .end)]; cells.forEach(layer.addSublayer) }
         for c in cells { c.isHidden = !line }
         if line {
-            let room = max(0, bounds.width - 78 - 40), parts = [0.36, 0.36, 0.28]
-            var x = 78.0
+            let room = max(0, bounds.width - art.frame.width - 18 - 40), parts = [0.36, 0.36, 0.28]
+            var x = art.frame.width + 18
             for (c, (text, part)) in zip(cells, zip([p.name, p.shownFolder, Grouping.dateTimeText(p.taken)], parts)) {
                 c.string = text
                 c.foregroundColor = (c === cells[0] ? NSColor.labelColor : NSColor.secondaryLabelColor).cgColor
                 c.contentsScale = look.scale
-                c.frame = CGRect(x: x, y: 14, width: max(0, room * part - 14), height: 18)
+                c.frame = CGRect(x: x, y: ((bounds.height - 18) / 2).rounded(), width: max(0, room * part - 14), height: 18)
                 x += room * part
             }
         }
     }
 
-    func circleFrame(_ line: Bool) -> CGRect { CGRect(x: bounds.width - 24 - 8, y: line ? 11 : 8, width: 24, height: 24) }
+    /// The picture in a row of the list.
+    static func linePicture(_ r: CGRect) -> CGRect { CGRect(x: r.minX + 4, y: r.minY + 2, width: ((r.height - 4) * 10 / 7).rounded(), height: r.height - 4) }
+    func circleFrame(_ line: Bool) -> CGRect { CGRect(x: bounds.width - 24 - 8, y: line ? ((bounds.height - 24) / 2).rounded() : 8, width: 24, height: 24) }
 
     private func load(_ p: Picture, _ pixels: Int, _ thumbs: Thumbs) {
         let key = "\(p.id)/\(p.modified)/\(pixels)"

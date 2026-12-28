@@ -15,6 +15,7 @@ public:
         double gap = 6;
         double size = 1;       // tile size factor, 0.4 to 2.4
         bool grouped = false;
+        double row = 1;        // size factor of the rows of the list, 0.7 to 5
     };
     struct Item { double aspect; qint64 group; };
     struct Heading { double pos; int first; int count; };

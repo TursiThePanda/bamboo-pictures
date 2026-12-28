@@ -78,9 +78,24 @@ private struct ViewSettings: View {
                         Text("\(Int((library.settings.tileSize * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 44, alignment: .trailing)
                     }
                 }
-                Button("Default Sizes") { state.setTileSize(1); state.setGap(6) }.disabled(library.settings.gap == 6 && library.settings.tileSize == 1)
+                LabeledContent("Size of list rows") {
+                    HStack {
+                        Slider(value: Binding(get: { library.settings.rowSize }, set: { state.setRowSize($0) }), in: 0.7...5).accessibilityLabel("Size of list rows")
+                        Text("\(Int((library.settings.rowSize * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 44, alignment: .trailing)
+                    }
+                }
+                Button("Default Sizes") { state.setTileSize(1); state.setRowSize(1); state.setGap(6) }.disabled(library.settings.gap == 6 && library.settings.tileSize == 1 && library.settings.rowSize == 1)
             } footer: {
-                Text("The margin and the round corners follow the gap. Without a gap the pictures go from edge to edge. The size of tiles also changes with a pinch on the trackpad or with ⌘ and the mouse wheel.")
+                Text("The margin and the round corners follow the gap. Without a gap the pictures go from edge to edge. The size of tiles and rows also changes with a pinch on the trackpad or with ⌃ or ⌘ and the mouse wheel.")
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+            }
+            Section {
+                Picker("Scrolling an open picture", selection: Binding(get: { library.settings.wheel }, set: { library.setWheel($0) })) {
+                    Text("Next or previous picture").tag("step")
+                    Text("Zoom").tag("zoom")
+                }
+            } footer: {
+                Text("A pinch on the trackpad, or ⌃ or ⌘ and the mouse wheel, always zooms.")
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
         }

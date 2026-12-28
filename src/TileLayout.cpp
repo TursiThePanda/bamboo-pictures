@@ -48,7 +48,8 @@ void TileLayout::build(const std::vector<Item> &items, const Input &in)
             y += snug ? 16 + 21 + 8 + gap : 21 + 2 + gap;
         }
         if (in.mode == List) {
-            for (int i = first; i <= last; ++i, y += 46 + 2) m_rects[i] = QRectF(pad, y, room, 46);
+            const double h = std::round(46 * in.row);
+            for (int i = first; i <= last; ++i, y += h + 2) m_rects[i] = QRectF(pad, y, room, h);
         } else {
             int row = first;
             double sum = 0;

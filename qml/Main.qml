@@ -66,6 +66,7 @@ ApplicationWindow {
         anchors.fill: parent
         library: app.library; gallery: gallery
         onClosed: gallery.forceActiveFocus()
+        onAskMenu: pictureMenu.show(index)
         onAskAlbum: item => { albumMenu.index = index; const p = item.mapToItem(app.contentItem, 0, 0); albumMenu.popup(app.contentItem, p.x, p.y - albumMenu.tall - 10) }
     }
 
@@ -74,23 +75,25 @@ ApplicationWindow {
         id: pictureMenu
         property int index: -1
         // The menu of a selected picture works on the whole selection.
-        readonly property bool many: index >= 0 && app.library.isSelected(index) && app.library.selected > 1
+        readonly property bool many: !viewer.active && index >= 0 && app.library.isSelected(index) && app.library.selected > 1
         readonly property int target: many ? -1 : index
         readonly property int album: app.library.scope.startsWith("album:") ? Number(app.library.scope.slice(6)) : 0
         function show(i) { index = -1; index = i; popup() }
-        MenuRow { text: qsTr("Open"); onTriggered: app.open(pictureMenu.index) }
+        MenuRow { text: qsTr("Open"); visible: !viewer.active; onTriggered: app.open(pictureMenu.index) }
         MenuRow { text: qsTr("Add or Remove Star"); onTriggered: app.library.star(pictureMenu.target) }
         MenuRow { text: qsTr("Add to Album…"); onTriggered: { albumMenu.index = pictureMenu.target; albumMenu.popup() } }
         MenuRow { text: qsTr("Remove from This Album"); visible: pictureMenu.album > 0; onTriggered: app.library.removeFromAlbum(pictureMenu.album, pictureMenu.target) }
         MenuRow { text: qsTr("Show in Folder"); onTriggered: app.library.showInFolder(pictureMenu.index) }
         MenuRow { text: qsTr("Copy Path"); onTriggered: app.library.copyPath(pictureMenu.index) }
+        MenuRow { text: viewer.details ? qsTr("Hide Details") : qsTr("Show Details"); visible: viewer.active; onTriggered: viewer.toggleDetails() }
+        MenuRow { text: app.library.viewerFilm ? qsTr("Hide Film Strip") : qsTr("Show Film Strip"); visible: viewer.active; onTriggered: viewer.toggleFilm() }
     }
 
     Rectangle {
         id: note
         function show(t) { noteText.text = t; opacity = 1; fade.restart() }
         opacity: 0; visible: opacity > 0
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 90 }
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 90 + (viewer.active ? 96 * viewer.rise : 0) }
         width: noteText.implicitWidth + 32; height: 38; radius: 19; color: Theme.popup; border { width: 1; color: Theme.line }
         Text { id: noteText; anchors.centerIn: parent; color: Theme.ink; font.pixelSize: 13; textFormat: Text.PlainText }
         Behavior on opacity { NumberAnimation { duration: 150 } }

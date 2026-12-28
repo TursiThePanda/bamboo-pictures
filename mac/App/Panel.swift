@@ -17,6 +17,7 @@ final class WindowState: ObservableObject {
     var askDelete: (TreeRow) -> Void = { _ in }
     var setGap: (Double) -> Void = { _ in }
     var setTileSize: (Double) -> Void = { _ in }
+    var setRowSize: (Double) -> Void = { _ in }
     var openSettings: () -> Void = {}
     private var fading: Task<Void, Never>?
 

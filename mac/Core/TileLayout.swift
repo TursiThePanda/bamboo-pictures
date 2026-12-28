@@ -10,6 +10,7 @@ struct TileLayout: Sendable {
         var width = 1048.0      // of the pane, with margins
         var gap = 6.0
         var size = 1.0          // tile size factor, 0.4 to 2.4
+        var row = 1.0           // size factor of the rows of the list, 0.7 to 5
         var grouped = false
     }
     struct Item: Sendable { var aspect: Double; var group: Int }
@@ -62,9 +63,10 @@ struct TileLayout: Sendable {
                 y += snug ? 16 + 21 + 8 + gap : 21 + 2 + gap
             }
             if input.mode == .list {
+                let h = (46 * input.row).rounded()
                 for i in first...last {
-                    rects[i] = CGRect(x: pad, y: y, width: room, height: 46)
-                    y += 46 + 2
+                    rects[i] = CGRect(x: pad, y: y, width: room, height: h)
+                    y += h + 2
                 }
             } else {
                 var row = first, sum = 0.0

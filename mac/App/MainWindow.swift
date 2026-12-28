@@ -66,6 +66,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         state.askDelete = { [weak self] in self?.askDelete($0) }
         state.setGap = { [weak self] in self?.gallery.setGap($0) }
         state.setTileSize = { [weak self] s in if let self { self.gallery.keepingPlace { self.library.setTileSize(s) } } }
+        state.setRowSize = { [weak self] s in if let self { self.gallery.keepingPlace { self.library.setRowSize(s) } } }
         state.openSettings = { [weak self] in self?.openSettings(nil) }
         state.onNaming = { [weak self] in self?.viewer.close() }
         library.onError = { [weak self] text in
@@ -94,7 +95,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         let s = bar.fittingSize, n = note.fittingSize, e = empty.fittingSize, middle = w + (b.width - w) / 2
         bar.isHidden = library.selection.isEmpty || viewer.active
         bar.frame = CGRect(x: (middle - s.width / 2).rounded(), y: b.height - s.height - (library.mode == .film ? 122 : 24), width: s.width, height: s.height)
-        note.frame = CGRect(x: ((viewer.active ? b.midX : middle) - n.width / 2).rounded(), y: b.height - 90 - n.height, width: n.width, height: n.height)
+        note.frame = CGRect(x: ((viewer.active ? b.midX : middle) - n.width / 2).rounded(), y: b.height - 90 - viewer.lift - n.height, width: n.width, height: n.height)
         empty.isHidden = library.count > 0
         empty.frame = CGRect(x: (middle - e.width / 2).rounded(), y: ((b.height - e.height) / 2).rounded(), width: e.width, height: e.height)
     }
@@ -134,10 +135,10 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
 
     /// The menu of a selected picture works on the whole selection.
     func menu(for index: Int) -> NSMenu {
-        let many = library.isSelected(index) && library.selection.count > 1, target: Int? = many ? nil : index
+        let open = viewer.active, many = !open && library.isSelected(index) && library.selection.count > 1, target: Int? = many ? nil : index
         let m = NSMenu()
         func add(_ title: String, _ to: NSMenu? = nil, _ run: @escaping @MainActor () -> Void) { (to ?? m).addItem(ActionItem(title, run)) }
-        add("Open") { [weak self] in self?.openPicture(index) }
+        if !open { add("Open") { [weak self] in self?.openPicture(index) } }
         add("Add or Remove Star") { [weak self] in self?.library.star(target) }
         let item = NSMenuItem(title: "Add to Album", action: nil, keyEquivalent: ""), albums = NSMenu()
         for a in library.albumTree {
@@ -152,6 +153,11 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         m.addItem(.separator())
         add("Show in Finder") { [weak self] in if let p = self?.library.picture(index) { NSWorkspace.shared.activateFileViewerSelecting([p.url]) } }
         add("Copy Path") { [weak self] in if let p = self?.library.picture(index) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.path, forType: .string) } }
+        if open {
+            m.addItem(.separator())
+            add(viewer.model.details ? "Hide Details" : "Show Details") { [weak self] in self?.viewer.toggleDetails() }
+            add(library.settings.viewerFilm ? "Hide Film Strip" : "Show Film Strip") { [weak self] in self?.viewer.toggleFilm() }
+        }
         return m
     }
 

@@ -6,7 +6,9 @@ import Foundation
 final class Library: ObservableObject {
     struct Settings: Codable, Equatable {
         var mode = "tiles", group = "none", theme = "system"
-        var gap = 6.0, tileSize = 1.0
+        var gap = 6.0, tileSize = 1.0, rowSize = 1.0
+        var wheel = "step"          // what scrolling an open picture does: step or zoom
+        var viewerFilm = false      // small pictures under the open one
         var flipped: Set<String> = []
     }
 
@@ -57,6 +59,7 @@ final class Library: ObservableObject {
         input.mode = TileLayout.Mode(rawValue: settings.mode) ?? .tiles
         input.gap = min(24, max(0, settings.gap))
         input.size = min(2.4, max(0.4, settings.tileSize))
+        input.row = min(5, max(0.7, settings.rowSize))
         do {
             let store = try Store(folder: data)
             self.store = store
@@ -127,6 +130,9 @@ final class Library: ObservableObject {
         layoutChanged.send()
     }
 
+    /// All pictures shown in one row, for the viewer.
+    func filmLayout() -> TileLayout { TileLayout(shown.map { .init(aspect: all[$0].aspect, group: 0) }, .init(mode: .film)) }
+
     private func set(_ change: (inout Settings) -> Void) {
         var s = settings
         change(&s)
@@ -135,6 +141,7 @@ final class Library: ObservableObject {
         input.mode = TileLayout.Mode(rawValue: s.mode) ?? .tiles
         input.gap = s.gap
         input.size = s.tileSize
+        input.row = s.rowSize
         saving?.cancel()
         saving = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
@@ -150,6 +157,9 @@ final class Library: ObservableObject {
     func setGroup(_ g: Grouping) { guard g != group else { return }; set { $0.group = g.rawValue }; relayout() }
     func setGap(_ g: Double) { let v = min(24, max(0, g.rounded())); guard v != input.gap else { return }; set { $0.gap = v }; relayout() }
     func setTileSize(_ s: Double) { let v = min(2.4, max(0.4, s)); guard v != input.size else { return }; set { $0.tileSize = v }; relayout() }
+    func setRowSize(_ s: Double) { let v = min(5, max(0.7, s)); guard v != input.row else { return }; set { $0.rowSize = v }; relayout() }
+    func setWheel(_ w: String) { set { $0.wheel = w } }
+    func setViewerFilm(_ on: Bool) { set { $0.viewerFilm = on } }
     func setTheme(_ t: String) { set { $0.theme = t } }
     func setPaneWidth(_ w: Double) {
         guard w >= 1, w != input.width else { return }
@@ -412,5 +422,17 @@ final class Library: ObservableObject {
         scan = nil
         scanning = false
         if again { again = false; rescan() }
+    }
+}
+
+/// Settings written by an older version lack the newer ones: each value is read by itself.
+extension Library.Settings {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func read<T: Decodable>(_ key: CodingKeys, _ to: inout T) { if let v = try? c.decode(T.self, forKey: key) { to = v } }
+        read(.mode, &mode); read(.group, &group); read(.theme, &theme)
+        read(.gap, &gap); read(.tileSize, &tileSize); read(.rowSize, &rowSize)
+        read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.flipped, &flipped)
     }
 }

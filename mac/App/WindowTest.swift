@@ -92,8 +92,8 @@ final class WindowTest {
             m.window.alphaValue = 1; m.window.orderBack(nil)
             l.toggle(1, range: false); await shot("real-selected"); l.clearSelection()
             l.setTheme("light"); await shot("real-light"); l.setTheme("dark")
-            m.viewer.open(5); await wait(0.1); await shot("real-opening", 0); await wait(1); m.viewer.toggleDetails(); await shot("real-viewer")
-            l.setTheme("light"); await shot("real-viewer-light"); l.setTheme("system")
+            m.viewer.open(5); await wait(0.1); await shot("real-opening", 0); await wait(1); m.viewer.toggleDetails(); await wait(0.1); await shot("real-details-moving", 0); m.viewer.toggleFilm(); await shot("real-viewer", 1.2); m.viewer.zoom(by: 3, at: CGPoint(x: 400, y: 300)); await shot("real-viewer-zoomed"); m.viewer.zoom(by: 0.1, at: .zero)
+            l.setTheme("light"); await shot("real-viewer-light"); m.viewer.toggleFilm(); l.setTheme("system")
             m.viewer.close(); await until("closed") { !v.active }
             m.window.alphaValue = 0
         } else { log += "no permission for real pictures of the window\n" }
@@ -112,13 +112,30 @@ final class WindowTest {
         click(v, CGPoint(x: 640, y: 400)); check(v.bare, "a click hides the controls")
         await picture("viewer-bare")
         click(v, CGPoint(x: 640, y: 400)); check(!v.bare, "the second brings them back")
-        key("i"); await wait(0.3); check(v.model.details, "I shows details"); await picture("viewer-details")
+        key("i"); await wait(0.3); check(v.model.details, "I shows details"); await wait(0.4); await picture("viewer-details")
+        check(v.side.frame.maxX == v.bounds.maxX && v.pictureFrame.maxX <= v.side.frame.minX + 0.5, "the details are at the right, the picture beside them: \(v.side.frame) \(v.pictureFrame)")
+        click(v, CGPoint(x: 1150, y: 700)); check(!v.bare, "a click in the details hides nothing")
+        click(v, CGPoint(x: 300, y: 400)); check(v.bare && v.area.width == v.bounds.width, "a click on the picture hides the details too"); click(v, CGPoint(x: 300, y: 400)); check(v.model.details && v.area.width < v.bounds.width, "and brings them back")
+        let menu = m.menu(for: v.index!); check(menu.items.map(\.title).contains("Hide Details") && !menu.items.map(\.title).contains("Open"), "the open picture has a menu: \(menu.items.map(\.title))")
+        check(v.menu(for: NSEvent.mouseEvent(with: .rightMouseDown, location: CGPoint(x: 300, y: 300), modifierFlags: [], timestamp: 0, windowNumber: m.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) != nil, "a right click asks for it")
+        key("f"); await wait(0.8); await picture("viewer-film")
+        check(l.settings.viewerFilm && v.area.height == v.bounds.height - ViewerFilm.tall && v.film.places.rects.count == l.count, "F shows the film strip")
+        let small = v.film.middle(i + 1); click(v.film, small); check(v.index == i + 1 && v.film.current == i + 1, "a click in it opens that picture: \(String(describing: v.index))"); key(left, 123)
+        key("f"); await wait(0.5); check(!l.settings.viewerFilm && v.area.height == v.bounds.height && !v.film.on, "and F hides it")
         key("\u{1b}", 53); check(!v.model.details && v.active, "Esc closes the details first")
         key("s"); check(l.starredCount == 1 && v.model.picture?.starred == true, "S gives a star")
         key("+"); check(v.zoom == 1.5, "+ zooms"); await wait(0.3)
         let f = v.pictureFrame; v.zoom(by: 2, at: CGPoint(x: 200, y: 200))
         let q = v.pictureFrame; check(v.zoom == 3 && abs((200 - f.minX) / f.width - (200 - q.minX) / q.width) < 0.01, "zoom keeps the point under the pointer")
         key("0"); check(v.zoom == 1, "0 fits")
+        func wheel(_ n: Int32, _ mods: CGEventFlags = []) {
+            let e = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: n, wheel2: 0, wheel3: 0)!
+            e.flags = mods
+            v.scrollWheel(with: NSEvent(cgEvent: e)!)
+        }
+        wheel(-1); check(v.index == i + 1 && v.zoom == 1, "the wheel goes to the next picture"); wheel(1); check(v.index == i, "and back")
+        wheel(2, .maskControl); check(v.zoom > 1.05 && v.index == i, "⌃ and the wheel zooms: \(v.zoom)"); key("0")
+        l.setWheel("zoom"); wheel(2); check(v.zoom > 1.05 && v.index == i, "or the wheel alone, as Settings say"); key("0"); l.setWheel("step")
         key(right, 124); check(v.index == i + 1, "→ next"); key(left, 123); check(v.index == i && l.picture(v.index!)!.id == id, "← back")
         for _ in 0..<5 { key(right, 124) }
         await wait(0.3)
@@ -142,6 +159,10 @@ final class WindowTest {
         let size = l.input.size
         g.resizeTiles(1.3, at: CGPoint(x: 300, y: 300)); check(l.input.size > size, "pinch makes tiles larger")
         l.setTileSize(1)
+        l.setMode(.list); let low = l.layout.rects[1].height
+        g.resizeTiles(2.5, at: CGPoint(x: 300, y: 200)); check(l.layout.rects[1].height > low * 2 && l.input.size == 1, "pinch makes the rows of the list larger"); await picture("list-large")
+        l.setRowSize(1); l.setMode(.tiles)
+        let old = try? JSONDecoder().decode(Library.Settings.self, from: Data(#"{"gap": 9, "theme": "dark"}"#.utf8)); check(old?.gap == 9 && old?.theme == "dark" && old?.wheel == "step", "settings of an older version are kept")
         let far = l.count - 5
         g.reveal(far, centre: true); let before = g.canvas.convert(middle(far), to: g)
         g.resizeTiles(1.25, at: before); let after = g.canvas.convert(middle(far), to: g)

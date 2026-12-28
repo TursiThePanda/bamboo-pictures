@@ -39,16 +39,17 @@ FocusScope {
         reveal(i, true)
         if (film) return Qt.rect(bigArt.x + big.x, bigArt.y + big.y, bigArt.width, bigArt.height)
         const r = library.rect(i)
-        return library.mode === "list" ? Qt.rect(r.x + 4, r.y + 2 - pane.contentY, 60, 42) : Qt.rect(r.x, r.y - pane.contentY, r.width, r.height)
+        return library.mode === "list" ? Qt.rect(r.x + 4, r.y + 2 - pane.contentY, Math.round((r.height - 4) * 10 / 7), r.height - 4) : Qt.rect(r.x, r.y - pane.contentY, r.width, r.height)
     }
     function resizeTiles(factor, px, py) {
-        if (film || library.mode === "list" || !library.count) return
+        if (film || !library.count) return
         // The picture under the pointer stays under it.
         const y = pane.contentY + py, a = library.firstVisible(y, y), b = library.lastVisible(y, y)
         let i = a
         for (let k = a; k <= b; ++k) { const r = library.rect(k); if (px >= r.x) i = k }
         const before = library.rect(i), part = before.height ? Math.max(0, Math.min(1, (y - before.y) / before.height)) : 0
-        library.tileSize = library.tileSize * factor
+        if (library.mode === "list") library.rowSize = library.rowSize * factor
+        else library.tileSize = library.tileSize * factor
         const after = library.rect(i)
         pane.contentY = Math.max(0, Math.min(Math.max(0, library.length - pane.height), after.y + after.height * part - py))
     }

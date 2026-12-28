@@ -42,10 +42,23 @@ TestCase {
         wait(400); check(view.grow === 1, "open"); wait(600); shot("open")
         mouseClick(app.contentItem, app.width / 2, app.height / 2); wait(300); check(view.bare, "a click hides the controls"); shot("bare")
         mouseClick(app.contentItem, app.width / 2, app.height / 2); wait(250); check(!view.bare, "the next click shows them")
-        mouseWheel(app.contentItem, 800, 300, 0, 480); wait(50); check(view.zoom > 1.2, "wheel zooms: " + view.zoom.toFixed(2)); shot("zoom")
+        const wheel = (d, mod) => { mouseWheel(app.contentItem, 800, 300, 0, d, Qt.NoButton, mod ?? Qt.NoModifier); wait(60) }
+        wheel(-120); check(view.index === 2 && view.zoom === 1, "the wheel goes to the next picture: " + view.index)
+        wheel(-120); wheel(120); wheel(120); check(view.index === 1, "and back, one for each notch: " + view.index)
+        lib.wheel = "zoom"; wheel(240); check(view.index === 1 && view.zoom > 1.2, "or zooms, as Settings say"); key(Qt.Key_0); lib.wheel = "step"
+        wheel(480, Qt.ControlModifier); check(view.zoom > 1.2 && view.index === 1, "Ctrl and wheel zooms: " + view.zoom.toFixed(2)); shot("zoom")
         mouseDrag(app.contentItem, app.width / 2, app.height / 2, 80, 60); wait(50); check(!view.bare && (view.shift.x !== 0 || view.shift.y !== 0), "dragging moves the picture and keeps the controls")
         key(Qt.Key_Right); check(view.index === 2 && view.zoom === 1, "right arrow")
-        key(Qt.Key_I); wait(200); shot("details"); key(Qt.Key_Escape); check(view.active, "Escape closes the details first")
+        key(Qt.Key_I); wait(120); shot("details-moving"); wait(500); shot("details")
+        const side = named(app.contentItem, "details"); check(near(side.x + side.width, app.width) && view.room === app.width - side.width, "the details are at the right and the picture moved over")
+        mouseClick(app.contentItem, 300, 400); wait(500); check(view.bare && view.room === app.width, "a click hides the details too"); mouseClick(app.contentItem, 300, 400); wait(500); check(view.room < app.width, "and brings them back")
+        mouseClick(app.contentItem, 300, 400, Qt.RightButton); wait(250); shot("viewer-menu"); const starred = lib.starredCount; press("Add or Remove Star"); wait(200)
+        check(lib.starredCount !== starred && view.active && !view.bare, "the menu of the open picture gives or takes the star"); key(Qt.Key_S)
+        key(Qt.Key_F); wait(900); shot("viewer-film")
+        const row = named(app.contentItem, "viewerStrip"), at = view.index; check(lib.viewerFilm && view.tall === app.height - 96 && row.count === lib.count, "F shows the film strip under the picture")
+        const other = row.itemAtIndex(at + 1); mouseClick(other, other.width / 2, 30); wait(400); check(view.index === at + 1 && row.currentIndex === at + 1, "a click in it opens that picture"); key(Qt.Key_Left)
+        key(Qt.Key_F); wait(400); check(view.tall === app.height, "and F hides it")
+        key(Qt.Key_Escape); check(view.active, "Escape closes the details first")
         key(Qt.Key_S); check(lib.starredCount === 1, "star from the viewer")
         key(Qt.Key_Escape); wait(450); check(!view.active, "closed"); check(app.gallery.activeFocus, "focus is back")
 
@@ -80,6 +93,9 @@ TestCase {
         app.gallery.resizeTiles(0.5, 400, 300); wait(300); shot("small")
         const y = 300, lib2 = lib, i0 = lib.firstVisible(y, y)
         app.gallery.resizeTiles(1.4, 400, y); check(lib.tileSize > 0.6, "pinch changes the size: " + lib.tileSize.toFixed(2)); lib.tileSize = 1
+        lib.mode = "list"; wait(200); const low = lib.rect(1).height
+        app.gallery.resizeTiles(2.5, 400, 200); wait(400); shot("list-large"); check(lib.rect(1).height > low * 2 && lib.tileSize === 1, "pinch makes the rows of the list larger: " + low + " " + lib.rect(1).height)
+        lib.rowSize = 1; lib.mode = "tiles"; wait(200)
         app.sidebar.find(); wait(50); for (const k of [Qt.Key_P, Qt.Key_1]) keyClick(k); wait(300)
         check(lib.count > 0 && lib.count < lib.total, "search: " + lib.count); key(Qt.Key_Escape); check(lib.count === lib.total, "Escape clears the search")
         lib.theme = "light"; wait(300); shot("light"); lib.theme = "dark"

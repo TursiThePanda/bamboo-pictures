@@ -14,6 +14,9 @@
 #include <QtConcurrent>
 
 // KDE gives its own folder dialog only to a QApplication; a QGuiApplication gets the plain one of Qt.
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 #ifdef Q_OS_LINUX
 #include <QApplication>
 #include <QWidget>
@@ -41,6 +44,21 @@ public:
             if (w->isVisible()) { w->grab().save(file); return QString::fromLatin1(w->metaObject()->className()); }
         }
         return {};
+    }
+#elif defined(Q_OS_WIN)
+    Q_INVOKABLE QString saveDialog(const QString &)
+    {
+        QString found;
+        EnumWindows([](HWND w, LPARAM out) -> BOOL {
+            DWORD process = 0;
+            wchar_t name[64] = {};
+            GetWindowThreadProcessId(w, &process);
+            GetClassNameW(w, name, 64);
+            if (process != GetCurrentProcessId() || !IsWindowVisible(w) || wcscmp(name, L"#32770") != 0) return TRUE;
+            *reinterpret_cast<QString *>(out) = QStringLiteral("Windows dialog");
+            return FALSE;
+        }, reinterpret_cast<LPARAM>(&found));
+        return found;
     }
 #endif
 };

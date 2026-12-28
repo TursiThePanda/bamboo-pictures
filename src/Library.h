@@ -26,10 +26,13 @@ class Library : public QObject
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY viewChanged)
     Q_PROPERTY(QString group READ group WRITE setGroup NOTIFY viewChanged)
     Q_PROPERTY(double gap READ gap WRITE setGap NOTIFY viewChanged)
+    Q_PROPERTY(double rowSize READ rowSize WRITE setRowSize NOTIFY viewChanged) // of the list
     Q_PROPERTY(double tileSize READ tileSize WRITE setTileSize NOTIFY viewChanged)
     Q_PROPERTY(double paneWidth READ paneWidth WRITE setPaneWidth NOTIFY viewChanged)
     Q_PROPERTY(double margin READ margin NOTIFY viewChanged)
     Q_PROPERTY(double radius READ radius NOTIFY viewChanged)
+    Q_PROPERTY(QString wheel READ wheel WRITE setWheel NOTIFY wheelChanged) // step or zoom, in the viewer
+    Q_PROPERTY(bool viewerFilm READ viewerFilm WRITE setViewerFilm NOTIFY viewerFilmChanged) // small pictures under the open one
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
 
     Q_PROPERTY(int count READ count NOTIFY layoutChanged)
@@ -65,12 +68,18 @@ public:
     void setGroup(const QString &g);
     double gap() const { return m_in.gap; }
     void setGap(double g);
+    double rowSize() const { return m_in.row; }
+    void setRowSize(double s);
     double tileSize() const { return m_in.size; }
     void setTileSize(double s);
     double paneWidth() const { return m_in.width; }
     void setPaneWidth(double w);
     double margin() const { return TileLayout::margin(m_in.mode, m_in.gap); }
     double radius() const { return TileLayout::radius(m_in.gap); }
+    QString wheel() const { return m_wheel; }
+    void setWheel(const QString &w);
+    bool viewerFilm() const { return m_viewerFilm; }
+    void setViewerFilm(bool on);
     QString theme() const { return m_theme; }
     void setTheme(const QString &t);
 
@@ -130,6 +139,8 @@ signals:
     void scopeChanged();
     void viewChanged();
     void themeChanged();
+    void wheelChanged();
+    void viewerFilmChanged();
     void layoutChanged();
     void treesChanged();
     void albumsChanged();  // only when a row really changed, so typing a name is not interrupted
@@ -161,7 +172,8 @@ private:
     std::vector<Album> m_albums;
     QHash<int, QSet<int>> m_inAlbum;
 
-    QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_theme;
+    QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_theme, m_wheel;
+    bool m_viewerFilm = false;
     TileLayout::Input m_in;
     TileLayout m_layout;
     std::vector<int> m_shown; // positions in m_all

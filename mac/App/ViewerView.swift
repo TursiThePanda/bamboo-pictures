@@ -18,6 +18,7 @@ protocol ViewerHost: AnyObject {
     /// Moves the panel and the tiles away or back, in step with the picture.
     func viewerMoves(open: Bool, duration: Double, timing: CAMediaTimingFunction)
     func viewerControls(shown: Bool)
+    func menu(for index: Int) -> NSMenu
 }
 
 /// One picture over the whole window. It grows from its tile and goes back into it.
@@ -38,7 +39,10 @@ final class ViewerView: NSView {
     private var ticket: Thumbs.Ticket?, ahead: [Thumbs.Ticket] = [], shownKey = ""
     private(set) var sharp = false      // the large picture is shown
     private var pressed: CGPoint?, before = CGPoint.zero, dragged = false
-    private var swipe = 0.0, swiped = false
+    private var swipe = 0.0, swiped = false, lastScroll = 0.0
+    /// The details come in from the right, the small pictures from below. The picture gets the room that is left.
+    let side = Plate(.sidebar), film: ViewerFilm
+    static let sideWidth = 290.0
     private var bars: [NSView] = []
     private let strip = DragStrip()
     private var bag: Set<AnyCancellable> = []
@@ -47,6 +51,7 @@ final class ViewerView: NSView {
     init(library: Library, thumbs: Thumbs) {
         self.library = library
         self.thumbs = thumbs
+        film = ViewerFilm(library: library, thumbs: thumbs)
         super.init(frame: .zero)
         wantsLayer = true
         art.masksToBounds = true
@@ -58,8 +63,16 @@ final class ViewerView: NSView {
         layer!.addSublayer(message)
         isHidden = true
         addSubview(strip)
-        bars = [Floating(ViewerTop(model: model, viewer: self)), Floating(ViewerBottom(model: model, library: library, viewer: self)), Floating(ViewerDetails(model: model))]
+        bars = [Floating(ViewerTop(model: model, viewer: self)), Floating(ViewerBottom(model: model, library: library, viewer: self))]
+        let details = NSHostingView(rootView: ViewerDetails(model: model, close: { [weak self] in self?.toggleDetails() }))
+        details.sizingOptions = []
+        details.safeAreaRegions = []
+        details.autoresizingMask = [.width, .height]
+        side.addSubview(details)
+        film.pick = { [weak self] i in if let self, let now = self.index { self.step(i - now); self.window?.makeFirstResponder(self) } }
+        addSubview(film); addSubview(side)
         for b in bars { b.alphaValue = 0; addSubview(b) }
+        library.$settings.map(\.viewerFilm).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.showControls() }.store(in: &bag)
         library.layoutChanged.sink { [weak self] in self?.follow() }.store(in: &bag)
         model.$details.dropFirst().removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.showControls() }.store(in: &bag)
     }
@@ -75,17 +88,22 @@ final class ViewerView: NSView {
 
     // MARK: Where the picture is
 
+    private var aside: Bool { active && !leaving && !bare && model.details }
+    private var filmed: Bool { active && !leaving && !bare && library.settings.viewerFilm }
+    /// How much the small pictures take at the bottom.
+    var lift: Double { filmed ? ViewerFilm.tall : 0 }
+    var area: CGRect { CGRect(x: 0, y: 0, width: max(1, bounds.width - (aside ? Self.sideWidth : 0)), height: max(1, bounds.height - lift)) }
     private var fit: CGSize {
-        let a = model.picture?.aspect ?? 1, h = min(bounds.height, bounds.width / a)
+        let a = model.picture?.aspect ?? 1, h = min(area.height, area.width / a)
         return CGSize(width: h * a, height: h)
     }
     var pictureFrame: CGRect {
         let w = fit.width * zoom, h = fit.height * zoom
-        return CGRect(x: (bounds.width - w) / 2 + shift.x, y: (bounds.height - h) / 2 + shift.y, width: w, height: h)
+        return CGRect(x: (area.width - w) / 2 + shift.x, y: (area.height - h) / 2 + shift.y, width: w, height: h)
     }
     private func place(_ z: Double, _ s: CGPoint) {
         zoom = z
-        let spareX = max(0, (fit.width * z - bounds.width) / 2), spareY = max(0, (fit.height * z - bounds.height) / 2)
+        let spareX = max(0, (fit.width * z - area.width) / 2), spareY = max(0, (fit.height * z - area.height) / 2)
         shift = CGPoint(x: min(spareX, max(-spareX, s.x)), y: min(spareY, max(-spareY, s.y)))
         art.frame = pictureFrame
         load()
@@ -93,19 +111,45 @@ final class ViewerView: NSView {
     }
     func zoom(by factor: Double, at p: CGPoint) {
         guard active, !moving else { return }
-        let z = min(8, max(1, zoom * factor)), q = z / zoom, cx = p.x - bounds.midX, cy = p.y - bounds.midY
+        let z = min(8, max(1, zoom * factor)), q = z / zoom, cx = p.x - area.midX, cy = p.y - area.midY
         place(z, CGPoint(x: cx - (cx - shift.x) * q, y: cy - (cy - shift.y) * q))
     }
     override func layout() {
         super.layout()
+        arrange()
+    }
+    private func arrange() {
         if active && !moving { place(zoom, shift) }
-        message.frame = CGRect(x: 0, y: bounds.midY - 10, width: bounds.width, height: 20)
+        let a = area
+        message.frame = CGRect(x: 0, y: a.midY - 10, width: a.width, height: 20)
         strip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 10)
+        side.frame = CGRect(x: aside ? a.width : bounds.width, y: 0, width: Self.sideWidth, height: bounds.height)
+        film.frame = CGRect(x: 0, y: filmed ? a.height : bounds.height, width: a.width, height: ViewerFilm.tall)
         let sizes = bars.map(\.fittingSize)
         let full = window?.styleMask.contains(.fullScreen) ?? false, left = full ? 16.0 : 84
-        bars[0].frame = CGRect(x: left, y: 8, width: min(sizes[0].width, bounds.width - left - 16), height: sizes[0].height)
-        bars[1].frame = CGRect(x: ((bounds.width - sizes[1].width) / 2).rounded(), y: bounds.height - 22 - sizes[1].height, width: sizes[1].width, height: sizes[1].height)
-        bars[2].frame = CGRect(x: ((bounds.width - sizes[2].width) / 2).rounded(), y: bounds.height - 34 - sizes[1].height - sizes[2].height, width: sizes[2].width, height: sizes[2].height)
+        bars[0].frame = CGRect(x: left, y: 8, width: min(sizes[0].width, a.width - left - 16), height: sizes[0].height)
+        bars[1].frame = CGRect(x: ((a.width - sizes[1].width) / 2).rounded(), y: a.height - 22 - sizes[1].height, width: sizes[1].width, height: sizes[1].height)
+    }
+    /// Goes to the new places in one movement. What is added fades to nothing, so another change on the way does not jump.
+    private func glide() {
+        let layers = [art, side.layer, film.layer, bars[1].layer].compactMap { $0 }.filter { $0 !== art || !moving }
+        let old = layers.map { ($0.position, $0.bounds.size) }
+        if filmed { film.on = true }
+        arrange()
+        for (l, (p, size)) in zip(layers, old) {
+            func add(_ path: String, _ from: NSValue, _ to: NSValue) {
+                let x = CABasicAnimation(keyPath: path)
+                x.fromValue = from; x.toValue = to
+                x.isAdditive = true
+                x.duration = duration
+                x.timingFunction = Self.timing
+                l.add(x, forKey: nil)
+            }
+            let d = CGPoint(x: p.x - l.position.x, y: p.y - l.position.y)
+            if d != .zero { add("position", NSValue(point: d), NSValue(point: .zero)) }
+            if l === art, size != l.bounds.size { add("bounds.size", NSValue(size: CGSize(width: size.width - l.bounds.width, height: size.height - l.bounds.height)), NSValue(size: .zero)) }
+        }
+        if !filmed { DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in if let self, !self.filmed { self.film.on = false } } }
     }
 
     // MARK: Opening and closing
@@ -126,6 +170,7 @@ final class ViewerView: NSView {
         art.contents = nil
         host?.viewerChanged(i)
         load()
+        film.show(i, animated: true)
         needsLayout = true
     }
     func open(_ i: Int) {
@@ -136,6 +181,7 @@ final class ViewerView: NSView {
         isHidden = false
         moving = true
         start(i)
+        glide()
         window?.makeFirstResponder(self)
         move(from, pictureFrame, library.radius, 0, open: true) { [weak self] in
             guard let self else { return }
@@ -205,6 +251,8 @@ final class ViewerView: NSView {
         model.index = i; model.count = library.count
         if model.picture != p { model.picture = p }
         if moved { host?.viewerChanged(i) }
+        film.show(i, animated: false)
+        film.rebuild()
         needsLayout = true
     }
 
@@ -240,19 +288,18 @@ final class ViewerView: NSView {
 
     var controls: Bool { active && !leaving && !bare && !moving }
     private func showControls() {
-        needsLayout = true
+        if active { glide() }
         let on = controls
         NSAnimationContext.runAnimationGroup { c in
             c.duration = 0.2
             bars[0].animator().alphaValue = on ? 1 : 0
             bars[1].animator().alphaValue = on ? 1 : 0
-            bars[2].animator().alphaValue = on && model.details ? 1 : 0
         }
         if active && !leaving { host?.viewerControls(shown: !bare) }
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let v = super.hitTest(point) else { return nil }
-        for b in bars where v.isDescendant(of: b) && (!controls || b === bars[2] && !model.details) { return self }
+        for b in bars where v.isDescendant(of: b) && !controls { return self }
         return v
     }
 
@@ -271,23 +318,31 @@ final class ViewerView: NSView {
         defer { pressed = nil }
         guard pressed != nil, !moving else { return }
         if dragged { NSCursor.openHand.set(); return }
-        if model.details { model.details = false } else { bare.toggle(); showControls() }
+        bare.toggle()
+        showControls()
     }
     override func scrollWheel(with e: NSEvent) {
-        let p = convert(e.locationInWindow, from: nil)
-        if !e.hasPreciseScrollingDeltas { zoom(by: exp(max(-4, min(4, e.scrollingDeltaY)) * 0.12), at: p); return }
-        if e.modifierFlags.contains(.command) { zoom(by: exp(e.scrollingDeltaY * 0.006), at: p); return }
-        if zoom > 1 { place(zoom, CGPoint(x: shift.x + e.scrollingDeltaX, y: shift.y + e.scrollingDeltaY)); return }
-        // Two fingers sideways: one picture for one movement.
-        if e.phase == .began { swipe = 0; swiped = false }
+        let p = convert(e.locationInWindow, from: nil), fine = e.hasPreciseScrollingDeltas, stepping = library.settings.wheel != "zoom"
+        let dx = e.scrollingDeltaX, dy = e.scrollingDeltaY, d = abs(dx) > abs(dy) ? dx : dy
+        if !e.modifierFlags.isDisjoint(with: [.command, .control]) || !stepping && (abs(dy) >= abs(dx) || zoom > 1) {
+            zoom(by: exp(fine ? max(-60, min(60, dy)) * 0.006 : max(-4, min(4, dy)) * 0.12), at: p)
+            return
+        }
+        if fine && zoom > 1 { place(zoom, CGPoint(x: shift.x + dx, y: shift.y + dy)); return }
+        guard d != 0 || e.phase == .began else { return }
+        if !fine { step(d < 0 ? 1 : -1); return }      // one picture for each notch of the wheel
+        // One picture for one movement of the fingers. A mouse that scrolls smoothly has no phases, there a pause ends it.
+        if e.phase == .began || e.phase == [] && e.momentumPhase == [] && e.timestamp - lastScroll > 0.25 { swipe = 0; swiped = false }
+        lastScroll = e.timestamp
         guard e.momentumPhase == [], !swiped else { return }
-        swipe += e.scrollingDeltaX
+        swipe += d
         if abs(swipe) > 50 { swiped = true; step(swipe < 0 ? 1 : -1) }
     }
+    override func menu(for e: NSEvent) -> NSMenu? { moving ? nil : index.flatMap { host?.menu(for: $0) } }
     override func magnify(with e: NSEvent) { zoom(by: 1 + e.magnification, at: convert(e.locationInWindow, from: nil)) }
     override func keyDown(with e: NSEvent) {
         guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { super.keyDown(with: e); return }
-        let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+        let middle = CGPoint(x: area.midX, y: area.midY)
         switch e.specialKey {
         case .leftArrow: step(-1)
         case .rightArrow: step(1)
@@ -297,6 +352,7 @@ final class ViewerView: NSView {
             case " ": step(1)
             case "s": library.star(index)
             case "i": toggleDetails()
+            case "f": toggleFilm()
             case "+", "=": zoom(by: 1.5, at: middle)
             case "-": zoom(by: 1 / 1.5, at: middle)
             case "0": place(1, .zero)
@@ -304,7 +360,8 @@ final class ViewerView: NSView {
             }
         }
     }
-    func toggleDetails() { if bare { bare = false; showControls() }; model.details.toggle() }
+    func toggleFilm() { let on = bare || !library.settings.viewerFilm; if bare { bare = false; showControls() }; library.setViewerFilm(on) }
+    func toggleDetails() { let on = bare || !model.details; if bare { bare = false; showControls() }; model.details = on }
 }
 
 /// A piece of SwiftUI as large as what is in it.
@@ -361,6 +418,7 @@ struct ViewerBottom: View {
             RoundButton(symbol: "chevron.right", help: "Next") { viewer.step(1) }.disabled(model.index + 1 >= model.count)
             RoundButton(symbol: model.picture?.starred == true ? "star.fill" : "star", help: model.picture?.starred == true ? "Remove Star" : "Star") { library.star(viewer.index) }
             RoundButton(symbol: "info", help: "Details", on: model.details) { viewer.toggleDetails() }
+            RoundButton(symbol: "film", help: "Film Strip", on: library.settings.viewerFilm) { viewer.toggleFilm() }
             AlbumMenu(library: library, target: { viewer.index }).padding(.horizontal, 8)
         }
         .padding(5)
@@ -370,6 +428,7 @@ struct ViewerBottom: View {
 
 struct ViewerDetails: View {
     @ObservedObject var model: ViewerModel
+    let close: () -> Void
     private var rows: [(String, String)] {
         guard let p = model.picture else { return [] }
         let size = Int64(p.bytes).formatted(.byteCount(style: .file))
@@ -377,15 +436,22 @@ struct ViewerDetails: View {
                 ("Size", p.readable ? "\(p.width) × \(p.height), \(size)" : size), ("Camera", p.camera)].filter { !$0.1.isEmpty }
     }
     var body: some View {
-        Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 8) {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Details").font(.system(size: 16, weight: .semibold))
+                Spacer()
+                Button(action: close) { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).frame(width: 26, height: 26).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).help("Close Details").accessibilityLabel("Close Details")
+            }
             ForEach(rows, id: \.0) { r in
-                GridRow {
-                    Text(r.0).foregroundStyle(.secondary)
-                    Text(verbatim: r.1).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(r.0).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(verbatim: r.1).font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
-        .font(.system(size: 13)).padding(16).frame(width: 380)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.leading, 20).padding(.trailing, 14).padding(.top, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .overlay(alignment: .leading) { Rectangle().fill(.separator).frame(width: 1) }
     }
 }

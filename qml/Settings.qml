@@ -49,6 +49,21 @@ Window {
         }
         Label { id: number; anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } width: 46; horizontalAlignment: Text.AlignRight; text: level.shown; color: Theme.dim }
     }
+    component Choice: Rectangle {
+        id: choice
+        property var choices
+        property string value
+        signal chosen(string v)
+        anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+        width: 240; height: 32; radius: 8; color: Theme.field
+        Row {
+            anchors { fill: parent; margins: 2 } spacing: 2
+            Repeater {
+                model: choice.choices
+                TextButton { required property var modelData; width: (parent.width - 2 * (choice.choices.length - 1)) / choice.choices.length; implicitHeight: 28; text: modelData[1]; fill: choice.value === modelData[0] ? Theme.chosen : "transparent"; onClicked: choice.chosen(modelData[0]) }
+            }
+        }
+    }
     component Note: Text { x: 14; width: parent.width - 28; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 12; textFormat: Text.PlainText }
 
     Item {
@@ -88,17 +103,7 @@ Window {
             Item {
                 width: parent.width; height: 48
                 Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Appearance") }
-                Rectangle {
-                    anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                    width: 240; height: 32; radius: 8; color: Theme.field
-                    Row {
-                        anchors { fill: parent; margins: 2 } spacing: 2
-                        Repeater {
-                            model: [["system", qsTr("System")], ["light", qsTr("Light")], ["dark", qsTr("Dark")]]
-                            TextButton { required property var modelData; width: (parent.width - 4) / 3; implicitHeight: 28; text: modelData[1]; fill: root.library.theme === modelData[0] ? Theme.chosen : "transparent"; onClicked: root.library.theme = modelData[0] }
-                        }
-                    }
-                }
+                Choice { choices: [["system", qsTr("System")], ["light", qsTr("Light")], ["dark", qsTr("Dark")]]; value: root.library.theme; onChosen: v => root.library.theme = v }
             }
         }
         Card {
@@ -106,12 +111,22 @@ Window {
             Line {}
             Level { text: qsTr("Size of tiles"); from: 0.4; to: 2.4; value: root.library.tileSize; shown: qsTr("%1 %").arg(Math.round(root.library.tileSize * 100)); onMoved: v => root.library.tileSize = v }
             Line {}
+            Level { text: qsTr("Size of list rows"); from: 0.7; to: 5; value: root.library.rowSize; shown: qsTr("%1 %").arg(Math.round(root.library.rowSize * 100)); onMoved: v => root.library.rowSize = v }
+            Line {}
             Item {
                 width: parent.width; height: 52
-                TextButton { x: 14; anchors.verticalCenter: parent.verticalCenter; implicitHeight: 32; text: qsTr("Default Sizes"); enabled: root.library.gap !== 6 || root.library.tileSize !== 1; onClicked: { root.library.gap = 6; root.library.tileSize = 1 } }
+                TextButton { x: 14; anchors.verticalCenter: parent.verticalCenter; implicitHeight: 32; text: qsTr("Default Sizes"); enabled: root.library.gap !== 6 || root.library.tileSize !== 1 || root.library.rowSize !== 1; onClicked: { root.library.gap = 6; root.library.tileSize = 1; root.library.rowSize = 1 } }
             }
         }
-        Note { text: qsTr("The margin and the round corners follow the gap. Without a gap the pictures go from edge to edge. The size of tiles also changes with a pinch on the touchpad or with Ctrl and the mouse wheel.") }
+        Note { text: qsTr("The margin and the round corners follow the gap. Without a gap the pictures go from edge to edge. The size of tiles and rows also changes with a pinch on the touchpad or with Ctrl and the mouse wheel.") }
+        Card {
+            Item {
+                width: parent.width; height: 48
+                Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Scrolling an open picture") }
+                Choice { choices: [["step", qsTr("Next, previous")], ["zoom", qsTr("Zoom")]]; value: root.library.wheel; onChosen: v => root.library.wheel = v }
+            }
+        }
+        Note { text: qsTr("A pinch on the touchpad, or Ctrl and the mouse wheel, always zooms.") }
     }
 
     Column {

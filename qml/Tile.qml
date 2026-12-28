@@ -27,7 +27,7 @@ Item {
     Picture {
         id: art
         x: root.line ? 4 : 0; y: root.line ? 2 : 0
-        width: root.line ? 60 : parent.width; height: root.line ? 42 : parent.height
+        width: root.line ? Math.round(height * 10 / 7) : parent.width; height: root.line ? parent.height - 4 : parent.height
         aspect: root.pic.aspect ?? 1
         radius: root.line || root.strip ? 4 : root.library.radius
         source: root.index < 0 ? "" : root.library.thumb(root.index, Math.max(width, height * aspect, height, width / aspect) * Screen.devicePixelRatio, root.library.revision)
@@ -37,7 +37,7 @@ Item {
 
     Row {
         visible: root.line
-        anchors { left: parent.left; leftMargin: 78; right: parent.right; rightMargin: 40; verticalCenter: parent.verticalCenter }
+        anchors { left: parent.left; leftMargin: art.width + 18; right: parent.right; rightMargin: 40; verticalCenter: parent.verticalCenter }
         component Cell: Text { color: Theme.dim; font.pixelSize: 13; elide: Text.ElideMiddle; rightPadding: 14; textFormat: Text.PlainText }
         Cell { width: parent.width * 0.36; text: root.pic.name ?? ""; color: Theme.ink; font.weight: Font.DemiBold }
         Cell { width: parent.width * 0.36; text: root.pic.folder ?? "" }
@@ -65,7 +65,7 @@ Item {
     Rectangle {
         id: circle
         visible: (root.hot || root.marked) && !root.strip && !root.ghost && root.width > 50
-        x: parent.width - width - 8; y: root.line ? 11 : 8
+        x: parent.width - width - 8; y: root.line ? (parent.height - height) / 2 : 8
         width: 24; height: 24; radius: 12
         color: root.marked ? Theme.accent : "#800c1010"
         border { width: root.marked ? 0 : 1.5; color: "white" }
