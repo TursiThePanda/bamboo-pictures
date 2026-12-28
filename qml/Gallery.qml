@@ -4,7 +4,6 @@ import QtQuick.Controls.Basic
 FocusScope {
     id: root
     required property Library library
-    required property var theme
     property int hiddenIndex: -1
     property int current: 0         // the picture of the film strip and of the arrow keys
     property bool keys: false       // show the cursor only while the keyboard is used
@@ -91,7 +90,7 @@ FocusScope {
         model: size
         Tile {
             required property int modelData
-            library: root.library; theme: root.theme; line: pool.line; strip: pool.strip
+            library: root.library; line: pool.line; strip: pool.strip
             index: { const n = pool.first + ((modelData - pool.first) % pool.size + pool.size) % pool.size; return n <= pool.last ? n : -1 }
             current: pool.strip && index === root.current
             cursor: root.keys && root.activeFocus && !pool.strip && index === root.current
@@ -119,8 +118,8 @@ FocusScope {
                 readonly property var head: root.library.heading(which, root.library.revision)
                 visible: head.pos !== undefined
                 x: Math.max(16, root.margin); y: head.pos ?? 0; height: 21; spacing: 10
-                Text { text: parent.head.title ?? ""; color: root.theme.ink; font { pixelSize: 15; weight: Font.DemiBold } }
-                Text { anchors.baseline: parent.children[0].baseline; text: parent.head.count === 1 ? qsTr("1 picture") : qsTr("%1 pictures").arg(parent.head.count ?? 0); color: root.theme.dim; font.pixelSize: 12 }
+                Text { text: parent.head.title ?? ""; color: Theme.ink; font { pixelSize: 15; weight: Font.DemiBold } }
+                Text { anchors.baseline: parent.children[0].baseline; text: parent.head.count === 1 ? qsTr("1 picture") : qsTr("%1 pictures").arg(parent.head.count ?? 0); color: Theme.dim; font.pixelSize: 12 }
             }
         }
         Item { Pool { from: pane.contentY; window: root.film ? 0 : pane.height; line: root.library.mode === "list" } }
@@ -172,7 +171,7 @@ FocusScope {
                     readonly property var after: root.library.heading(which + 1, root.library.revision)
                     visible: head.pos !== undefined && root.library.group !== "none"
                     x: head.pos ?? 0; y: 0; width: Math.max(30, (after.pos ?? root.library.length) - x - 10)
-                    text: head.title ?? ""; elide: Text.ElideRight; color: root.theme.dim; font.pixelSize: 12
+                    text: head.title ?? ""; elide: Text.ElideRight; color: Theme.dim; font.pixelSize: 12
                 }
             }
             Item { y: 4; Pool { from: strip.contentX; window: root.film ? strip.width : 0; strip: true } }
@@ -184,9 +183,9 @@ FocusScope {
         anchors.centerIn: parent; spacing: 10; width: Math.min(420, parent.width - 40)
         visible: root.library.count === 0
         readonly property bool fresh: !root.library.hasFolders
-        component Line: Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: root.theme.dim; font.pixelSize: 13 }
+        component Line: Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 13 }
         Line {
-            color: root.theme.ink; font { pixelSize: 16; weight: Font.DemiBold }
+            color: Theme.ink; font { pixelSize: 16; weight: Font.DemiBold }
             text: root.library.problem !== "" ? qsTr("The library cannot be opened") : parent.fresh ? qsTr("Add a folder with pictures") : root.library.scanning && root.library.total === 0 ? qsTr("Reading pictures…") : root.library.search !== "" ? qsTr("Nothing found") : root.library.scope.startsWith("album:") ? qsTr("This album is empty") : root.library.scope === "starred" ? qsTr("No starred pictures") : qsTr("No pictures here")
         }
         Line { text: root.library.problem !== "" ? root.library.problem : parent.fresh ? qsTr("Pictures stay where they are. Bamboo Pictures only remembers them.") : root.library.search === "" && root.library.scope.startsWith("album:") ? qsTr("Select pictures and use Add to Album.") : "" ; visible: text !== "" }

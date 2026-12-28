@@ -26,6 +26,7 @@ endif()
 
 qt_add_executable(bamboo-pictures WIN32 MACOSX_BUNDLE src/main.cpp)
 target_include_directories(bamboo-pictures PRIVATE src)
+set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(bamboo-pictures
   URI BambooPictures
   VERSION 1.0
@@ -34,10 +35,9 @@ qt_add_qml_module(bamboo-pictures
   SOURCES src/Library.h src/Library.cpp
   QML_FILES qml/Main.qml qml/Sidebar.qml qml/NavRow.qml qml/SectionHeader.qml qml/Gallery.qml qml/Tile.qml
             qml/Viewer.qml qml/Glyph.qml qml/IconButton.qml qml/TextButton.qml qml/Picture.qml
-            qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/ActionMenu.qml qml/MenuRow.qml)
+            qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/Theme.qml qml/ActionMenu.qml qml/MenuRow.qml)
 qt_add_shaders(bamboo-pictures "shaders" PREFIX "/" FILES shaders/picture.frag)
-qt_add_resources(bamboo-pictures "assets" PREFIX "/" FILES assets/bamboo-pictures-light.png
-  assets/fonts/Inter-Regular.ttf assets/fonts/Inter-SemiBold.ttf)
+qt_add_resources(bamboo-pictures "assets" PREFIX "/" FILES assets/bamboo-pictures-light.png)
 target_link_libraries(bamboo-pictures PRIVATE core Qt6::QuickControls2 Qt6::Svg)
 if(UNIX AND NOT APPLE)
   find_package(Qt6 REQUIRED COMPONENTS DBus)

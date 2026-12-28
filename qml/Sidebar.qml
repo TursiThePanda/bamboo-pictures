@@ -4,7 +4,6 @@ import QtQuick.Controls.Basic
 Rectangle {
     id: root
     required property Library library
-    required property var theme
     property bool settingsOpen
     signal askFolder()
     signal toggleSettings()
@@ -13,7 +12,7 @@ Rectangle {
     readonly property bool typing: search.activeFocus || naming !== null
     // The name being typed: { parent, rename } where rename is the album's id or 0
     property var naming: null
-    color: theme.panel
+    color: Theme.panel
 
     function newAlbum(parent) { albums.open = true; naming = { parent: parent, rename: 0, text: "" } }
     function find() { search.forceActiveFocus(); search.selectAll() }
@@ -33,9 +32,9 @@ Rectangle {
         width: parent ? parent.width : 0; implicitHeight: 28
         TextField {
             x: 10 + line.depth * 16; width: parent.width - x - 6; height: 26; anchors.verticalCenter: parent.verticalCenter
-            placeholderText: qsTr("Album name"); placeholderTextColor: root.theme.dim; color: root.theme.ink; font.pixelSize: 13
+            placeholderText: qsTr("Album name"); placeholderTextColor: Theme.dim; color: Theme.ink; font.pixelSize: 13
             topPadding: 0; bottomPadding: 0; leftPadding: 8; verticalAlignment: Text.AlignVCenter
-            background: Rectangle { radius: 6; color: root.theme.field; border { width: 1; color: "#87c653" } }
+            background: Rectangle { radius: 6; color: Theme.field; border { width: 1; color: Theme.accent } }
             Component.onCompleted: { text = root.naming?.text ?? ""; forceActiveFocus(); selectAll() }
             Keys.onEscapePressed: root.endNaming(false, "")
             onAccepted: root.endNaming(true, text)
@@ -61,12 +60,12 @@ Rectangle {
         property var album: null
         function ask(a) { album = a; open() }
         parent: Overlay.overlay; anchors.centerIn: parent; modal: true; width: 380; padding: 20
-        background: Rectangle { radius: 14; color: "#232b2c" }
+        background: Rectangle { radius: 14; color: Theme.popup }
         contentItem: Column {
             spacing: 12
-            Text { width: parent.width; wrapMode: Text.Wrap; color: "#eef2f0"; font { pixelSize: 16; weight: Font.DemiBold } textFormat: Text.PlainText; text: qsTr("Delete the album “%1”?").arg(remove.album?.name ?? "") }
+            Text { width: parent.width; wrapMode: Text.Wrap; color: Theme.ink; font { pixelSize: 16; weight: Font.DemiBold } textFormat: Text.PlainText; text: qsTr("Delete the album “%1”?").arg(remove.album?.name ?? "") }
             Text {
-                width: parent.width; wrapMode: Text.Wrap; color: "#c4ccc9"; font.pixelSize: 13
+                width: parent.width; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 13
                 readonly property int inside: remove.album ? root.library.albumsInside(remove.album.id) : 0
                 text: (inside ? qsTr("Albums inside it go too: %1.").arg(inside) + " " : "") + qsTr("The pictures stay where they are.")
             }
@@ -85,27 +84,27 @@ Rectangle {
             id: search
             width: parent.width; height: 30
             leftPadding: 32; rightPadding: 28; topPadding: 0; bottomPadding: 0; verticalAlignment: Text.AlignVCenter
-            placeholderText: qsTr("Search"); placeholderTextColor: root.theme.dim; color: root.theme.ink; font.pixelSize: 13
-            background: Rectangle { radius: 8; color: root.theme.field; border { width: search.activeFocus ? 2 : 0; color: "#9bd766" } }
+            placeholderText: qsTr("Search"); placeholderTextColor: Theme.dim; color: Theme.ink; font.pixelSize: 13
+            background: Rectangle { radius: 8; color: Theme.field; border { width: search.activeFocus ? 2 : 0; color: Theme.accent } }
             onTextChanged: wait.restart()
             Keys.onEscapePressed: { text = ""; focus = false; root.library.search = "" }
             Timer { id: wait; interval: 120; onTriggered: root.library.search = search.text }
-            Glyph { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 14; name: "search"; color: root.theme.dim }
-            IconButton { visible: search.text !== ""; anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter } implicitWidth: 24; implicitHeight: 24; corner: 6; glyph: "close"; glyphSize: 11; ink: root.theme.ink; tip: qsTr("Clear search"); onClicked: { search.text = ""; root.library.search = "" } }
+            Glyph { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 14; name: "search"; color: Theme.dim }
+            IconButton { visible: search.text !== ""; anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter } implicitWidth: 24; implicitHeight: 24; corner: 6; glyph: "close"; glyphSize: 11; ink: Theme.ink; tip: qsTr("Clear search"); onClicked: { search.text = ""; root.library.search = "" } }
         }
         Rectangle {
-            width: parent.width; height: 32; radius: 8; color: root.theme.field
+            width: parent.width; height: 32; radius: 8; color: Theme.field
             Row {
                 anchors { fill: parent; margins: 2 } spacing: 2
                 Repeater {
                     model: [["tiles", qsTr("Tiles")], ["squares", qsTr("Squares")], ["list", qsTr("List")], ["film", qsTr("Film strip")]]
-                    IconButton { required property var modelData; width: (parent.width - 6) / 4; height: 28; corner: 6; ink: root.theme.ink; glyph: modelData[0]; tip: modelData[1]; fill: root.library.mode === modelData[0] ? root.theme.chosen : "transparent"; onClicked: root.library.mode = modelData[0] }
+                    IconButton { required property var modelData; width: (parent.width - 6) / 4; height: 28; corner: 6; ink: Theme.ink; glyph: modelData[0]; tip: modelData[1]; fill: root.library.mode === modelData[0] ? Theme.chosen : "transparent"; onClicked: root.library.mode = modelData[0] }
                 }
             }
         }
         Item {
             width: parent.width; height: 28
-            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Group by"); color: root.theme.dim; font.pixelSize: 13 }
+            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Group by"); color: Theme.dim; font.pixelSize: 13 }
             ComboBox {
                 id: groups
                 anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
@@ -117,11 +116,11 @@ Rectangle {
                 Component.onCompleted: currentIndex = indexOfValue(chosen)
                 onActivated: root.library.group = currentValue
                 Accessible.name: qsTr("Group by")
-                background: Rectangle { radius: 6; color: root.theme.field; border { width: groups.visualFocus ? 2 : 0; color: "#9bd766" } }
-                contentItem: Text { leftPadding: 8; text: groups.displayText; color: root.theme.ink; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter }
-                indicator: Glyph { x: groups.width - 18; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "chevron"; color: root.theme.dim }
-                delegate: ItemDelegate { id: choice; required property var modelData; required property int index; width: ListView.view.width; height: 28; highlighted: groups.highlightedIndex === index; contentItem: Text { text: choice.modelData.text; color: "#eef2f0"; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter } background: Rectangle { radius: 6; color: choice.highlighted ? "#4a6b33" : "transparent" } }
-                popup: Popup { y: groups.height + 4; width: 120; padding: 5; implicitHeight: contentItem.implicitHeight + 10; background: Rectangle { radius: 10; color: "#232b2c"; border { width: 1; color: "#3c4647" } } contentItem: ListView { implicitHeight: contentHeight; model: groups.delegateModel; currentIndex: groups.highlightedIndex } }
+                background: Rectangle { radius: 6; color: Theme.field; border { width: groups.visualFocus ? 2 : 0; color: Theme.accent } }
+                contentItem: Text { leftPadding: 8; text: groups.displayText; color: Theme.ink; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter }
+                indicator: Glyph { x: groups.width - 18; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "chevron"; color: Theme.dim }
+                delegate: ItemDelegate { id: choice; required property var modelData; required property int index; width: ListView.view.width; height: 28; highlighted: groups.highlightedIndex === index; contentItem: Text { text: choice.modelData.text; color: choice.highlighted ? Theme.accentInk : Theme.ink; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter } background: Rectangle { radius: 6; color: choice.highlighted ? Theme.accent : "transparent" } }
+                popup: Popup { y: groups.height + 4; width: 120; padding: 5; implicitHeight: contentItem.implicitHeight + 10; background: Rectangle { radius: 10; color: Theme.popup; border { width: 1; color: Theme.line } } contentItem: ListView { implicitHeight: contentHeight; model: groups.delegateModel; currentIndex: groups.highlightedIndex } }
             }
         }
     }
@@ -132,10 +131,10 @@ Rectangle {
         Column {
             id: list
             x: 10; width: root.width - 20; spacing: 1
-            NavRow { theme: root.theme; glyph: "all"; text: qsTr("All Pictures"); count: root.library.total; current: root.library.scope === "all"; onGo: root.library.scope = "all" }
-            NavRow { theme: root.theme; glyph: "star"; text: qsTr("Starred"); count: root.library.starredCount; current: root.library.scope === "starred"; onGo: root.library.scope = "starred" }
+            NavRow { glyph: "all"; text: qsTr("All Pictures"); count: root.library.total; current: root.library.scope === "all"; onGo: root.library.scope = "all" }
+            NavRow { glyph: "star"; text: qsTr("Starred"); count: root.library.starredCount; current: root.library.scope === "starred"; onGo: root.library.scope = "starred" }
             Item { width: 1; height: 9 }
-            SectionHeader { id: albums; theme: root.theme; text: qsTr("Albums"); addTip: qsTr("New album"); onAdd: root.newAlbum(0) }
+            SectionHeader { id: albums; text: qsTr("Albums"); addTip: qsTr("New album"); onAdd: root.newAlbum(0) }
             Repeater {
                 model: albums.open ? root.library.albumRows : []
                 Column {
@@ -145,7 +144,7 @@ Rectangle {
                     readonly property bool renamed: root.naming?.rename === modelData.id
                     NavRow {
                         visible: !album.renamed
-                        theme: root.theme; tree: true; canAdd: true; glyph: "album"; text: album.modelData.name; count: album.modelData.count; depth: album.modelData.depth; kids: album.modelData.kids; open: album.modelData.open
+                        tree: true; canAdd: true; glyph: "album"; text: album.modelData.name; count: album.modelData.count; depth: album.modelData.depth; kids: album.modelData.kids; open: album.modelData.open
                         current: root.library.scope === album.modelData.key
                         onGo: root.library.scope = album.modelData.key; onFlip: root.library.flip(album.modelData.key); onAdd: root.newAlbum(album.modelData.id)
                         onMenu: { albumMenu.album = album.modelData; albumMenu.popup() }
@@ -156,12 +155,12 @@ Rectangle {
             }
             Loader { active: albums.open && root.naming !== null && root.naming.rename === 0 && root.naming.parent === 0; visible: active; width: parent.width; sourceComponent: NameField {} }
             Item { width: 1; height: 9 }
-            SectionHeader { id: folders; theme: root.theme; text: qsTr("Folders"); addTip: qsTr("Add a folder"); onAdd: root.askFolder() }
+            SectionHeader { id: folders; text: qsTr("Folders"); addTip: qsTr("Add a folder"); onAdd: root.askFolder() }
             Repeater {
                 model: folders.open ? root.library.folderRows : []
                 NavRow {
                     required property var modelData
-                    theme: root.theme; tree: true; glyph: "folder"; text: modelData.name; count: modelData.count; depth: modelData.depth; kids: modelData.kids; open: modelData.open
+                    tree: true; glyph: "folder"; text: modelData.name; count: modelData.count; depth: modelData.depth; kids: modelData.kids; open: modelData.open
                     current: root.library.scope === modelData.key
                     onGo: root.library.scope = modelData.key; onFlip: root.library.flip(modelData.key)
                     onMenu: { folderMenu.folder = modelData; folderMenu.popup() }
@@ -172,7 +171,7 @@ Rectangle {
     Column {
         id: bottom
         x: 10; width: parent.width - 20; anchors { bottom: parent.bottom; bottomMargin: 12 }
-        Text { visible: root.library.scanning && root.library.scanned > 0; x: 10; height: 24; text: qsTr("Reading pictures: %1").arg(root.library.scanned); color: root.theme.dim; font.pixelSize: 12 }
-        NavRow { theme: root.theme; glyph: "gear"; text: qsTr("Settings"); current: root.settingsOpen; onGo: root.toggleSettings() }
+        Text { visible: root.library.scanning && root.library.scanned > 0; x: 10; height: 24; text: qsTr("Reading pictures: %1").arg(root.library.scanned); color: Theme.dim; font.pixelSize: 12 }
+        NavRow { glyph: "gear"; text: qsTr("Settings"); current: root.settingsOpen; onGo: root.toggleSettings() }
     }
 }

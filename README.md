@@ -16,4 +16,4 @@ The program runs on a system with the same Qt 6 version as the container. Tests 
 
 ## Licence
 
-GPL-3.0-or-later, see [LICENSE](LICENSE). The font Inter in `assets/fonts` is under the SIL Open Font License.
+GPL-3.0-or-later, see [LICENSE](LICENSE).

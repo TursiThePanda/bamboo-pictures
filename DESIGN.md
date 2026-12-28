@@ -30,6 +30,8 @@ of Bamboo Files, not a replacement for its picture viewer.
 - Several pictures at once: rotate, and resize by percent.
 - Grouping by date: hour, day, week, month, year.
 - Default view: tiles laid out by each picture's shape, with a thin gap. Other views can be chosen.
+- Colours and font follow the system: the KDE colour scheme, the Windows accent colour, the macOS appearance.
+  The bamboo green stays only in the icon; the fixed greens and greys of the mock-up are not used.
 - Pointing at a picture shows its file name and path.
 - On the Mac the area behind the pictures is frosted glass.
 

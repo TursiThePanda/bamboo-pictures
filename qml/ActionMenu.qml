@@ -5,5 +5,5 @@ import QtQuick.Controls.Basic
 Menu {
     popupType: Popup.Item
     topPadding: 6; bottomPadding: 6
-    background: Rectangle { implicitWidth: 220; radius: 10; color: "#232b2c"; border { width: 1; color: "#3c4647" } }
+    background: Rectangle { implicitWidth: 220; radius: 10; color: Theme.popup; border { width: 1; color: Theme.line } }
 }

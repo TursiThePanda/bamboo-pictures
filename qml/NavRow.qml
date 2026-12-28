@@ -4,7 +4,6 @@ import QtQuick.Controls.Basic
 // One line of the left panel: a place, an album or a folder.
 Item {
     id: root
-    required property var theme
     property string glyph
     property string text
     property int count: -1
@@ -21,13 +20,13 @@ Item {
     signal dropped()
     implicitHeight: 28
     width: parent ? parent.width : 0
-    readonly property color ink: current ? theme.navInk : theme.ink
+    readonly property color ink: current ? Theme.accentInk : Theme.ink
 
     Rectangle {
         anchors.fill: parent
         radius: 7
-        color: root.current ? root.theme.navOn : hover.hovered ? root.theme.hover : "transparent"
-        border { width: line.visualFocus ? 2 : 0; color: "#9bd766" }
+        color: root.current ? Theme.accent : hover.hovered ? Theme.hover : "transparent"
+        border { width: line.visualFocus ? 2 : 0; color: Theme.accent }
     }
     HoverHandler { id: hover }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.menu() }
@@ -38,7 +37,7 @@ Item {
         Accessible.name: root.text
         onClicked: root.go()
         contentItem: Item {
-            Glyph { id: icon; x: 10 + root.depth * 16; anchors.verticalCenter: parent.verticalCenter; name: root.glyph; color: root.current ? root.theme.navInk : root.theme.accent }
+            Glyph { id: icon; x: 10 + root.depth * 16; anchors.verticalCenter: parent.verticalCenter; name: root.glyph; color: root.current ? Theme.accentInk : Theme.ink }
             Text {
                 anchors { left: icon.right; leftMargin: 10; right: number.left; rightMargin: 6; verticalCenter: parent.verticalCenter }
                 text: root.text; color: root.ink; elide: Text.ElideRight; font.pixelSize: 13; textFormat: Text.PlainText
@@ -47,7 +46,7 @@ Item {
                 id: number
                 anchors { right: parent.right; rightMargin: root.tree ? 4 : 10; verticalCenter: parent.verticalCenter }
                 text: root.count < 0 ? "" : root.count.toLocaleString(Qt.locale("cs_CZ"), "f", 0)
-                color: root.current ? root.theme.navInk : root.theme.dim; font.pixelSize: 12
+                color: root.current ? Theme.accentInk : Theme.dim; font.pixelSize: 12
             }
         }
     }

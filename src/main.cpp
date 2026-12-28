@@ -2,7 +2,6 @@
 #include "Metadata.h"
 #include "Thumbnails.h"
 #include <QCommandLineParser>
-#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QImageReader>
@@ -33,10 +32,6 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationVersion(QStringLiteral(BAMBOO_VERSION));
     QGuiApplication::setDesktopFileName(QStringLiteral("cz.red-panda.bamboo-pictures"));
     QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/assets/bamboo-pictures-light.png")));
-    for (const char *f : {"Regular", "SemiBold"}) QFontDatabase::addApplicationFont(QStringLiteral(":/assets/fonts/Inter-%1.ttf").arg(QLatin1StringView(f)));
-    QFont font(QStringLiteral("Inter"));
-    font.setPixelSize(13);
-    QGuiApplication::setFont(font);
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QImageReader::setAllocationLimit(1024); // MB, large panoramas
 

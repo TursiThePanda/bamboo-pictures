@@ -101,7 +101,7 @@ FocusScope {
         better: root.active && t === 1 ? root.library.full(root.index, large) : ""
         readonly property int large: root.zoom > 1.2 ? 8192 : Math.max(1024, Math.ceil(Math.max(root.width, root.height) * Screen.devicePixelRatio / 512) * 512)
     }
-    Text { anchors.centerIn: parent; visible: root.grow === 1 && (root.pic.readable === false || art.failed); text: qsTr("This picture cannot be read"); color: "#a9b2af"; font.pixelSize: 15 }
+    Text { anchors.centerIn: parent; visible: root.grow === 1 && (root.pic.readable === false || art.failed); text: qsTr("This picture cannot be read"); color: Theme.dim; font.pixelSize: 15 }
 
     MouseArea {
         anchors.fill: parent
@@ -130,7 +130,7 @@ FocusScope {
         Behavior on opacity { NumberAnimation { duration: 200 } }
         MouseArea { anchors.fill: parent }
     }
-    component Round: IconButton { implicitWidth: 38; implicitHeight: 38; corner: 19; glyphSize: 18 }
+    component Round: IconButton { ink: "white"; implicitWidth: 38; implicitHeight: 38; corner: 19; glyphSize: 18 }
     Bar {
         x: 16; y: 16; width: Math.min(names.x + names.width + 18, root.width - 32)
         Round { x: 5; y: 5; glyph: "back"; tip: qsTr("Back"); onClicked: root.close() }
@@ -149,15 +149,15 @@ FocusScope {
             x: 5; y: 5; spacing: 4
             Round { glyph: "back"; tip: qsTr("Previous"); enabled: root.index > 0; onClicked: root.step(-1) }
             Round { glyph: "next"; tip: qsTr("Next"); enabled: root.index < root.library.count - 1; onClicked: root.step(1) }
-            Round { glyph: root.pic.starred ? "starFull" : "star"; ink: root.pic.starred ? "#9bd766" : "white"; tip: root.pic.starred ? qsTr("Remove star") : qsTr("Star"); onClicked: root.library.star(root.index) }
+            Round { glyph: root.pic.starred ? "starFull" : "star"; ink: "white"; tip: root.pic.starred ? qsTr("Remove star") : qsTr("Star"); onClicked: root.library.star(root.index) }
             Round { glyph: "info"; tip: qsTr("Details"); fill: root.details ? "#33ffffff" : "transparent"; onClicked: root.details = !root.details }
-            TextButton { id: albumButton; implicitHeight: 38; fill: "transparent"; text: qsTr("Add to Album…"); onClicked: root.askAlbum(albumButton) }
+            TextButton { id: albumButton; ink: "white"; implicitHeight: 38; fill: "transparent"; text: qsTr("Add to Album…"); onClicked: root.askAlbum(albumButton) }
         }
     }
     Rectangle {
         visible: root.details && root.controls
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 84 }
-        width: 360; height: facts.height + 32; radius: 14; color: "#232b2c"; border { width: 1; color: "#3c4647" }
+        width: 360; height: facts.height + 32; radius: 14; color: Theme.popup; border { width: 1; color: Theme.line }
         MouseArea { anchors.fill: parent }
         Column {
             id: facts
@@ -166,8 +166,8 @@ FocusScope {
                 model: [[qsTr("Name"), root.pic.name], [qsTr("Folder"), root.pic.folder], [root.pic.fromFile ? qsTr("File date") : qsTr("Taken"), root.pic.when], [qsTr("Size"), root.pic.width ? root.pic.width + " × " + root.pic.height + ", " + root.pic.size : root.pic.size], [qsTr("Camera"), root.pic.camera]].filter(r => r[1])
                 Row {
                     required property var modelData
-                    Text { width: 76; text: parent.modelData[0]; color: "#a9b2af"; font.pixelSize: 13 }
-                    Text { width: facts.width - 76; text: parent.modelData[1]; color: "#eef2f0"; font.pixelSize: 13; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText }
+                    Text { width: 76; text: parent.modelData[0]; color: Theme.dim; font.pixelSize: 13 }
+                    Text { width: facts.width - 76; text: parent.modelData[1]; color: Theme.ink; font.pixelSize: 13; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText }
                 }
             }
         }

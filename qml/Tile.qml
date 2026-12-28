@@ -4,7 +4,6 @@ Item {
     id: root
     objectName: "tile"
     required property Library library
-    required property var theme
     property int index: -1       // of the picture, -1 = this tile is not needed now
     property bool line: false    // a row of the list
     property bool strip: false   // a small picture of the film strip
@@ -23,8 +22,8 @@ Item {
     Accessible.role: Accessible.Button
     Accessible.name: pic.name ?? ""
 
-    Rectangle { visible: root.line; anchors.fill: parent; radius: 6; color: root.marked ? "#576fae3a" : root.hot ? root.theme.hover : "transparent" }
-    Rectangle { anchors.fill: art; radius: art.radius; color: root.theme.empty; visible: !art.ready && !root.ghost }
+    Rectangle { visible: root.line; anchors.fill: parent; radius: 6; color: root.marked ? Theme.veil(Theme.accent, 0.35) : root.hot ? Theme.hover : "transparent" }
+    Rectangle { anchors.fill: art; radius: art.radius; color: Theme.empty; visible: !art.ready && !root.ghost }
     Picture {
         id: art
         x: root.line ? 4 : 0; y: root.line ? 2 : 0
@@ -34,13 +33,13 @@ Item {
         source: root.index < 0 ? "" : root.library.thumb(root.index, Math.max(width, height * aspect, height, width / aspect) * Screen.devicePixelRatio, root.library.revision)
         opacity: root.ghost ? 0 : root.strip && !root.current ? 0.72 : 1
     }
-    Text { objectName: "unreadable"; visible: !root.line && !root.strip && (art.failed || root.pic.readable === false); anchors.centerIn: parent; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("Cannot be read"); color: root.theme.dim; font.pixelSize: 12 }
+    Text { objectName: "unreadable"; visible: !root.line && !root.strip && (art.failed || root.pic.readable === false); anchors.centerIn: parent; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("Cannot be read"); color: Theme.dim; font.pixelSize: 12 }
 
     Row {
         visible: root.line
         anchors { left: parent.left; leftMargin: 78; right: parent.right; rightMargin: 40; verticalCenter: parent.verticalCenter }
-        component Cell: Text { color: root.theme.dim; font.pixelSize: 13; elide: Text.ElideMiddle; rightPadding: 14; textFormat: Text.PlainText }
-        Cell { width: parent.width * 0.36; text: root.pic.name ?? ""; color: root.theme.ink; font.weight: Font.DemiBold }
+        component Cell: Text { color: Theme.dim; font.pixelSize: 13; elide: Text.ElideMiddle; rightPadding: 14; textFormat: Text.PlainText }
+        Cell { width: parent.width * 0.36; text: root.pic.name ?? ""; color: Theme.ink; font.weight: Font.DemiBold }
         Cell { width: parent.width * 0.36; text: root.pic.folder ?? "" }
         Cell { width: parent.width * 0.28; text: root.pic.when ?? ""; elide: Text.ElideRight }
     }
@@ -56,7 +55,7 @@ Item {
     Rectangle {
         visible: (root.marked && !root.line || root.strip && root.current || root.cursor) && !root.ghost
         anchors { fill: parent; margins: root.strip ? -3 : 0 }
-        radius: root.strip ? 6 : art.radius; color: "transparent"; border { width: root.strip ? 3 : root.marked ? 3 : 2; color: root.marked || root.strip ? "#87c653" : "white" }
+        radius: root.strip ? 6 : art.radius; color: "transparent"; border { width: root.strip ? 3 : root.marked ? 3 : 2; color: root.marked || root.strip ? Theme.accent : "white" }
     }
     HoverHandler { id: hover; enabled: root.enabled }
     TapHandler { acceptedModifiers: Qt.NoModifier; onTapped: root.opened() }
@@ -68,9 +67,9 @@ Item {
         visible: (root.hot || root.marked) && !root.strip && !root.ghost && root.width > 50
         x: parent.width - width - 8; y: root.line ? 11 : 8
         width: 24; height: 24; radius: 12
-        color: root.marked ? "#87c653" : "#800c1010"
+        color: root.marked ? Theme.accent : "#800c1010"
         border { width: root.marked ? 0 : 1.5; color: "white" }
-        Glyph { anchors.centerIn: parent; size: 14; name: "check"; color: "#10200a"; visible: root.marked }
+        Glyph { anchors.centerIn: parent; size: 14; name: "check"; color: Theme.accentInk; visible: root.marked }
         Accessible.role: Accessible.CheckBox
         Accessible.name: qsTr("Select %1").arg(root.pic.name ?? "")
         Accessible.checked: root.marked

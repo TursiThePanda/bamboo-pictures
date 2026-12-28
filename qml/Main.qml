@@ -10,23 +10,9 @@ ApplicationWindow {
     minimumWidth: 760; minimumHeight: 480
     visible: true
     title: qsTr("Bamboo Pictures")
-    font.family: "Inter"
-    color: theme.back
+    color: Theme.back
 
-    readonly property bool dark: library.theme === "dark" || (library.theme !== "light" && Application.styleHints.colorScheme !== Qt.Light)
-    readonly property QtObject theme: QtObject {
-        readonly property color back: app.dark ? "#1b2122" : "#f1f4f2"
-        readonly property color panel: app.dark ? "#23292a" : "#e6ebe8"
-        readonly property color ink: app.dark ? "#eef2f0" : "#17201d"
-        readonly property color dim: app.dark ? "#a9b2af" : "#54605b"
-        readonly property color accent: app.dark ? "#86c250" : "#356b12"
-        readonly property color navOn: app.dark ? "#43602f" : "#41791a"
-        readonly property color navInk: "#ffffff"
-        readonly property color hover: app.dark ? "#12ffffff" : "#12000000"
-        readonly property color field: app.dark ? "#17ffffff" : "#14000000"
-        readonly property color chosen: app.dark ? "#617f8c86" : "#c8d2cd"
-        readonly property color empty: app.dark ? "#2a3132" : "#dde3e0"
-    }
+    Binding { target: Theme; property: "mode"; value: app.library.theme }
     readonly property alias gallery: gallery
     readonly property alias viewer: viewer
     readonly property alias sidebar: sidebar
@@ -43,7 +29,7 @@ ApplicationWindow {
 
     Sidebar {
         id: sidebar
-        library: app.library; theme: app.theme
+        library: app.library
         width: 232; height: parent.height
         x: -width * viewer.grow
         visible: viewer.grow < 1
@@ -56,7 +42,7 @@ ApplicationWindow {
     }
     Gallery {
         id: gallery
-        library: app.library; theme: app.theme
+        library: app.library
         x: 232; width: parent.width - 232; height: parent.height
         opacity: 1 - viewer.grow
         visible: viewer.grow < 1
@@ -105,8 +91,8 @@ ApplicationWindow {
         function show(t) { noteText.text = t; opacity = 1; fade.restart() }
         opacity: 0; visible: opacity > 0
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 90 }
-        width: noteText.implicitWidth + 32; height: 38; radius: 19; color: "#ee232b2c"
-        Text { id: noteText; anchors.centerIn: parent; color: "white"; font.pixelSize: 13; textFormat: Text.PlainText }
+        width: noteText.implicitWidth + 32; height: 38; radius: 19; color: Theme.popup; border { width: 1; color: Theme.line }
+        Text { id: noteText; anchors.centerIn: parent; color: Theme.ink; font.pixelSize: 13; textFormat: Text.PlainText }
         Behavior on opacity { NumberAnimation { duration: 150 } }
         Timer { id: fade; interval: 1800; onTriggered: note.opacity = 0 }
     }
