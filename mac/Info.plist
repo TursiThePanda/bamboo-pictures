@@ -10,6 +10,11 @@
 		<key>CFBundleTypeRole</key><string>Viewer</string>
 		<key>LSHandlerRank</key><string>None</string>
 		<key>LSItemContentTypes</key><array><string>public.folder</string></array>
+	</dict><dict>
+		<key>CFBundleTypeName</key><string>Picture</string>
+		<key>CFBundleTypeRole</key><string>Viewer</string>
+		<key>LSHandlerRank</key><string>Alternate</string>
+		<key>LSItemContentTypes</key><array><string>public.image</string><string>public.camera-raw-image</string></array>
 	</dict></array>
 	<key>CFBundleExecutable</key><string>Bamboo Pictures</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>

@@ -98,6 +98,23 @@ QQuickImageResponse *Thumbnails::requestImageResponse(const QString &id, const Q
     return response;
 }
 
+QImage Dragged::requestImage(const QString &id, QSize *size, const QSize &)
+{
+    // The tile was on the screen, so its small picture lies in one of the sizes on the disk. Nothing is decoded here.
+    QImage image;
+    for (const int pixels : Thumbnails::sizes) {
+        const QByteArray key = QCryptographicHash::hash(QStringLiteral("1/t/%1/%2").arg(pixels).arg(id).toUtf8(), QCryptographicHash::Sha1).toHex();
+        QImageReader cached(m_folder + u'/' + QLatin1StringView(key.first(2)) + u'/' + QLatin1StringView(key));
+        cached.setDecideFormatFromContent(true);
+        if (cached.canRead()) image = cached.read();
+        if (!image.isNull()) break;
+    }
+    if (image.isNull()) { image = QImage(96, 72, QImage::Format_RGBA8888_Premultiplied); image.fill(QColor(128, 128, 128, 160)); }
+    image = image.scaled(160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    if (size) *size = image.size();
+    return image;
+}
+
 void Thumbnails::prune(const QString &folder, qint64 limit)
 {
     std::vector<QFileInfo> files;

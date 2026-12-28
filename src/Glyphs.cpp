@@ -22,6 +22,7 @@ static const QHash<QString, const char *> &paths()
         {QStringLiteral("plus"), "M8 3.500v9M3.500 8h9"},
         {QStringLiteral("chevron"), "M4 6l4 4 4-4"},
         {QStringLiteral("check"), "M3.500 8.500l3 3 6-7"},
+        {QStringLiteral("trash"), "M3 4.500h10M6.300 4.500V2.800h3.400v1.700M4.300 4.500l.6 8.700h6.200l.6-8.700M6.800 7v3.700M9.200 7v3.700"},
         {QStringLiteral("close"), "M4 4l8 8M12 4l-8 8"},
         {QStringLiteral("back"), "M10 3L5 8l5 5"},
         {QStringLiteral("next"), "M6 3l5 5-5 5"},

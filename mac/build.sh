@@ -30,6 +30,7 @@ fi
 for p in $pids; do wait "$p"; done
 cp "$W/icon/Assets.car" "$W/icon/AppIcon.icns" "$S/../LICENSE" "$APP/Contents/Resources/" 2>/dev/null || cp "$W/icon/Assets.car" "$W/icon/AppIcon.icns" "$SRC/../LICENSE" "$APP/Contents/Resources/"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUNDLE_ID@/$ID/g" "$S/Info.plist" > "$APP/Contents/Info.plist"
+[ $TEST = 1 ] && /usr/libexec/PlistBuddy -c "Delete :CFBundleDocumentTypes" "$APP/Contents/Info.plist"    # not offered in the Finder
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUNDLE_ID@/$ID/g" "$S/Decoder/Info.plist" > "$XPC/Contents/Info.plist"
 xattr -cr "$APP"
 # Signed ad hoc. The requirement names the id, so macOS keeps the permissions given to the app after a new build.

@@ -6,11 +6,13 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
 #include <QMap>
+#include <QMimeData>
 #include <QProcess>
 #include <QSaveFile>
 #include <QtConcurrent>
@@ -36,6 +38,23 @@ struct Library::Scan {
 static bool under(const QString &path, const QString &folder)
 {
     return path.size() > folder.size() && path.startsWith(folder) && (folder.endsWith(u'/') || path[folder.size()] == u'/');
+}
+
+static const QSet<QString> &never()
+{
+    static const QSet<QString> names = {"@eaDir", "#recycle", "$RECYCLE.BIN", "System Volume Information"};
+    return names;
+}
+
+static Picture fresh(const QFileInfo &e)
+{
+    Picture p;
+    p.path = e.filePath();
+    p.modified = e.lastModified().toMSecsSinceEpoch();
+    const QDateTime birth = e.birthTime();
+    p.created = birth.isValid() && birth.toMSecsSinceEpoch() > 0 ? birth.toMSecsSinceEpoch() : p.modified;
+    p.bytes = e.size();
+    return p;
 }
 
 Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), m_data(dataFolder)
@@ -92,7 +111,10 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
 Library::~Library()
 {
     if (m_scan) m_scan->stop = true;
+    if (m_guestStop) *m_guestStop = true;
     m_work.waitForFinished();
+    m_guestWork.waitForFinished();
+    m_mover.waitForFinished();
     if (m_save.isActive()) saveSettings();
 }
 
@@ -116,7 +138,7 @@ void Library::saveSettings()
 
 bool Library::visible(const Picture &p) const
 {
-    return !p.missing && std::any_of(m_roots.begin(), m_roots.end(), [&](const QString &r) { return under(p.path, r); });
+    return p.id > 0 && !p.missing && std::any_of(m_roots.begin(), m_roots.end(), [&](const QString &r) { return under(p.path, r); });
 }
 
 const Picture *Library::at(int i) const { return i >= 0 && i < int(m_shown.size()) ? &m_all[m_shown[i]] : nullptr; }
@@ -169,7 +191,7 @@ void Library::refresh()
     if (byAlbum)
         for (int a : albumAndInside(m_scope.mid(6).toInt())) album.unite(m_inAlbum.value(a));
     const QString folder = m_scope.startsWith(u"folder:") ? m_scope.mid(7) : QString();
-    const bool starred = m_scope == u"starred";
+    const bool starred = m_scope == u"starred", guests = m_scope == u"opened";
     const QStringList words = m_search.simplified().split(u' ', Qt::SkipEmptyParts);
 
     m_shown.clear();
@@ -178,7 +200,8 @@ void Library::refresh()
         if (starred && !p.starred) continue;
         if (byAlbum && !album.contains(p.id)) continue;
         if (!folder.isEmpty() && !(m_subfolders ? under(p.path, folder) : p.folder() == folder)) continue;
-        if (!visible(p) || !m_filter.passes(p)) continue;
+        if (guests ? p.id > 0 || p.missing || p.folder() != m_guest : !visible(p)) continue;
+        if (!m_filter.passes(p)) continue;
         if (!words.isEmpty()) {
             const QDate d = QDateTime::fromMSecsSinceEpoch(p.taken, QTimeZone::UTC).date();
             const QString text = p.path + u' ' + p.camera + u' ' + d.toString(Qt::ISODate) + u' ' + QLocale(QLocale::English).toString(d, QStringLiteral("d MMMM yyyy"));
@@ -412,7 +435,7 @@ QVariantMap Library::info(int i, int) const
     QString folder = p->folder();
     const QString home = QDir::homePath();
     if (folder == home || under(folder, home)) folder = u'~' + folder.mid(home.size());
-    return {{"id", p->id}, {"name", p->name()}, {"folder", QDir::toNativeSeparators(folder)}, {"aspect", p->aspect()}, {"starred", p->starred},
+    return {{"id", p->id}, {"guest", p->id < 0}, {"path", p->path}, {"name", p->name()}, {"folder", QDir::toNativeSeparators(folder)}, {"aspect", p->aspect()}, {"starred", p->starred},
             {"readable", p->width > 0}, {"camera", p->camera}, {"when", Grouping::dateTimeText(p->taken)}, {"moment", Grouping::dateTimeText(moment(*p))}, {"fromFile", p->takenFromFile},
             {"size", QLocale(QLocale::English).formattedDataSize(p->bytes, 1, QLocale::DataSizeSIFormat)}, {"width", p->width}, {"height", p->height}};
 }
@@ -427,7 +450,7 @@ QString Library::thumb(int i, double pixels, int) const
     return Thumbnails::url(false, px, p->modified, p->path);
 }
 
-QString Library::full(int i, int pixels) const
+QString Library::full(int i, int pixels, int) const
 {
     const Picture *p = at(i);
     return p && p->width ? Thumbnails::url(true, pixels, p->modified, p->path) : QString();
@@ -449,10 +472,11 @@ int Library::albumsInside(int id) const { return int(albumAndInside(id).size()) 
 void Library::rebuildTrees()
 {
     const QVariantList oldRows = m_albumRows, oldTree = m_albumTree, oldFolders = m_folderRows;
-    m_total = m_starred = 0;
+    m_total = m_starred = m_guestCount = 0;
     QSet<int> alive;
     QHash<QString, int> inFolder;
     for (const Picture &p : m_all) {
+        if (p.id < 0 && !p.missing && p.folder() == m_guest) ++m_guestCount;
         if (!visible(p)) continue;
         ++m_total;
         m_starred += p.starred;
@@ -554,9 +578,11 @@ std::vector<int> Library::chosen(int index) const
 {
     if (index >= 0) {
         const Picture *p = at(index);
-        return p ? std::vector<int>{p->id} : std::vector<int>{};
+        return p && p->id > 0 ? std::vector<int>{p->id} : std::vector<int>{};
     }
-    return {m_selection.begin(), m_selection.end()};
+    std::vector<int> ids(m_selection.begin(), m_selection.end());
+    std::erase_if(ids, [](int id) { return id < 0; }); // what is not in the library has no stars and albums
+    return ids;
 }
 
 void Library::addToAlbum(int album, int index)
@@ -689,7 +715,8 @@ void Library::rescan()
     if (m_roots.isEmpty()) return;
     auto scan = std::make_shared<Scan>();
     scan->roots = m_roots;
-    for (const Picture &p : m_all) scan->known.insert(p.path, {p.id, p.modified, p.bytes, p.created});
+    for (const Picture &p : m_all)
+        if (p.id > 0) scan->known.insert(p.path, {p.id, p.modified, p.bytes, p.created});
     m_scan = scan;
     m_regular.stop();
     m_scanTime.start();
@@ -698,7 +725,6 @@ void Library::rescan()
     emit scanChanged();
 
     m_work = QtConcurrent::run([this, scan] {
-        static const QSet<QString> never = {"@eaDir", "#recycle", "$RECYCLE.BIN", "System Volume Information"};
         const QStringList &suffixes = Metadata::suffixes();
         std::vector<Picture> batch;
         auto send = [&] {
@@ -720,25 +746,17 @@ void Library::rescan()
             for (const QFileInfo &e : entries) {
                 if (e.fileName().startsWith(u'.')) continue; // hidden also on Windows; and "._" files left by Macs
                 if (e.isDir()) {
-                    if (!never.contains(e.fileName()) && !e.fileName().endsWith(u".photoslibrary")) todo << e.filePath();
+                    if (!never().contains(e.fileName()) && !e.fileName().endsWith(u".photoslibrary")) todo << e.filePath();
                     continue;
                 }
                 if (!suffixes.contains(e.suffix().toLower())) continue;
-                const QString path = e.filePath();
-                scan->seen.insert(path);
-                const qint64 time = e.lastModified().toMSecsSinceEpoch();
-                const QDateTime birth = e.birthTime();
-                const qint64 made = birth.isValid() && birth.toMSecsSinceEpoch() > 0 ? birth.toMSecsSinceEpoch() : time;
-                const auto it = scan->known.constFind(path);
-                if (it != scan->known.cend() && it->modified == time && it->bytes == e.size()) {
-                    if (it->created != made) scan->created.push_back({it->id, made});
+                Picture p = fresh(e);
+                scan->seen.insert(p.path);
+                const auto it = scan->known.constFind(p.path);
+                if (it != scan->known.cend() && it->modified == p.modified && it->bytes == p.bytes) {
+                    if (it->created != p.created) scan->created.push_back({it->id, p.created});
                     continue;
                 }
-                Picture p;
-                p.path = path;
-                p.modified = time;
-                p.created = made;
-                p.bytes = e.size();
                 batch.push_back(std::move(p));
                 if (batch.size() >= 200) send();
             }
@@ -772,6 +790,7 @@ void Library::finish(const std::shared_ptr<Scan> &scan)
     if (!scan->stop) {
         std::vector<int> gone, back;
         for (Picture &p : m_all) {
+            if (p.id < 0 || m_touched.contains(p.path)) continue;
             const bool in = std::any_of(scan->roots.begin(), scan->roots.end(), [&](const QString &r) { return under(p.path, r); });
             const bool unknown = std::any_of(scan->skipped.begin(), scan->skipped.end(), [&](const QString &r) { return under(p.path, r); });
             if (!in || unknown) continue;
@@ -793,13 +812,276 @@ void Library::finish(const std::shared_ptr<Scan> &scan)
         }
     }
     m_scanning = false;
+    if (!m_touched.isEmpty()) { m_touched.clear(); m_again = true; }
     m_scan.reset();
     emit scanChanged();
     if (std::exchange(m_again, false)) rescan();
     else lookLater();
 }
 
+// ---- a picture opened from the system
+
+// In a folder of the library the picture is shown there. Any other folder is only looked at: nothing of it is written down.
+void Library::openFile(const QString &path)
+{
+    const QFileInfo f(QDir::cleanPath(QFileInfo(path).absoluteFilePath()));
+    if (f.isDir()) return addFolder(QUrl::fromLocalFile(f.filePath()));
+    if (!f.isFile()) { emit failed(tr("%1 is not there").arg(f.fileName())); return; }
+    Picture p = fresh(f);
+    Metadata::read(p);
+    if (!p.width && !Metadata::suffixes().contains(f.suffix().toLower())) { emit failed(tr("%1 is not a picture this program can read").arg(f.fileName())); return; }
+
+    setSearch({});
+    setFilter({});
+    const QString folder = p.folder();
+    QString root;
+    for (const QString &r : std::as_const(m_roots))
+        if (under(p.path, r)) root = r;
+    if (!root.isEmpty()) {
+        const QStringList inside = p.path.mid(root.size()).split(u'/', Qt::SkipEmptyParts);
+        if (std::any_of(inside.begin(), inside.end(), [](const QString &n) { return n.startsWith(u'.') || never().contains(n) || n.endsWith(u".photoslibrary"); })) root.clear(); // a scan leaves these out
+    }
+    int id = 0;
+    if (!root.isEmpty()) {
+        const auto it = m_byPath.constFind(p.path);
+        if (it == m_byPath.cend() || m_all[*it].missing || m_all[*it].modified != p.modified) take({p});
+        if (!m_byPath.contains(p.path)) root.clear(); // the index could not be written
+    }
+    if (!root.isEmpty()) {
+        id = m_all[m_byPath.value(p.path)].id;
+        for (QString up = folder; under(up, root); up = up.section(u'/', 0, -2)) m_flipped.insert(QStringLiteral("folder:") + up.section(u'/', 0, -2)); // so that its row is seen
+        m_scope = QStringLiteral("folder:") + folder;
+    } else {
+        m_guest = folder;
+        takeGuests({p});
+        id = m_all[m_guests.value(p.path)].id;
+        m_scope = QStringLiteral("opened");
+        readGuests();
+    }
+    m_anchor = 0;
+    clearSelection();
+    refresh();
+    rebuildTrees();
+    emit scopeChanged();
+    emit fileOpened(indexOf(id));
+}
+
+void Library::takeGuests(std::vector<Picture> batch)
+{
+    for (Picture &p : batch) {
+        const auto it = m_guests.constFind(p.path);
+        if (it != m_guests.cend()) {
+            p.id = m_all[*it].id;
+            m_all[*it] = std::move(p);
+        } else {
+            p.id = --m_lastGuest;
+            m_guests.insert(p.path, int(m_all.size()));
+            m_byId.insert(p.id, int(m_all.size()));
+            m_all.push_back(std::move(p));
+        }
+    }
+}
+
+// The other pictures of the folder, without those in its subfolders.
+void Library::readGuests()
+{
+    if (m_guestStop) *m_guestStop = true;
+    auto stop = m_guestStop = std::make_shared<std::atomic<bool>>(false);
+    QHash<QString, std::pair<qint64, qint64>> known;
+    for (int i : std::as_const(m_guests))
+        if (!m_all[i].missing) known.insert(m_all[i].path, {m_all[i].modified, m_all[i].bytes});
+    m_guestWork = QtConcurrent::run([this, stop, known, folder = m_guest] {
+        std::vector<Picture> batch;
+        QSet<QString> seen;
+        auto send = [&](bool last) {
+            QtConcurrent::blockingMap(batch, Metadata::read);
+            QMetaObject::invokeMethod(this, [this, stop, folder, last, seen, b = std::move(batch)]() mutable {
+                if (*stop) return;
+                const bool some = !b.empty();
+                takeGuests(std::move(b));
+                std::vector<int> gone;
+                if (last)
+                    for (int i : std::as_const(m_guests))
+                        if (!m_all[i].missing && m_all[i].folder() == folder && !seen.contains(m_all[i].path)) gone.push_back(m_all[i].id);
+                if (!gone.empty()) setMissing(gone, true);
+                else if (some) { refresh(); rebuildTrees(); }
+            }, Qt::QueuedConnection);
+            batch = {};
+        };
+        const auto entries = QDir(folder).entryInfoList(QDir::Files, QDir::NoSort);
+        for (const QFileInfo &e : entries) {
+            if (*stop) return;
+            if (e.fileName().startsWith(u"._")) continue;
+            Picture p = fresh(e);
+            const auto it = known.constFind(p.path);
+            if (it == known.cend() && !Metadata::suffixes().contains(e.suffix().toLower())) continue;
+            seen.insert(p.path);
+            if (it != known.cend() && it->first == p.modified && it->second == p.bytes) continue;
+            batch.push_back(std::move(p));
+            if (batch.size() >= 200) send(false);
+        }
+        send(true);
+    });
+}
+
+void Library::keepGuest()
+{
+    if (m_guest.isEmpty()) return;
+    const QString folder = std::exchange(m_guest, QString());
+    addFolder(QUrl::fromLocalFile(folder));
+    setScope(QStringLiteral("folder:") + folder);
+    rebuildTrees();
+}
+
+// ---- the Trash
+
+QStringList Library::paths(int index) const
+{
+    if (index >= 0) { const Picture *p = at(index); return p ? QStringList{p->path} : QStringList{}; }
+    QStringList out;
+    for (int i : m_shown)
+        if (m_selection.contains(m_all[i].id)) out << m_all[i].path;
+    return out;
+}
+
+// Only marked: when the file comes back, its star and albums come back with it.
+void Library::setMissing(const std::vector<int> &ids, bool missing)
+{
+    std::vector<int> stored;
+    for (int id : ids) {
+        const auto it = m_byId.constFind(id);
+        if (it == m_byId.cend()) continue;
+        m_all[*it].missing = missing;
+        if (m_scanning) m_touched.insert(m_all[*it].path);
+        if (id > 0) stored.push_back(id);
+    }
+    if (!stored.empty()) m_store.setMissing(stored, missing);
+    refresh();
+    rebuildTrees();
+}
+
+void Library::trash(int index)
+{
+    std::vector<Gone> files;
+    if (index >= 0) { if (const Picture *p = at(index)) files.push_back({p->id, p->path, {}}); }
+    else for (int i : m_shown) if (m_selection.contains(m_all[i].id)) files.push_back({m_all[i].id, m_all[i].path, {}});
+    remove(std::move(files), false);
+}
+
+void Library::deleteForever() { remove(std::exchange(m_refused, {}), true); }
+
+void Library::remove(std::vector<Gone> files, bool forGood)
+{
+    if (files.empty() || m_moving) return;
+    m_moving = true;
+    m_mover = QtConcurrent::run([this, forGood, files = std::move(files)]() mutable {
+        std::vector<Gone> gone, kept;
+        for (Gone &g : files) {
+            QFile f(g.path);
+            const bool ok = forGood ? f.remove() : f.moveToTrash();
+            if (ok && !forGood && f.fileName() != g.path) g.bin = f.fileName();
+            (ok || !QFile::exists(g.path) ? gone : kept).push_back(std::move(g));
+        }
+        QMetaObject::invokeMethod(this, [this, forGood, gone = std::move(gone), kept = std::move(kept)]() mutable {
+            m_moving = false;
+            std::vector<int> ids;
+            for (const Gone &g : gone) ids.push_back(g.id);
+            if (!ids.empty()) setMissing(ids, true);
+            std::erase_if(gone, [](const Gone &g) { return g.bin.isEmpty(); });
+            if (!gone.empty()) { m_undo.push_back(std::move(gone)); emit undoChanged(); }
+            if (!ids.empty()) { if (forGood) emit deleted(int(ids.size())); else emit trashed(int(ids.size())); }
+            if (kept.empty()) return;
+            const QString name = QFileInfo(kept.front().path).fileName();
+            const int n = int(kept.size());
+            if (forGood) { emit failed(n == 1 ? tr("%1 could not be deleted").arg(name) : tr("%1 pictures could not be deleted").arg(n)); return; }
+            m_refused = std::move(kept);
+            emit cannotTrash(n, name);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Library::undo()
+{
+    if (m_undo.empty() || m_moving) return;
+    m_moving = true;
+    std::vector<Gone> files = std::move(m_undo.back());
+    m_undo.pop_back();
+    emit undoChanged();
+    m_mover = QtConcurrent::run([this, files = std::move(files)] {
+        std::vector<int> back;
+        QString lost;
+        for (const Gone &g : files) {
+            // rename never writes over another file
+            if (!QFile::rename(g.bin, g.path)) { lost = QFileInfo(g.path).fileName(); continue; }
+            back.push_back(g.id);
+            const QFileInfo bin(g.bin); // the note of the system about it
+#if defined(Q_OS_WIN)
+            if (bin.fileName().startsWith(u"$R")) QFile::remove(bin.path() + QStringLiteral("/$I") + bin.fileName().mid(2));
+#elif !defined(Q_OS_MACOS)
+            if (bin.path().endsWith(u"/files")) QFile::remove(bin.path().chopped(5) + QStringLiteral("info/") + bin.fileName() + QStringLiteral(".trashinfo"));
+#endif
+        }
+        QMetaObject::invokeMethod(this, [this, back, lost] {
+            m_moving = false;
+            if (!back.empty()) {
+                setMissing(back, false);
+                int first = -1;
+                for (int id : back)
+                    if (const int i = indexOf(id); i >= 0 && (first < 0 || i < first)) first = i;
+                emit restored(first, int(back.size()));
+            }
+            if (!lost.isEmpty()) emit failed(tr("%1 could not be brought back. Look for it in the Trash.").arg(lost));
+        }, Qt::QueuedConnection);
+    });
+}
+
 // ---- desktop
+
+namespace {
+// The picture is decoded only when another program asks for it.
+class PictureData : public QMimeData
+{
+public:
+    explicit PictureData(const QStringList &paths) : m_path(paths.size() == 1 ? paths.front() : QString())
+    {
+        QList<QUrl> urls;
+        for (const QString &p : paths) urls << QUrl::fromLocalFile(p);
+        setUrls(urls);
+    }
+    bool hasFormat(const QString &type) const override { return (type == image() && !m_path.isEmpty()) || QMimeData::hasFormat(type); }
+    QStringList formats() const override { return m_path.isEmpty() ? QMimeData::formats() : QMimeData::formats() << image(); }
+
+protected:
+    QVariant retrieveData(const QString &type, QMetaType wanted) const override
+    {
+        if (type != image()) return QMimeData::retrieveData(type, wanted);
+        if (m_image.isNull() && !m_path.isEmpty()) m_image = Thumbnails::decode(m_path, 8192, nullptr);
+        return m_image;
+    }
+
+private:
+    static QString image() { return QStringLiteral("application/x-qt-image"); }
+    QString m_path;
+    mutable QImage m_image;
+};
+}
+
+void Library::copy(int index) const
+{
+    if (const QStringList files = paths(index); !files.isEmpty()) QGuiApplication::clipboard()->setMimeData(new PictureData(files));
+}
+
+QVariantMap Library::dragData(int index) const
+{
+    QStringList urls;
+    for (const QString &p : paths(index)) urls << QUrl::fromLocalFile(p).toString(QUrl::FullyEncoded);
+    return urls.isEmpty() ? QVariantMap{} : QVariantMap{{"text/uri-list", urls.join(QStringLiteral("\r\n"))}};
+}
+
+QString Library::dragPicture(int index) const
+{
+    return thumb(index, 1).replace(QStringLiteral("image://picture/t/320/"), QStringLiteral("image://dragged/"));
+}
 
 void Library::showInFolder(int i) const
 {

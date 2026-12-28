@@ -6,6 +6,36 @@ protocol GalleryHost: AnyObject {
     func openPicture(_ index: Int)
     func menu(for index: Int) -> NSMenu
     func escape()
+    func trash(_ index: Int?)
+    func copyPictures()
+    func undoTrash()
+}
+/// What a key or a menu of the window works on. Never a picture that nobody pointed at.
+enum Pointed: Equatable { case nothing, selection, one(Int) }
+
+/// Gives the files to another app, always as copies.
+@MainActor
+final class PictureDrag: NSObject, NSDraggingSource {
+    static let shared = PictureDrag()
+#if TESTING
+    var asked: (([URL]) -> Void)?
+#endif
+    func start(_ pictures: [Picture], from view: NSView, _ e: NSEvent, thumbs: Thumbs) {
+        guard !pictures.isEmpty else { return }
+#if TESTING
+        if let asked { asked(pictures.map(\.url)); return }
+#endif
+        let at = view.convert(e.locationInWindow, from: nil)
+        let items = pictures.enumerated().map { n, p in
+            let item = NSDraggingItem(pasteboardWriter: p.url as NSURL), k = 140 / max(p.aspect, 1), size = CGSize(width: k * p.aspect, height: k)
+            let image = n < 12 ? [1280, 640, 320].lazy.compactMap { thumbs.cached(p, $0) }.first : nil
+            item.setDraggingFrame(CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height), contents: image.map { NSImage(cgImage: $0, size: size) })
+            return item
+        }
+        view.beginDraggingSession(with: items, event: e, source: self).draggingFormation = .pile
+    }
+    func draggingSession(_ s: NSDraggingSession, sourceOperationMaskFor c: NSDraggingContext) -> NSDragOperation { c == .outsideApplication ? .copy : [] }
+    func ignoreModifierKeys(for s: NSDraggingSession) -> Bool { true }
 }
 
 /// The tiles inside a scroll view: all pictures, or the row of small ones under the film strip.
@@ -14,7 +44,7 @@ final class TileCanvas: NSView {
     unowned let gallery: GalleryView
     let strip: Bool
     private var tiles: [Int: Tile] = [:], spare: [Tile] = [], titles: [(CATextLayer, CATextLayer)] = []
-    private var hot: Int?, pressed: Int?
+    private var hot: Int?, pressed: Int?, pressedAt = CGPoint.zero
     private var lib: Library { gallery.library }
 
     init(_ g: GalleryView, strip: Bool) {
@@ -36,11 +66,15 @@ final class TileCanvas: NSView {
     override func viewDidChangeBackingProperties() { refresh() }
 
     var active: Bool { (lib.mode == .film) == strip }
+#if TESTING
+    var drawn: Int { tiles.values.filter { $0.drawn }.count }
+#endif
 
     /// Brings the tiles in line with the library and the part that is seen.
     func refresh() {
         guard let window, active else { clear(); return }
-        let l = lib.layout, seen = visibleRect, scale = window.backingScaleFactor
+        // Not visibleRect: that is empty while the viewer covers the tiles, and they have to be there when it closes.
+        let l = lib.layout, seen = (enclosingScrollView?.documentVisibleRect ?? .zero).intersection(bounds), scale = window.backingScaleFactor
         let from = strip ? seen.minX : seen.minY, to = strip ? seen.maxX : seen.maxY
         let need = seen.isEmpty ? 0..<0 : l.visible(from - 300, to + 300).clamped(to: 0..<lib.count)
         effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -108,7 +142,14 @@ final class TileCanvas: NSView {
     override func mouseExited(with e: NSEvent) { setHot(nil) }
     override func mouseDown(with e: NSEvent) {
         gallery.takeKeys()
-        pressed = index(at: convert(e.locationInWindow, from: nil))
+        pressedAt = convert(e.locationInWindow, from: nil)
+        pressed = index(at: pressedAt)
+    }
+    override func mouseDragged(with e: NSEvent) {
+        let p = convert(e.locationInWindow, from: nil)
+        guard let i = pressed, hypot(p.x - pressedAt.x, p.y - pressedAt.y) > 5 else { return }
+        pressed = nil
+        gallery.drag(i, from: self, e)
     }
     override func mouseUp(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
@@ -303,6 +344,9 @@ final class GalleryView: NSView {
         if !library.selection.isEmpty && !film { library.toggle(i, range: false) } else { host?.openPicture(i) }
     }
     func setCurrent(_ i: Int) { current = i }
+    var pointed: Pointed { !library.selection.isEmpty ? .selection : library.count > 0 && (keys || film) ? .one(current) : .nothing }
+    /// A selected picture takes the whole selection with it.
+    func drag(_ i: Int, from view: NSView, _ e: NSEvent) { PictureDrag.shared.start(library.pictures(library.isSelected(i) ? nil : i), from: view, e, thumbs: thumbs) }
 
     func reveal(_ i: Int, centre: Bool) {
         guard library.layout.rects.indices.contains(i) else { return }
@@ -334,7 +378,16 @@ final class GalleryView: NSView {
     }
     func setGap(_ g: Double) { keepingPlace { library.setGap(g) } }
 
+    private var bigPressed: CGPoint?
+    override func mouseDown(with e: NSEvent) { bigPressed = film && bigFrame.contains(bigHolder.convert(e.locationInWindow, from: nil)) ? e.locationInWindow : nil }
+    override func mouseDragged(with e: NSEvent) {
+        guard let p = bigPressed, hypot(e.locationInWindow.x - p.x, e.locationInWindow.y - p.y) > 5 else { return }
+        bigPressed = nil
+        drag(current, from: self, e)
+    }
     override func mouseUp(with e: NSEvent) {
+        guard bigPressed != nil else { return }
+        bigPressed = nil
         if film, bigFrame.contains(bigHolder.convert(e.locationInWindow, from: nil)) { takeKeys(); host?.openPicture(current) }
     }
     override func menu(for e: NSEvent) -> NSMenu? {
@@ -363,6 +416,7 @@ final class GalleryView: NSView {
         case .end: current = max(0, library.count - 1); reveal(current, centre: false); refresh()
         case .pageUp: scroll(to: y - page)
         case .pageDown: scroll(to: y + page)
+        case .delete, .deleteForward: switch pointed { case .nothing: break; case .selection: host?.trash(nil); case .one(let i): host?.trash(i) }
         case .carriageReturn, .enter: if library.count > 0 { host?.openPicture(current) }
         default:
             switch e.charactersIgnoringModifiers?.lowercased() {
@@ -376,9 +430,12 @@ final class GalleryView: NSView {
     }
 }
 
-extension TileCanvas {
+extension TileCanvas: NSMenuItemValidation {
+    func validateMenuItem(_ i: NSMenuItem) -> Bool { i.action == #selector(undo(_:)) ? lib2.canUndo : i.action == #selector(copy(_:)) ? gallery.pointed != .nothing : true }
     override func keyDown(with e: NSEvent) { if !gallery.handle(e) { super.keyDown(with: e) } }
     override func selectAll(_ sender: Any?) { lib2.selectAll() }
+    @objc func copy(_ sender: Any?) { gallery.host?.copyPictures() }
+    @objc func undo(_ sender: Any?) { gallery.host?.undoTrash() }
     private var lib2: Library { gallery.library }
 }
 

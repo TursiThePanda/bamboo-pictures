@@ -6,9 +6,9 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Sql Concurrent Test ShaderTools Svg)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Quick QuickControls2 Network Sql Concurrent Test ShaderTools Svg)
 find_package(exiv2 REQUIRED CONFIG)
-qt_standard_project_setup(REQUIRES 6.8)
+qt_standard_project_setup(REQUIRES 6.9)
 
 add_library(core STATIC
   src/Picture.h
@@ -39,7 +39,7 @@ qt_add_qml_module(bamboo-pictures
             qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/Theme.qml qml/ActionMenu.qml qml/MenuRow.qml qml/OrderMenu.qml qml/FilterPopup.qml qml/Toggle.qml)
 qt_add_shaders(bamboo-pictures "shaders" PREFIX "/" FILES shaders/picture.frag)
 qt_add_resources(bamboo-pictures "assets" PREFIX "/" FILES assets/bamboo-pictures.png)
-target_link_libraries(bamboo-pictures PRIVATE core Qt6::QuickControls2 Qt6::Svg)
+target_link_libraries(bamboo-pictures PRIVATE core Qt6::QuickControls2 Qt6::Network Qt6::Svg)
 if(UNIX AND NOT APPLE)
   find_package(Qt6 REQUIRED COMPONENTS DBus Widgets)
   target_link_libraries(bamboo-pictures PRIVATE Qt6::Widgets)

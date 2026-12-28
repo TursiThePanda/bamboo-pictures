@@ -80,6 +80,7 @@ private final class Tabs: NSTabViewController {
 }
 
 private struct ViewSettings: View {
+    @Environment(\.accessibilityReduceTransparency) private var solid
     @ObservedObject var library: Library
     let state: WindowState
     var body: some View {
@@ -90,6 +91,15 @@ private struct ViewSettings: View {
                     Text("Light").tag("light")
                     Text("Dark").tag("dark")
                 }
+                LabeledContent("Transparency") {
+                    HStack {
+                        Slider(value: Binding(get: { library.settings.glass }, set: { library.setGlass($0) }), in: 0...1).accessibilityLabel("Transparency of the window")
+                        Text(library.settings.glass == 0 ? "None" : "\(Int((library.settings.glass * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 44, alignment: .trailing)
+                    }
+                }
+                .disabled(solid)
+            } footer: {
+                if solid { Text("Reduce Transparency is on in the settings of the Mac, so the window is solid.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
             }
             Section {
                 LabeledContent("Gaps between pictures") {

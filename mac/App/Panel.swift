@@ -9,6 +9,7 @@ final class WindowState: ObservableObject {
     @Published var searchFocus = 0
     @Published var filtering = false
     @Published var note = ""
+    @Published var noteUndo = false     // the note offers to take it back
     @Published var albumsOpen = true
     @Published var foldersOpen = true
     /// A new album may be made for pictures: they go in as soon as it has a name.
@@ -20,12 +21,15 @@ final class WindowState: ObservableObject {
     var setTileSize: (Double) -> Void = { _ in }
     var setRowSize: (Double) -> Void = { _ in }
     var openSettings: () -> Void = {}
+    var trash: () -> Void = {}
+    var undo: () -> Void = {}
     private var fading: Task<Void, Never>?
 
-    func say(_ t: String) {
+    func say(_ t: String, undo: Bool = false) {
         note = t
+        noteUndo = undo
         fading?.cancel()
-        fading = Task { [weak self] in try? await Task.sleep(for: .seconds(1.8)); if !Task.isCancelled { self?.note = "" } }
+        fading = Task { [weak self] in try? await Task.sleep(for: .seconds(undo ? 6 : 1.8)); if !Task.isCancelled { self?.note = "" } }
     }
     func newAlbum(in parent: Int = 0, for pictures: Waiting = .nothing) { waiting = pictures; albumsOpen = true; naming = Naming(parent: parent) }
     func endNaming(_ save: Bool, _ library: Library) {
@@ -211,6 +215,13 @@ struct Panel: View {
             List(selection: Binding(get: { library.scope }, set: { if let s = $0 { library.scope = s } })) {
                 row("All Pictures", "photo.on.rectangle", library.total).tag("all")
                 row("Starred", "star", library.starredCount).tag("starred")
+                if !library.guest.isEmpty {
+                    HStack(spacing: 6) {
+                        row(FileManager.default.displayName(atPath: library.guest), "folder", library.guestCount)
+                        Button { library.keepGuest() } label: { Image(systemName: "plus").frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help("Add This Folder to the Library").accessibilityLabel("Add This Folder to the Library")
+                    }
+                    .help(library.guest).tag("opened")
+                }
                 Section {
                     if state.albumsOpen {
                     ForEach(library.albumRows) { a in
@@ -292,12 +303,16 @@ struct NameField: View {
 
 struct SelectionBar: View {
     @ObservedObject var library: Library
+    @EnvironmentObject private var state: WindowState
     var body: some View {
         HStack(spacing: 10) {
             Text("\(library.selection.count) selected").font(.system(size: 13, weight: .semibold)).monospacedDigit().padding(.leading, 12)
-            RoundButton(symbol: "star", help: "Add or Remove Star") { library.star() }
-            AlbumMenu(library: library, target: { nil })
+            if library.scope != "opened" {
+                RoundButton(symbol: "star", help: "Add or Remove Star") { library.star() }
+                AlbumMenu(library: library, target: { nil })
+            }
             if library.scopeAlbum != 0 { Button("Remove from Album") { library.removeFromAlbum(library.scopeAlbum) }.buttonStyle(.plain).font(.system(size: 13, weight: .medium)) }
+            RoundButton(symbol: "trash", help: "Move to Trash") { state.trash() }
             RoundButton(symbol: "xmark", help: "Clear Selection") { library.clearSelection() }
         }
         .padding(5).fixedSize()
@@ -309,7 +324,11 @@ struct NoteView: View {
     @ObservedObject var state: WindowState
     @State private var last = ""
     var body: some View {
-        Text(verbatim: state.note.isEmpty ? last : state.note).font(.system(size: 13)).padding(.horizontal, 16).frame(height: 36).fixedSize()
+        HStack(spacing: 12) {
+            Text(verbatim: state.note.isEmpty ? last : state.note).font(.system(size: 13))
+            if state.noteUndo { Button("Undo") { state.note = ""; state.undo() }.buttonStyle(.plain).font(.system(size: 13, weight: .semibold)).foregroundStyle(.tint) }
+        }
+        .padding(.horizontal, 16).frame(height: 36).fixedSize()
             .glassEffect(.regular, in: Capsule()).opacity(state.note.isEmpty ? 0 : 1).animation(.easeOut(duration: 0.15), value: state.note.isEmpty)
             .onChange(of: state.note) { if !state.note.isEmpty { last = state.note } }
     }

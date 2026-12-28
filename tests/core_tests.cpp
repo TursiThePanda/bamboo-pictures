@@ -3,7 +3,9 @@
 #include <utility>
 #include "Metadata.h"
 #include "Thumbnails.h"
+#include <QClipboard>
 #include <QDateTime>
+#include <QMimeData>
 #include <QImage>
 #include <QSignalSpy>
 #include <QSqlDatabase>
@@ -307,6 +309,123 @@ private slots:
         QCOMPARE(l.total(), 0);
         QTRY_COMPARE_WITH_TIMEOUT(l.total(), 1, 40000);
         Library::lookEvery = before;
+    }
+
+    void trashAndBack()
+    {
+        QTemporaryDir pics(QDir::homePath() + "/.bamboo-test-XXXXXX"), data; // a disk for temporary files may have no Trash
+        const QString root = QDir(pics.path()).absolutePath();
+        for (const char *n : {"a.png", "b.png", "In/c.png"}) picture(root + "/" + n);
+        Library l(data.path());
+        QSignalSpy trashed(&l, &Library::trashed), refused(&l, &Library::cannotTrash), failed(&l, &Library::failed), restored(&l, &Library::restored);
+        l.addFolder(QUrl::fromLocalFile(root));
+        settle(l);
+        const int album = l.createAlbum("Kept", 0);
+        l.addToAlbum(album, find(l, "a.png"));
+        l.star(find(l, "a.png"));
+        const QDateTime time = QFileInfo(root + "/a.png").lastModified();
+        l.toggle(find(l, "a.png"), false);
+        l.toggle(find(l, "c.png"), false);
+        l.rescan(); // a scan that runs meanwhile must not bring them back
+        l.trash();
+        QTRY_COMPARE(trashed.size() + refused.size(), 1);
+        QCOMPARE(refused.size(), 0);
+        QCOMPARE(l.total(), 1);
+        QVERIFY(!QFile::exists(root + "/a.png") && !QFile::exists(root + "/In/c.png") && QFile::exists(root + "/b.png"));
+        QCOMPARE(l.selected(), 0);
+        settle(l);
+        QTest::qWait(50);
+        QCOMPARE(l.total(), 1);
+        QCOMPARE(l.albumRows()[0].toMap()["count"].toInt(), 0);
+        QVERIFY(l.canUndo());
+        l.undo();
+        QTRY_COMPARE(restored.size(), 1);
+        QCOMPARE(l.total(), 3);
+        QCOMPARE(l.starredCount(), 1);
+        QCOMPARE(l.albumRows()[0].toMap()["count"].toInt(), 1);
+        QVERIFY(QFileInfo(root + "/a.png").lastModified() == time);
+        QVERIFY(!l.canUndo());
+
+        // Another file has taken the place: it is not written over.
+        l.trash(find(l, "b.png"));
+        QTRY_COMPARE(trashed.size(), 2);
+        picture(root + "/b.png", 10, 10);
+        l.undo();
+        QTRY_COMPARE(failed.size(), 1);
+        QCOMPARE(QImage(root + "/b.png").width(), 10);
+    }
+
+    void openedFromOutside()
+    {
+        QTemporaryDir pics, other, data;
+        const QString root = QDir(pics.path()).absolutePath(), away = QDir(other.path()).absolutePath();
+        picture(root + "/a.png");
+        for (const char *n : {"x.png", "y.png", "Sub/z.png"}) picture(away + "/" + n);
+        {
+            Library l(data.path());
+            QSignalSpy opened(&l, &Library::fileOpened), failed(&l, &Library::failed);
+            l.addFolder(QUrl::fromLocalFile(root));
+            settle(l);
+            l.openFile(away + "/y.png");
+            QCOMPARE(opened.size(), 1);
+            QCOMPARE(l.info(opened[0][0].toInt())["name"].toString(), "y.png");
+            QTRY_COMPARE(l.count(), 2); // without the subfolder
+            QCOMPARE(l.total(), 1);
+            QCOMPARE(l.guestCount(), 2);
+            l.star(0);
+            l.selectAll();
+            l.addToAlbum(l.createAlbum("Empty", 0));
+            QCOMPARE(l.starredCount(), 0);
+            QCOMPARE(l.albumRows()[0].toMap()["count"].toInt(), 0);
+            l.setScope("all");
+            QCOMPARE(l.count(), 1);
+            l.rescan();
+            settle(l);
+            QCOMPARE(l.total(), 1);
+            QVERIFY(QFile::remove(away + "/x.png"));
+            l.openFile(away + "/y.png");
+            QTRY_COMPARE(l.count(), 1); // read again, and no picture twice
+            // Just put into a folder of the library, before any scan has seen it.
+            picture(root + "/New/n.png");
+            l.openFile(root + "/New/n.png");
+            QCOMPARE(l.scope(), "folder:" + root + "/New");
+            QCOMPARE(l.info(opened.last()[0].toInt())["name"].toString(), "n.png");
+            QCOMPARE(l.total(), 2);
+            l.openFile(root + "/nothing.png");
+            QCOMPARE(failed.size(), 1);
+        }
+        Library l(data.path());
+        settle(l);
+        QCOMPARE(l.total(), 2); // nothing of the other folder was kept
+        QCOMPARE(l.roots().size(), 1);
+        l.openFile(away + "/y.png");
+        l.keepGuest();
+        settle(l);
+        QTRY_COMPARE(l.total(), 4);
+        QCOMPARE(l.roots().size(), 2);
+        QCOMPARE(l.guest(), QString());
+    }
+
+    void copied()
+    {
+        QTemporaryDir pics, data;
+        const QString root = QDir(pics.path()).absolutePath();
+        picture(root + "/a ž.png", 60, 40);
+        picture(root + "/b.png", 60, 40);
+        Library l(data.path());
+        l.addFolder(QUrl::fromLocalFile(root));
+        settle(l);
+        l.copy(find(l, "a ž.png"));
+        const QMimeData *m = QGuiApplication::clipboard()->mimeData();
+        QCOMPARE(m->urls(), QList<QUrl>{QUrl::fromLocalFile(root + "/a ž.png")});
+        QVERIFY(m->hasImage());
+        QCOMPARE(qvariant_cast<QImage>(m->imageData()).size(), QSize(60, 40));
+        l.selectAll();
+        l.copy();
+        m = QGuiApplication::clipboard()->mimeData();
+        QCOMPARE(m->urls().size(), 2);
+        QVERIFY(!m->hasImage());
+        QGuiApplication::clipboard()->clear();
     }
 
     void brokenPictureStays()

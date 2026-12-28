@@ -65,6 +65,10 @@ class Library : public QObject
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanChanged)
     Q_PROPERTY(int scanned READ scanned NOTIFY scanChanged)
     Q_PROPERTY(QString problem READ problem CONSTANT)
+    // A folder opened from the system: its pictures can be seen, but they are not in the library.
+    Q_PROPERTY(QString guest READ guest NOTIFY treesChanged)
+    Q_PROPERTY(int guestCount READ guestCount NOTIFY treesChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
 
 public:
     explicit Library(const QString &dataFolder, QObject *parent = nullptr);
@@ -127,6 +131,9 @@ public:
     bool scanning() const { return m_scanning; }
     int scanned() const { return m_scanned; }
     QString problem() const { return m_problem; }
+    QString guest() const { return m_guest; }
+    int guestCount() const { return m_guestCount; }
+    bool canUndo() const { return !m_undo.empty(); }
 
     // QML passes the revision so that its bindings follow changes. A bare read of it in a binding is
     // removed by the QML compiler as unused.
@@ -140,7 +147,13 @@ public:
     Q_INVOKABLE QVariantMap info(int i, int revision = 0) const;
     Q_INVOKABLE int indexOf(int id) const;
     Q_INVOKABLE QString thumb(int i, double pixels, int revision = 0) const;
-    Q_INVOKABLE QString full(int i, int pixels) const;
+    Q_INVOKABLE QString full(int i, int pixels, int revision = 0) const;
+
+    Q_INVOKABLE void openFile(const QString &path); // answers with fileOpened
+    Q_INVOKABLE void keepGuest();                   // adds the folder opened from the system to the library
+    Q_INVOKABLE void trash(int index = -1);         // answers with trashed and cannotTrash
+    Q_INVOKABLE void deleteForever();               // those that cannotTrash told of
+    Q_INVOKABLE void undo();                        // brings the last ones back from the Trash
 
     Q_INVOKABLE void addFolder(const QUrl &url);
     Q_INVOKABLE void removeFolder(const QString &path);
@@ -162,6 +175,9 @@ public:
 
     Q_INVOKABLE void showInFolder(int i) const;
     Q_INVOKABLE void copyPath(int i) const;
+    Q_INVOKABLE void copy(int index = -1) const;    // the files, and of a single one also the picture
+    Q_INVOKABLE QVariantMap dragData(int index = -1) const;
+    Q_INVOKABLE QString dragPicture(int index) const; // what hangs on the mouse then
     Q_INVOKABLE void showFolder(const QString &path) const;
 
 signals:
@@ -180,9 +196,22 @@ signals:
     void foldersChanged();
     void selectionChanged();
     void scanChanged();
+    void undoChanged();
+    void fileOpened(int index);
+    void trashed(int count);
+    void cannotTrash(int count, const QString &name);
+    void deleted(int count);
+    void restored(int index, int count); // index of the first one, -1 = not shown here
+    void failed(const QString &text);
 
 private:
     struct Scan;
+    struct Gone { int id; QString path, bin; };
+    void remove(std::vector<Gone> files, bool forGood);
+    void setMissing(const std::vector<int> &ids, bool missing);
+    void takeGuests(std::vector<Picture> batch);
+    void readGuests();
+    QStringList paths(int index) const; // in the order they are shown
     bool visible(const Picture &p) const;
     void saveSettings();
     void refresh();     // which pictures are shown
@@ -230,4 +259,16 @@ private:
     std::shared_ptr<Scan> m_scan;
     bool m_scanning = false, m_again = false;
     int m_scanned = 0;
+
+    QSet<QString> m_touched; // deleted or brought back while a scan runs, which does not know it
+    std::vector<std::vector<Gone>> m_undo;
+    std::vector<Gone> m_refused;
+    bool m_moving = false;
+    QFuture<void> m_mover;
+
+    QString m_guest;
+    int m_guestCount = 0, m_lastGuest = 0; // guests have negative ids and are in no index
+    QHash<QString, int> m_guests;          // by path, positions in m_all
+    std::shared_ptr<std::atomic<bool>> m_guestStop;
+    QFuture<void> m_guestWork;
 };

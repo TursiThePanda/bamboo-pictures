@@ -11,6 +11,10 @@ FocusScope {
     readonly property real margin: library.margin
     signal openPicture(int index)
     signal menuFor(int index)
+    signal trash(int index)
+    signal dragged(int index, Item art)
+    // What a key works on: -1 the selection, -2 nothing. Never a picture that nobody pointed at.
+    readonly property int target: library.selected > 0 ? -1 : library.count && (keys || film) ? current : -2
     signal askFolder()
     onWidthChanged: library.paneWidth = width
     Component.onCompleted: library.paneWidth = width
@@ -72,6 +76,7 @@ FocusScope {
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { openPicture(library.count ? current : -1); event.accepted = true }
         else if (event.key === Qt.Key_Space) { if (library.count) library.toggle(current, false); event.accepted = true }
         else if (event.key === Qt.Key_S && event.modifiers === Qt.NoModifier) { if (library.count) library.star(library.selected ? -1 : current); event.accepted = true }
+        else if (event.key === Qt.Key_Delete) { if (target > -2) trash(target); event.accepted = true }
         else if (event.key === Qt.Key_Home) { current = 0; reveal(0, false); event.accepted = true }
         else if (event.key === Qt.Key_End) { current = Math.max(0, library.count - 1); reveal(current, false); event.accepted = true }
         else if (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) { glide.stop(); pane.contentY = Math.max(0, Math.min(Math.max(0, pane.contentHeight - pane.height), pane.contentY + (event.key === Qt.Key_PageDown ? 0.9 : -0.9) * pane.height)); event.accepted = true }
@@ -101,6 +106,7 @@ FocusScope {
             onOpened: if (pool.strip) { root.current = index; root.forceActiveFocus(); root.reveal(index, true) } else root.touch(index)
             onPicked: range => root.choose(index, range)
             onMenu: root.menuFor(index)
+            onDragged: art => root.dragged(index, art)
         }
     }
 
@@ -110,6 +116,7 @@ FocusScope {
         anchors.fill: parent
         visible: !root.film
         contentHeight: Math.max(height, root.library.length)
+        acceptedButtons: Qt.NoButton // a mouse drags pictures out, only fingers move the view
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         ScrollBar.vertical: ScrollBar { width: 14; padding: 3; policy: ScrollBar.AsNeeded; minimumSize: 0.06; onPressedChanged: if (pressed) glide.stop() }
@@ -167,10 +174,11 @@ FocusScope {
                 width: Math.min(parent.width, parent.height * aspect); height: width / aspect
                 anchors.centerIn: parent
                 radius: root.library.radius
-                source: root.film ? root.library.thumb(root.current, 300) : ""
-                better: root.film ? root.library.full(root.current, Math.ceil(Math.max(width, height) * Screen.devicePixelRatio / 256) * 256) : ""
+                source: root.film ? root.library.thumb(root.current, 300, root.library.revision) : ""
+                better: root.film ? root.library.full(root.current, Math.ceil(Math.max(width, height) * Screen.devicePixelRatio / 256) * 256, root.library.revision) : ""
                 opacity: root.hiddenIndex === root.current ? 0 : 1
                 TapHandler { onTapped: root.touch(root.current) }
+                DragHandler { target: null; acceptedDevices: PointerDevice.Mouse; onActiveChanged: if (active) root.dragged(root.current, bigArt) }
                 TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.menuFor(root.current) }
             }
         }
@@ -178,7 +186,7 @@ FocusScope {
             id: strip
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             height: root.library.group === "none" ? 96 : 116
-            contentWidth: root.library.length; contentHeight: height
+            contentWidth: root.library.length; contentHeight: height; acceptedButtons: Qt.NoButton
             boundsBehavior: Flickable.StopAtBounds; clip: true
             Behavior on contentX { enabled: !strip.moving && !stripBar.pressed; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
             ScrollBar.horizontal: ScrollBar { id: stripBar; height: 8; policy: ScrollBar.AsNeeded; minimumSize: 0.04 }

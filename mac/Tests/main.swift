@@ -264,7 +264,7 @@ do {
     same(again.sorting, .added)
     until { !again.scanning }
     same(again.scanned, 0)
-    again.setSort(.created); again.search = "img 10"; same(again.picture(0)?.created, (1_700_000_000 - 3 * 86_400) * 1000)
+    again.setSort(.created); again.search = "img 10.png"; same(again.picture(0)?.created, (1_700_000_000 - 3 * 86_400) * 1000)
 }
 
 // Looking by the clock, and by hand only

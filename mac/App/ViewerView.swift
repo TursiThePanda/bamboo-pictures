@@ -19,11 +19,14 @@ protocol ViewerHost: AnyObject {
     func viewerMoves(open: Bool, duration: Double, timing: CAMediaTimingFunction)
     func viewerControls(shown: Bool)
     func menu(for index: Int) -> NSMenu
+    func trash(_ index: Int?)
+    func copyPictures()
+    func undoTrash()
 }
 
 /// One picture over the whole window. It grows from its tile and goes back into it.
 @MainActor
-final class ViewerView: NSView {
+final class ViewerView: NSView, NSMenuItemValidation {
     let library: Library, thumbs: Thumbs
     let model = ViewerModel()
     weak var host: ViewerHost?
@@ -41,7 +44,7 @@ final class ViewerView: NSView {
     private var pressed: CGPoint?, before = CGPoint.zero, dragged = false
     private var swipe = 0.0, swiped = false, lastScroll = 0.0
     /// The details come in from the right, the small pictures from below. The picture gets the room that is left.
-    let side = Plate(.sidebar), film: ViewerFilm
+    let side = Plate(Frost.text), film: ViewerFilm
     static let sideWidth = 290.0
     private var bars: [NSView] = []
     private let strip = DragStrip()
@@ -204,6 +207,22 @@ final class ViewerView: NSView {
             self.showControls()
         }
     }
+    /// At once, for a picture that comes from outside or back from the Trash.
+    func show(_ i: Int) {
+        guard let host, library.picture(i) != nil else { return }
+        let fresh = !active
+        turn += 1
+        moving = false; leaving = false; bare = false; isHidden = false
+        if fresh { model.details = false; _ = host.tileFrame(i) }     // brings the tile into view
+        art.removeAllAnimations()
+        start(i)
+        art.cornerRadius = 0
+        art.frame = pictureFrame
+        load()
+        window?.makeFirstResponder(self)
+        if fresh { host.viewerMoves(open: true, duration: 0.01, timing: Self.timing) }
+        showControls()
+    }
     func close() {
         guard let i = index, let host, !leaving else { return }
         leaving = true
@@ -260,7 +279,9 @@ final class ViewerView: NSView {
     /// While pictures are being read the order changes: stay on the same picture.
     private func follow() {
         guard active else { return }
-        guard let i = library.index(of: pictureId), let p = library.picture(i) else { turn += 1; host?.viewerMoves(open: false, duration: 0.01, timing: Self.timing); gone(); return }
+        guard let i = library.index(of: pictureId), let p = library.picture(i) else {
+            if library.count > 0, !leaving, !moving, let old = index { start(min(old, library.count - 1)); film.rebuild(); art.frame = pictureFrame; return }   // it is gone, the next one takes its place
+            turn += 1; host?.viewerMoves(open: false, duration: 0.01, timing: Self.timing); gone(); return }
         let moved = i != index
         index = i
         model.index = i; model.count = library.count
@@ -324,8 +345,15 @@ final class ViewerView: NSView {
         pressed = convert(e.locationInWindow, from: nil); before = shift; dragged = false
     }
     override func mouseDragged(with e: NSEvent) {
-        guard let start = pressed, zoom > 1 else { return }
+        guard let start = pressed, !moving else { return }
         let p = convert(e.locationInWindow, from: nil)
+        if zoom <= 1 {      // out into another app
+            guard !dragged, hypot(p.x - start.x, p.y - start.y) > 8, let now = model.picture else { return }
+            dragged = true
+            pressed = nil
+            PictureDrag.shared.start([now], from: self, e, thumbs: thumbs)
+            return
+        }
         if hypot(p.x - start.x, p.y - start.y) > 4 { dragged = true; NSCursor.closedHand.set() }
         if dragged { place(zoom, CGPoint(x: before.x + p.x - start.x, y: before.y + p.y - start.y)) }
     }
@@ -361,6 +389,7 @@ final class ViewerView: NSView {
         switch e.specialKey {
         case .leftArrow: step(-1)
         case .rightArrow: step(1)
+        case .delete, .deleteForward: host?.trash(index)
         default:
             switch e.charactersIgnoringModifiers?.lowercased() {
             case "\u{1b}": if model.details { model.details = false } else { close() }
@@ -376,6 +405,9 @@ final class ViewerView: NSView {
             }
         }
     }
+    @objc func copy(_ sender: Any?) { host?.copyPictures() }
+    @objc func undo(_ sender: Any?) { host?.undoTrash() }
+    func validateMenuItem(_ i: NSMenuItem) -> Bool { i.action == #selector(undo(_:)) ? library.canUndo : true }
     func toggleFilm() { let on = bare || !library.settings.viewerFilm; if bare { bare = false; showControls() }; library.setViewerFilm(on) }
     func toggleDetails() { let on = bare || !model.details; if bare { bare = false; showControls() }; model.details = on }
 }
@@ -426,16 +458,18 @@ struct ViewerTop: View {
 
 struct ViewerBottom: View {
     @ObservedObject var model: ViewerModel
+    private var guest: Bool { (model.picture?.id ?? 0) < 0 }     // not in the library, so without stars and albums
     @ObservedObject var library: Library
     let viewer: ViewerView
     var body: some View {
         HStack(spacing: 4) {
             RoundButton(symbol: "chevron.left", help: "Previous") { viewer.step(-1) }.disabled(model.index == 0)
             RoundButton(symbol: "chevron.right", help: "Next") { viewer.step(1) }.disabled(model.index + 1 >= model.count)
-            RoundButton(symbol: model.picture?.starred == true ? "star.fill" : "star", help: model.picture?.starred == true ? "Remove Star" : "Star") { library.star(viewer.index) }
+            if !guest { RoundButton(symbol: model.picture?.starred == true ? "star.fill" : "star", help: model.picture?.starred == true ? "Remove Star" : "Star") { library.star(viewer.index) } }
             RoundButton(symbol: "info", help: "Details", on: model.details) { viewer.toggleDetails() }
             RoundButton(symbol: "film", help: "Film Strip", on: library.settings.viewerFilm) { viewer.toggleFilm() }
-            AlbumMenu(library: library, target: { viewer.index }).padding(.horizontal, 8)
+            RoundButton(symbol: "trash", help: "Move to Trash") { viewer.host?.trash(viewer.index) }
+            if !guest { AlbumMenu(library: library, target: { viewer.index }).padding(.horizontal, 8) }
         }
         .padding(5)
         .glassEffect(.regular, in: Capsule())

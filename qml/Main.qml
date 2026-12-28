@@ -26,6 +26,46 @@ ApplicationWindow {
     function newAlbumFor(index) { if (viewer.active) viewer.close(); waiting = index; sidebar.newAlbum(0) }
     function albumMade(id) { if (waiting > -2 && id) { library.addToAlbum(id, waiting); library.clearSelection() } waiting = -2 }
 
+    function trash(index) { library.trash(index) }
+    function copy() { const i = viewer.active ? viewer.index : gallery.target; if (i > -2) { library.copy(i); note.show(i < 0 && library.selected > 1 ? qsTr("%1 pictures copied").arg(library.selected) : qsTr("Copied")) } }
+    // Gives the file to another program. A selected picture takes the whole selection with it.
+    function drag(index, art) {
+        const data = library.dragData(!viewer.active && library.isSelected(index) ? -1 : index), k = Math.min(1, 160 / Math.max(art.width, art.height))
+        if (!data["text/uri-list"]) return
+        dragger.Drag.mimeData = data; dragger.Drag.imageSource = library.dragPicture(index)
+        dragger.Drag.hotSpot = Qt.point(art.width * k / 2, art.height * k / 2); dragger.Drag.active = true
+    }
+    Item { id: dragger; objectName: "dragger"; Drag.dragType: Drag.Automatic; Drag.supportedActions: Qt.CopyAction; Drag.proposedAction: Qt.CopyAction; Drag.onDragFinished: Drag.active = false }
+    Connections {
+        target: app.library
+        function pictures(n, one, many) { return n === 1 ? one : many.arg(n) }
+        function onFileOpened(index) { settings.close(); sidebar.clearSearch(); viewer.show(index) }
+        function onTrashed(count) { note.show(pictures(count, qsTr("Moved to Trash"), qsTr("%1 pictures moved to Trash")), true) }
+        function onDeleted(count) { note.show(pictures(count, qsTr("Deleted"), qsTr("%1 pictures deleted"))) }
+        function onRestored(index, count) { if (viewer.active && index >= 0) viewer.show(index); note.show(pictures(count, qsTr("Brought back from the Trash"), qsTr("%1 pictures brought back from the Trash"))) }
+        function onFailed(text) { note.show(text) }
+        function onCannotTrash(count, name) { forever.count = count; forever.name = name; forever.open() }
+    }
+    Popup {
+        id: forever
+        property int count: 0
+        property string name
+        popupType: Popup.Item
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true; focus: true; width: 400; padding: 20
+        background: Rectangle { radius: 14; color: Theme.popup }
+        onClosed: if (viewer.active) viewer.forceActiveFocus(); else gallery.forceActiveFocus()
+        contentItem: Column {
+            spacing: 12
+            Text { width: parent.width; wrapMode: Text.WrapAtWordBoundaryOrAnywhere; color: Theme.ink; font { pixelSize: 16; weight: Font.DemiBold } textFormat: Text.PlainText; text: forever.count === 1 ? qsTr("Delete “%1” permanently?").arg(forever.name) : qsTr("Delete %1 pictures permanently?").arg(forever.count) }
+            Text { width: parent.width; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 13; text: qsTr("It cannot be moved to the Trash, most likely because that disk has none. A deleted picture cannot be brought back.") }
+            Row {
+                anchors.right: parent.right; spacing: 8
+                TextButton { text: qsTr("Cancel"); onClicked: forever.close() }
+                TextButton { text: qsTr("Delete Permanently"); main: true; onClicked: { app.library.deleteForever(); forever.close() } }
+            }
+        }
+    }
+
     FolderDialog { id: folders; title: qsTr("Choose a folder with pictures"); onAccepted: app.library.addFolder(selectedFolder) }
 
     Sidebar {
@@ -39,6 +79,7 @@ ApplicationWindow {
         onAskSettings: settings.open()
         onMade: id => app.albumMade(id)
         onDropped: app.waiting = -2
+        onSearchLeft: gallery.forceActiveFocus()
     }
     Gallery {
         id: gallery
@@ -51,6 +92,8 @@ ApplicationWindow {
         focus: true
         onOpenPicture: i => app.open(i)
         onMenuFor: i => pictureMenu.show(i)
+        onTrash: i => app.trash(i)
+        onDragged: (i, art) => app.drag(i, art)
         onAskFolder: app.askFolder()
     }
     SelectionBar {
@@ -58,6 +101,7 @@ ApplicationWindow {
         visible: !viewer.active && app.library.selected > 0
         x: 232 + (parent.width - 232 - width) / 2
         anchors { bottom: parent.bottom; bottomMargin: gallery.film ? 122 : 26 }
+        onTrash: app.trash(-1)
         onAskAlbum: { albumMenu.index = -1; albumMenu.popup(app.contentItem, x + width / 2 - 110, y - albumMenu.tall - 8) }
     }
     Settings { id: settings; library: app.library; onAskFolder: app.askFolder(settings) }
@@ -67,6 +111,8 @@ ApplicationWindow {
         library: app.library; gallery: gallery
         onClosed: gallery.forceActiveFocus()
         onAskMenu: pictureMenu.show(index)
+        onTrash: app.trash(index)
+        onDragged: art => app.drag(index, art)
         onAskAlbum: item => { albumMenu.index = index; const p = item.mapToItem(app.contentItem, 0, 0); albumMenu.popup(app.contentItem, p.x, p.y - albumMenu.tall - 10) }
     }
 
@@ -78,34 +124,44 @@ ApplicationWindow {
         readonly property bool many: !viewer.active && index >= 0 && app.library.isSelected(index) && app.library.selected > 1
         readonly property int target: many ? -1 : index
         readonly property int album: app.library.scope.startsWith("album:") ? Number(app.library.scope.slice(6)) : 0
+        readonly property bool guest: app.library.scope === "opened"
         function show(i) { index = -1; index = i; popup() }
         MenuRow { text: qsTr("Open"); visible: !viewer.active; onTriggered: app.open(pictureMenu.index) }
-        MenuRow { text: qsTr("Add or Remove Star"); onTriggered: app.library.star(pictureMenu.target) }
-        MenuRow { text: qsTr("Add to Album…"); onTriggered: { albumMenu.index = pictureMenu.target; albumMenu.popup() } }
+        MenuRow { text: qsTr("Add or Remove Star"); visible: !pictureMenu.guest; onTriggered: app.library.star(pictureMenu.target) }
+        MenuRow { text: qsTr("Add to Album…"); visible: !pictureMenu.guest; onTriggered: { albumMenu.index = pictureMenu.target; albumMenu.popup() } }
         MenuRow { text: qsTr("Remove from This Album"); visible: pictureMenu.album > 0; onTriggered: app.library.removeFromAlbum(pictureMenu.album, pictureMenu.target) }
         MenuRow { text: qsTr("Show in Folder"); onTriggered: app.library.showInFolder(pictureMenu.index) }
+        MenuRow { text: qsTr("Copy"); onTriggered: { app.library.copy(pictureMenu.target); note.show(pictureMenu.many ? qsTr("%1 pictures copied").arg(app.library.selected) : qsTr("Copied")) } }
         MenuRow { text: qsTr("Copy Path"); onTriggered: app.library.copyPath(pictureMenu.index) }
         MenuRow { text: app.library.pictureSize === "actual" ? qsTr("Fit in the Window") : qsTr("Actual Size"); visible: viewer.active; onTriggered: viewer.toggleActual() }
         MenuRow { text: viewer.details ? qsTr("Hide Details") : qsTr("Show Details"); visible: viewer.active; onTriggered: viewer.toggleDetails() }
         MenuRow { text: app.library.viewerFilm ? qsTr("Hide Film Strip") : qsTr("Show Film Strip"); visible: viewer.active; onTriggered: viewer.toggleFilm() }
+        MenuRow { text: qsTr("Move to Trash"); onTriggered: app.trash(pictureMenu.target) }
     }
 
     Rectangle {
         id: note
-        function show(t) { noteText.text = t; opacity = 1; fade.restart() }
+        objectName: "note"
+        property bool undo: false
+        function show(t, back) { noteText.text = t; undo = back === true; opacity = 1; fade.interval = undo ? 6000 : 1800; fade.restart() }
         opacity: 0; visible: opacity > 0
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 90 + (viewer.active ? 96 * viewer.rise : 0) }
-        width: noteText.implicitWidth + 32; height: 38; radius: 19; color: Theme.popup; border { width: 1; color: Theme.line }
-        Text { id: noteText; anchors.centerIn: parent; color: Theme.ink; font.pixelSize: 13; textFormat: Text.PlainText }
+        width: noteText.implicitWidth + 32 + (undo ? undoButton.width + 6 : 0); height: 38; radius: 19; color: Theme.popup; border { width: 1; color: Theme.line }
+        Text { id: noteText; x: 16; anchors.verticalCenter: parent.verticalCenter; color: Theme.ink; font.pixelSize: 13; textFormat: Text.PlainText }
+        TextButton { id: undoButton; visible: note.undo; x: noteText.x + noteText.width + 10; y: 5; implicitHeight: 28; text: qsTr("Undo"); onClicked: { note.opacity = 0; app.library.undo() } }
         Behavior on opacity { NumberAnimation { duration: 150 } }
         Timer { id: fade; interval: 1800; onTriggered: note.opacity = 0 }
     }
 
-    Shortcut { sequences: [StandardKey.SelectAll]; enabled: !settings.active && !viewer.active && !sidebar.typing; onActivated: app.library.selectAll() }
-    Shortcut { sequences: [StandardKey.Find]; enabled: !settings.active && !viewer.active; onActivated: sidebar.find() }
-    Shortcut { sequence: "Escape"; enabled: !settings.active && !viewer.active && !sidebar.typing; onActivated: app.library.clearSelection() }
+    // A window that is closed does not tell that it is no longer active, so its visibility is asked too.
+    readonly property bool elsewhere: settings.visible && settings.active
+    Shortcut { sequences: [StandardKey.SelectAll]; enabled: !elsewhere && !viewer.active && !sidebar.typing; onActivated: app.library.selectAll() }
+    Shortcut { sequences: [StandardKey.Find]; enabled: !elsewhere && !viewer.active; onActivated: sidebar.find() }
+    Shortcut { sequence: "Escape"; enabled: !elsewhere && !viewer.active && !sidebar.typing; onActivated: app.library.clearSelection() }
+    Shortcut { sequences: [StandardKey.Copy]; enabled: !elsewhere && !sidebar.typing; onActivated: app.copy() }
+    Shortcut { sequences: [StandardKey.Undo]; enabled: !elsewhere && !sidebar.typing && app.library.canUndo; onActivated: app.library.undo() }
     Shortcut { sequence: "Ctrl+,"; onActivated: settings.open() }
     Shortcut { sequences: [StandardKey.Quit]; onActivated: Qt.quit() }
 
-    Loader { active: app.script.toString() !== ""; Component.onCompleted: if (active) setSource(app.script, { app: app }) }
+    Loader { active: app.script.toString() !== ""; Component.onCompleted: if (active) setSource(app.script, { app: app }); onStatusChanged: if (status === Loader.Error) Qt.exit(2) }
 }

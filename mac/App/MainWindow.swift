@@ -12,8 +12,12 @@ final class DragStrip: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: e) } }
 }
-/// Nothing in it reacts to the mouse.
-final class QuietHost: NSHostingView<NoteView> { override func hitTest(_ point: NSPoint) -> NSView? { nil } }
+/// Nothing in it reacts to the mouse unless it offers Undo.
+final class QuietHost: NSHostingView<NoteView> {
+    override func hitTest(_ point: NSPoint) -> NSView? { rootView.state.noteUndo && !rootView.state.note.isEmpty ? super.hitTest(point) : nil }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+}
 
 @MainActor
 final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSMenuItemValidation {
@@ -22,11 +26,11 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     let window: NSWindow
     private(set) lazy var settings = SettingsWindow(library: library, state: state)
     let gallery: GalleryView, viewer: ViewerView
-    private let root = FlippedView(), side = NSVisualEffectView(), back = NSVisualEffectView()
+    private let root = FlippedView(), side = Frost(Frost.text), back = Frost(Frost.open)
     private let bar: Floating, note: QuietHost, empty: Floating
     private let panelStrip = DragStrip(), topStrip = DragStrip()
     private var bag: Set<AnyCancellable> = []
-    private var panelHidden = false
+    private var panelHidden = false, panel = NSView()
 
     init(library: Library, thumbs: Thumbs) {
         self.library = library
@@ -49,10 +53,8 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         window.delegate = self
         gallery.host = self
         viewer.host = self
-        back.material = .underWindowBackground
-        side.material = .sidebar
-        for v in [back, side] { v.blendingMode = .behindWindow; v.state = .followsWindowActiveState }
         let panel = NSHostingView(rootView: Panel(library: library, state: state))
+        self.panel = panel
         panel.sizingOptions = []
         panel.safeAreaRegions = []
         note.safeAreaRegions = []
@@ -76,18 +78,24 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
             a.informativeText = text
             a.beginSheetModal(for: self.window)
         }
+        state.trash = { [weak self] in self?.trash(nil) }
+        state.undo = { [weak self] in self?.undoTrash() }
+        library.onNews = { [weak self] in self?.tell($0) }
         library.$selection.map(\.count).removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
         library.layoutChanged.sink { [weak self] in self?.root.needsLayout = true }.store(in: &bag)
         library.$scanning.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
         state.$note.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
+        library.$settings.map(\.glass).removeDuplicates().sink { [weak self] g in if let self { for f in self.frosts { f.clear = min(1, max(0, g)) } } }.store(in: &bag)
         library.$settings.map(\.theme).removeDuplicates().sink { NSApp.appearance = $0 == "light" ? NSAppearance(named: .aqua) : $0 == "dark" ? NSAppearance(named: .darkAqua) : nil }.store(in: &bag)
     }
+
+    var frosts: [Frost] { [back, side, viewer.side, viewer.film] }
 
     private func place() {
         let w = Self.panelWidth, b = root.bounds
         back.frame = b
         side.frame = CGRect(x: panelHidden ? -w : 0, y: 0, width: w, height: b.height)
-        side.subviews.first?.frame = side.bounds
+        panel.frame = side.bounds
         panelStrip.frame = CGRect(x: 0, y: b.height - 40, width: w, height: 40)     // the panel counts from the bottom
         topStrip.frame = CGRect(x: w, y: 0, width: b.width - w, height: max(6, library.margin))
         gallery.frame = CGRect(x: w, y: 0, width: b.width - w, height: b.height)
@@ -131,6 +139,52 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     func windowDidEnterFullScreen(_ n: Notification) { viewer.needsLayout = true }
     func windowDidExitFullScreen(_ n: Notification) { viewer.needsLayout = true }
 
+    // MARK: Trash, copies, pictures from outside
+
+    private var pointed: Pointed { if let i = viewer.index { .one(i) } else { gallery.pointed } }
+    func trash(_ index: Int?) { library.trash(index) }
+    func undoTrash() { library.undo() }
+    @objc func moveToTrash(_ s: Any?) { switch pointed { case .nothing: break; case .selection: trash(nil); case .one(let i): trash(i) } }
+    func copyPictures() { switch pointed { case .nothing: break; case .selection: copy(nil); case .one(let i): copy(i) } }
+
+    /// The files, and of a single one also the picture itself for apps that take no files.
+    func copy(_ index: Int?, to board: NSPasteboard = .general) {
+        let all = library.pictures(index)
+        guard !all.isEmpty else { return }
+        board.clearContents()
+        board.writeObjects(all.map { $0.url as NSURL })
+        state.say(all.count == 1 ? "Copied" : "\(all.count) pictures copied")
+        guard all.count == 1, let p = all.first, p.readable else { return }
+        let mine = board.changeCount
+        _ = thumbs.load(p, 8192, large: true) { image in
+            guard let image, board.changeCount == mine else { return }
+            let item = NSPasteboardItem()
+            item.setString(p.url.absoluteString, forType: .fileURL)
+            item.setDataProvider(CopiedPicture(image), forTypes: [.png, .tiff])
+            board.clearContents()
+            board.writeObjects([item])
+        }
+    }
+    private func tell(_ n: Library.News) {
+        func pictures(_ n: Int, _ one: String, _ more: String) -> String { n == 1 ? one : "\(n) pictures \(more)" }
+        switch n {
+        case .opened(let i): settings.window.close(); viewer.show(i)
+        case .trashed(let n): state.say(pictures(n, "Moved to Trash", "moved to Trash"), undo: true)
+        case .deleted(let n): state.say(pictures(n, "Deleted", "deleted"))
+        case .restored(let i, let n):
+            if viewer.active, let i { viewer.show(i) }
+            state.say(pictures(n, "Brought back from the Trash", "brought back from the Trash"))
+        case .failed(let text): state.say(text)
+        case .cannotTrash(let n, let name):
+            let a = NSAlert()
+            a.messageText = n == 1 ? "Delete “\(name)” permanently?" : "Delete \(n) pictures permanently?"
+            a.informativeText = "There is no Trash on that disk. A deleted picture cannot be brought back."
+            a.addButton(withTitle: "Cancel")
+            a.addButton(withTitle: "Delete Permanently").hasDestructiveAction = true
+            a.beginSheetModal(for: window) { [weak self] r in if r == .alertSecondButtonReturn { self?.library.deleteForever() } }
+        }
+    }
+
     // MARK: Menus
 
     /// The menu of a selected picture works on the whole selection.
@@ -139,6 +193,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         let m = NSMenu()
         func add(_ title: String, _ to: NSMenu? = nil, _ run: @escaping @MainActor () -> Void) { (to ?? m).addItem(ActionItem(title, run)) }
         if !open { add("Open") { [weak self] in self?.openPicture(index) } }
+        if library.scope != "opened" {      // what is not in the library has no stars and albums
         add("Add or Remove Star") { [weak self] in self?.library.star(target) }
         let item = NSMenuItem(title: "Add to Album", action: nil, keyEquivalent: ""), albums = NSMenu()
         for a in library.albumTree {
@@ -150,8 +205,10 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         item.submenu = albums
         m.addItem(item)
         if library.scopeAlbum != 0 { add("Remove from This Album") { [weak self] in if let self { self.library.removeFromAlbum(self.library.scopeAlbum, target) } } }
+        }
         m.addItem(.separator())
         add("Show in Finder") { [weak self] in if let p = self?.library.picture(index) { NSWorkspace.shared.activateFileViewerSelecting([p.url]) } }
+        add("Copy") { [weak self] in self?.copy(target) }
         add("Copy Path") { [weak self] in if let p = self?.library.picture(index) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.path, forType: .string) } }
         if open {
             m.addItem(.separator())
@@ -159,6 +216,8 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
             add(viewer.model.details ? "Hide Details" : "Show Details") { [weak self] in self?.viewer.toggleDetails() }
             add(library.settings.viewerFilm ? "Hide Film Strip" : "Show Film Strip") { [weak self] in self?.viewer.toggleFilm() }
         }
+        m.addItem(.separator())
+        add("Move to Trash") { [weak self] in self?.trash(target) }
         return m
     }
 
@@ -200,8 +259,19 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         case #selector(setSort(_:)): i.state = Sorting.allCases[i.tag] == library.sorting ? .on : .off; return !viewer.active
         case #selector(setAscending(_:)): i.state = (i.tag == 1) == library.settings.ascending ? .on : .off; return !viewer.active
         case #selector(setSubfolders(_:)): i.state = library.settings.subfolders ? .on : .off; return !viewer.active
+        case #selector(moveToTrash(_:)): return window.attachedSheet == nil && pointed != .nothing && !(window.firstResponder is NSText)
         default: return window.attachedSheet == nil
         }
+    }
+}
+
+/// Written out only when another app asks for it.
+final class CopiedPicture: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
+    private let image: CGImage
+    init(_ i: CGImage) { image = i }
+    func pasteboard(_ b: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        let r = NSBitmapImageRep(cgImage: image)
+        if let d = r.representation(using: type == .png ? .png : .tiff, properties: [:]) { item.setData(d, forType: type) }
     }
 }
 

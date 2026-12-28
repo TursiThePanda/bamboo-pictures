@@ -67,7 +67,8 @@ TestCase {
         key(Qt.Key_F); wait(400); check(view.tall === app.height, "and F hides it")
         key(Qt.Key_Escape); check(view.active, "Escape closes the details first")
         key(Qt.Key_S); check(lib.starredCount === 1, "star from the viewer")
-        key(Qt.Key_Escape); wait(450); check(!view.active, "closed"); check(app.gallery.activeFocus, "focus is back")
+        key(Qt.Key_Escape); wait(90); check(view.active && view.grow > 0 && view.grow < 1 && app.gallery.visible && app.gallery.opacity > 0, "the tiles are there while it closes: " + view.grow.toFixed(2) + " " + app.gallery.opacity.toFixed(2)); shot("closing")
+        wait(450); check(!view.active, "closed"); check(app.gallery.activeFocus, "focus is back")
 
         click(0, Qt.ControlModifier); click(3, Qt.ShiftModifier); check(lib.selected === 4, "Shift range: " + lib.selected); shot("selected")
         key(Qt.Key_Escape); check(lib.selected === 0, "Escape clears")
@@ -96,7 +97,7 @@ TestCase {
         check(lib.roots.length === 1, "it lists the folders"); shots.saveWindow(s, "shot-settings-folders.png")
         s.requestActivate(); wait(300); const inside = Qt.createQmlObject("import QtTest; TestCase { when: false }", s.contentItem) // keys go to the window a TestCase is in
         inside.keyClick(Qt.Key_Escape); wait(200); check(!s.visible, "Escape closes it"); s.close(); inside.destroy()
-        app.requestActivate(); wait(300)
+        app.requestActivate(); wait(300); key(Qt.Key_A, Qt.ControlModifier); check(lib.selected === lib.count, "Ctrl+A works after Settings were closed"); key(Qt.Key_Escape); check(lib.selected === 0, "and Escape too")
 
         app.gallery.resizeTiles(0.5, 400, 300); wait(300); shot("small")
         const y = 300, lib2 = lib, i0 = lib.firstVisible(y, y)
@@ -129,7 +130,7 @@ TestCase {
         mouseClick(named(app.sidebar, "noFilters"), 12, 12); wait(150); check(lib.filters === 0 && lib.count === lib.total, "the cross turns them off"); lib.clearSelection()
         app.sidebar.find(); wait(50); for (const k of [Qt.Key_P, Qt.Key_1]) keyClick(k)
         for (let n = 0; n < 40 && lib.search === ""; ++n) wait(50)
-        check(lib.count > 0 && lib.count < lib.total, "search: " + lib.count + " for " + lib.search + ", keys go to " + app.activeFocusItem + ", active " + app.active); key(Qt.Key_Escape); check(lib.count === lib.total, "Escape clears the search")
+        check(lib.count > 0 && lib.count < lib.total, "search: " + lib.count + " for " + lib.search + ", keys go to " + app.activeFocusItem + ", active " + app.active); key(Qt.Key_Escape); check(lib.count === lib.total && app.gallery.activeFocus, "Escape clears the search and the keys go to the pictures")
         lib.theme = "light"; wait(300); shot("light"); lib.theme = "dark"
         const q = tileAt(2); mouseClick(app.contentItem, q.x, q.y, Qt.RightButton); wait(250); shot("menu"); press("Add or Remove Star")
         check(lib.starredCount === 0, "right-click menu takes the star away: " + lib.starredCount); lib.star(2)
@@ -137,6 +138,37 @@ TestCase {
         check(lib.albumTree[0].count === 3, "Add to Album from the bar: " + lib.albumTree.map(x => x.name + " " + x.count)); check(lib.selected === 0, "the selection is cleared after it")
         mouseClick(app.contentItem, 80, albumRowY(), Qt.RightButton); wait(250); press("Delete Album…"); wait(250); shot("delete"); press("Delete Album"); wait(200); check(lib.albumTree.length === 0, "album deleted with those inside: " + lib.albumTree.length); check(lib.total === lib.count, "no picture was lost")
         lib.scope = "starred"; wait(200); check(lib.count === 1, "starred")
+        lib.scope = "all"; wait(100)
+
+        // The Trash, and back
+        const bin = text => { for (let n = 0; n < 60 && !text(); ++n) wait(50); return text() }, every = lib.total, note = named(app.contentItem, "note")
+        key(Qt.Key_Delete); wait(300); check(lib.total === every, "Delete does nothing when no picture is pointed at")
+        click(1, Qt.ControlModifier); click(2, Qt.ControlModifier); const lost = [lib.info(1).path, lib.info(2).path]; app.width = app.minimumWidth; wait(200); shot("selected-narrow")
+        const bar = i => { for (const c of i.children) if (c.askAlbum && c.guests !== undefined) return c }; const strip = bar(app.contentItem); check(strip.x >= 232 && strip.x + strip.width <= app.width, "the bar of the selection fits the smallest window: " + strip.x + " " + strip.width); app.width = 1280; wait(200)
+        key(Qt.Key_Delete); check(bin(() => lib.total === every - 2), "Delete moves the selection to the Trash: " + lib.total); check(lib.selected === 0 && lib.canUndo, "nothing is selected after it"); wait(200); shot("trashed")
+        press("Undo", note); check(bin(() => lib.total === every) && lost.every(p => { for (let i = 0; i < lib.count; ++i) if (lib.info(i).path === p) return true }), "Undo brings them back")
+        app.gallery.openPicture(2); wait(500); const first = view.pic.path, next = lib.info(3).path
+        key(Qt.Key_Delete); check(bin(() => lib.total === every - 1), "Delete in the viewer"); wait(300); check(view.active && view.pic.path === next, "the next picture takes its place"); shot("viewer-trashed")
+        key(Qt.Key_Z, Qt.ControlModifier); check(bin(() => lib.total === every), "Ctrl+Z brings it back"); wait(100); check(view.active && view.pic.path === first, "and shows it")
+        mouseClick(app.contentItem, 300, 400, Qt.RightButton); wait(250); shot("viewer-menu-long"); press("Copy"); check(note.opacity > 0, "Copy says so")
+        const uris = lib.dragData(2)["text/uri-list"]; check(uris.startsWith("file://") && uris.indexOf("\n") < 0, "one picture is dragged out: " + uris)
+        key(Qt.Key_Escape); wait(450); lib.selectAll(); check(lib.dragData()["text/uri-list"].split("\r\n").length === lib.count, "or all that are selected"); lib.clearSelection()
+        // The drag of the system waits for a real mouse on X11 and Windows, so here it only has to be asked for.
+        const mover = named(app.contentItem, "dragger"), kind = mover.Drag.dragType; mover.Drag.dragType = Drag.None
+        let drags = 0; const count = () => ++drags; app.gallery.dragged.connect(count); const from = tileAt(1), y0 = named(app.gallery, "pane").contentY
+        mousePress(app.contentItem, from.x, from.y); for (let n = 1; n < 6; ++n) { mouseMove(app.contentItem, from.x + 6 * n, from.y + 2 * n, 10, Qt.LeftButton); if (drags) break }
+        mouseRelease(app.contentItem, from.x + 30, from.y + 10); wait(300); check(drags === 1 && !view.active && named(app.gallery, "pane").contentY === y0, "a mouse drags a picture out: " + drags); app.gallery.dragged.disconnect(count)
+        check(bin(() => mover.Drag.active) && mover.Drag.mimeData["text/uri-list"].startsWith("file://"), "with its file"); check(String(mover.Drag.imageSource).startsWith("image://dragged/"), "and a small picture"); mover.Drag.active = false; mover.Drag.dragType = kind
+        lib.cannotTrash(1, "picture.jpg"); wait(300); shot("delete-forever"); press("Cancel"); check(lib.total === every, "nothing is deleted without a yes")
+
+        // A picture from outside the library
+        lib.search = "p1"; app.sidebar.find(); lib.openFile(shots.folder() + "/shot-open.png"); wait(100)
+        check(view.active && view.grow === 1 && view.pic.name === "shot-open.png" && lib.search === "", "a picture from another folder opens at once: " + view.pic.name)
+        check(bin(() => lib.count > 20) && view.pic.name === "shot-open.png" && lib.total === every && lib.roots.length === 1, "the others of its folder come, the library stays as it was: " + lib.count); wait(300); shot("opened")
+        key(Qt.Key_S); check(lib.starredCount === 1, "it takes no star"); key(Qt.Key_Right); check(view.pic.guest && view.pic.name !== "shot-open.png", "the next one of the folder"); key(Qt.Key_Escape); wait(450); shot("opened-tiles")
+        check(!view.active && lib.scope === "opened" && named(app.sidebar, "guest").visible, "its folder has a row of its own")
+        lib.openFile(first); wait(100); check(view.active && view.pic.path === first && lib.scope.startsWith("folder:") && !view.pic.guest, "a picture of the library opens in its folder: " + lib.scope); key(Qt.Key_Escape); wait(450)
+        lib.openFile(shots.folder() + "/log.txt"); wait(200); check(!view.active && note.opacity > 0, "what is no picture is refused"); shot("refused")
         lib.scope = "all"
     }
     function pick(text) { // a choice in the menu Sort and group, which stays open

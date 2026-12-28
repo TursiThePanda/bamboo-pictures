@@ -2,7 +2,8 @@
 Type=Application
 Name=Bamboo Pictures
 Comment=Look at pictures and sort them into albums
-Exec=bamboo-pictures
+Exec=bamboo-pictures %F
 Icon=cz.red-panda.bamboo-pictures
 Categories=Graphics;Photography;Viewer;Qt;
+MimeType=image/jpeg;image/png;image/heic;image/heif;image/avif;image/webp;image/tiff;image/gif;image/bmp;image/jxl;image/x-adobe-dng;image/x-canon-cr2;image/x-canon-cr3;image/x-nikon-nef;image/x-sony-arw;image/x-fuji-raf;image/x-olympus-orf;image/x-panasonic-rw2;
 StartupWMClass=cz.red-panda.bamboo-pictures

@@ -12,6 +12,9 @@ final class Tile {
     private var shownKey = ""
     private var ticket: Thumbs.Ticket?
     private var failed = false
+#if TESTING
+    var drawn: Bool { art.contents != nil }
+#endif
     private let art = StillLayer(), ring = StillLayer(), row = StillLayer()
     private var caption: CALayer?, nameText: CATextLayer?, folderText: CATextLayer?, star: CALayer?, circle: CALayer?, checkmark: CALayer?, unreadable: CATextLayer?
     private var cells: [CATextLayer] = []

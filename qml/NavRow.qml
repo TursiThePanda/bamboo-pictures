@@ -13,6 +13,7 @@ Item {
     property bool current: false
     property bool canAdd: false
     property bool tree: false
+    property string addTip: qsTr("New album inside %1").arg(text)
     signal go()
     signal flip()
     signal add()
@@ -56,7 +57,7 @@ Item {
         IconButton {
             visible: root.canAdd; opacity: hover.hovered || visualFocus ? 1 : 0
             implicitWidth: 20; implicitHeight: 22; corner: 6; glyphSize: 12; glyph: "plus"; ink: root.ink
-            tip: qsTr("New album inside %1").arg(root.text); onClicked: root.add()
+            tip: root.addTip; onClicked: root.add()
         }
         IconButton {
             visible: root.tree; opacity: root.kids ? 1 : 0; enabled: root.kids

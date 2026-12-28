@@ -5,6 +5,7 @@ import AppKit
 final class App: NSObject, NSApplicationDelegate {
     private var main: MainWindow!
     private var library: Library!
+    private var asked: [URL] = []       // files that come before the window is there
 
     static func main() {
         let app = NSApplication.shared, d = App()
@@ -26,7 +27,10 @@ final class App: NSObject, NSApplicationDelegate {
         library = Library(data: data ?? files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Bamboo Pictures"), reader: reader)
         main = MainWindow(library: library, thumbs: Thumbs(folder: caches, reader: reader))
         NSApp.mainMenu = menu()
-        for a in args where a.hasPrefix("/") { library.addFolder(URL(fileURLWithPath: a)) }
+        asked = args.filter { $0.hasPrefix("/") }.map { URL(fileURLWithPath: $0) } + asked
+#if TESTING
+        if results != nil { open(asked) }
+#endif
 #if TESTING
         if let results { WindowTest(main, reader, results).start(); return }
 #endif
@@ -35,12 +39,21 @@ final class App: NSObject, NSApplicationDelegate {
         main.window.makeKeyAndOrderFront(nil)
         main.gallery.takeKeys()
         NSApp.activate()
+        open(asked)
     }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows v: Bool) -> Bool { if !v { main.window.makeKeyAndOrderFront(nil) }; return true }
     func applicationWillTerminate(_ n: Notification) { library.stop() }
     func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
-    /// Folders dropped on the icon.
-    func application(_ a: NSApplication, open urls: [URL]) { urls.forEach { library.addFolder($0) } }
+    /// Pictures and folders opened from the Finder or dropped on the icon. At the start they come before the window.
+    func application(_ a: NSApplication, open urls: [URL]) {
+        if main == nil { asked += urls } else { main.window.makeKeyAndOrderFront(nil); open(urls) }
+    }
+    /// Of more pictures the first is opened; the others are beside it.
+    private func open(_ urls: [URL]) {
+        let folders = urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+        folders.forEach(library.addFolder)
+        if let picture = urls.first(where: { !folders.contains($0) }) { library.open(picture) }
+    }
 
     private func menu() -> NSMenu {
         let bar = NSMenu()
@@ -63,7 +76,7 @@ final class App: NSObject, NSApplicationDelegate {
                                     item("Hide Bamboo Pictures", #selector(NSApplication.hide(_:)), "h"), item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
                                     item("Show All", #selector(NSApplication.unhideAllApplications(_:))), line(), item("Quit Bamboo Pictures", #selector(NSApplication.terminate(_:)), "q")])
         _ = top("File", [item("Add Folder…", #selector(MainWindow.addFolder(_:)), "o", to: w), item("New Album", #selector(MainWindow.newAlbum(_:)), "n", to: w), item("Look for New Pictures", #selector(MainWindow.rescan(_:)), "r", to: w), line(),
-                         item("Close", #selector(NSWindow.performClose(_:)), "w")])
+                         item("Move to Trash", #selector(MainWindow.moveToTrash(_:)), "\u{8}", to: w), line(), item("Close", #selector(NSWindow.performClose(_:)), "w")])
         _ = top("Edit", [item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "Z"), line(), item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"),
                          item("Paste", #selector(NSText.paste(_:)), "v"), item("Select All", #selector(NSResponder.selectAll(_:)), "a"), line(), item("Find", #selector(MainWindow.find(_:)), "f", to: w)])
         let group = NSMenuItem(title: "Group By", action: nil, keyEquivalent: ""), groups = NSMenu()

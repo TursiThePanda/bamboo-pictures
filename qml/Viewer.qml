@@ -21,6 +21,8 @@ FocusScope {
     signal closed()
     signal askAlbum(Item item)
     signal askMenu()
+    signal trash()
+    signal dragged(Item art)
     function toggleDetails() { details = bare || !details; bare = false }
     function toggleFilm() { library.viewerFilm = bare || !library.viewerFilm; bare = false }
     visible: active
@@ -45,6 +47,14 @@ FocusScope {
         start(i); from = tile()
         forceActiveFocus()
         motion.to = 1; motion.restart()
+    }
+    // At once, for a picture that comes from outside or back from the Trash.
+    function show(i) {
+        if (!library.count || i < 0) return
+        motion.stop(); leaving = false; bare = false
+        if (!active) details = false
+        start(i); from = tile(); grow = 1
+        forceActiveFocus()
     }
     function close() {
         if (!active || leaving) return
@@ -111,6 +121,7 @@ FocusScope {
             if (!root.active) return
             const i = root.library.indexOf(root.pictureId)
             if (i >= 0) root.index = i
+            else if (root.library.count > 0 && !root.leaving) { root.start(Math.min(root.index, root.library.count - 1)); root.gallery.current = root.index } // it is gone, the next one takes its place
             else { motion.stop(); root.grow = 0; root.index = -1; root.leaving = false; root.closed() }
         }
     }
@@ -122,6 +133,7 @@ FocusScope {
         case Qt.Key_Left: step(-1); break
         case Qt.Key_Right: case Qt.Key_Space: step(1); break
         case Qt.Key_S: library.star(index); break
+        case Qt.Key_Delete: trash(); break
         case Qt.Key_I: toggleDetails(); break
         case Qt.Key_F: toggleFilm(); break
         case Qt.Key_Plus: case Qt.Key_Equal: zoomAt(1.5, room / 2, tall / 2); break
@@ -143,9 +155,9 @@ FocusScope {
         height: root.from.height * (1 - t) + root.fit.height * root.zoom * t
         aspect: root.aspect
         radius: root.library.radius * (1 - t)
-        source: root.active ? root.library.thumb(root.index, 640) : ""
+        source: root.active ? root.library.thumb(root.index, 640, root.library.revision) : ""
         // The large picture waits for the end of the animation, so decoding cannot disturb it.
-        better: root.active && t === 1 ? root.library.full(root.index, large) : ""
+        better: root.active && t === 1 ? root.library.full(root.index, large, root.library.revision) : ""
         readonly property int large: root.zoom > 1.2 || root.zoom > 1 && root.library.pictureSize === "actual" ? 8192 : Math.max(1024, Math.ceil(Math.max(root.width, root.height) * Screen.devicePixelRatio / 512) * 512)
     }
     Text { x: (root.room - width) / 2; y: (root.tall - height) / 2; visible: root.grow === 1 && (root.pic.readable === false || art.failed); text: qsTr("This picture cannot be read"); color: Theme.dim; font.pixelSize: 15 }
@@ -159,8 +171,10 @@ FocusScope {
         cursorShape: root.zoom > 1 ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor
         onPressed: mouse => { at = Qt.point(mouse.x, mouse.y); was = root.shift; dragged = false; root.forceActiveFocus() }
         onPositionChanged: mouse => {
-            if (root.zoom <= 1 || !(mouse.buttons & Qt.LeftButton)) return
-            if (Math.hypot(mouse.x - at.x, mouse.y - at.y) > 4) dragged = true
+            if (!(mouse.buttons & Qt.LeftButton) || root.grow < 1) return
+            const far = Math.hypot(mouse.x - at.x, mouse.y - at.y)
+            if (root.zoom <= 1) { if (far > 10 && !dragged) { dragged = true; root.dragged(art) } return } // out into another program
+            if (far > 4) dragged = true
             if (dragged) root.place(root.zoom, was.x + mouse.x - at.x, was.y + mouse.y - at.y)
         }
         onClicked: mouse => {
@@ -235,10 +249,11 @@ FocusScope {
             x: 5; y: 5; spacing: 4
             Round { glyph: "back"; tip: qsTr("Previous"); enabled: root.index > 0; onClicked: root.step(-1) }
             Round { glyph: "next"; tip: qsTr("Next"); enabled: root.index < root.library.count - 1; onClicked: root.step(1) }
-            Round { glyph: root.pic.starred ? "starFull" : "star"; ink: "white"; tip: root.pic.starred ? qsTr("Remove star") : qsTr("Star"); onClicked: root.library.star(root.index) }
+            Round { visible: !root.pic.guest; glyph: root.pic.starred ? "starFull" : "star"; ink: "white"; tip: root.pic.starred ? qsTr("Remove star") : qsTr("Star"); onClicked: root.library.star(root.index) }
             Round { glyph: "info"; tip: qsTr("Details"); fill: root.details ? "#33ffffff" : "transparent"; onClicked: root.details = !root.details }
             Round { glyph: "film"; tip: qsTr("Film strip"); fill: root.library.viewerFilm ? "#33ffffff" : "transparent"; onClicked: root.library.viewerFilm = !root.library.viewerFilm }
-            TextButton { id: albumButton; ink: "white"; implicitHeight: 38; fill: "transparent"; text: qsTr("Add to Album…"); onClicked: root.askAlbum(albumButton) }
+            Round { glyph: "trash"; tip: qsTr("Move to Trash"); onClicked: root.trash() }
+            TextButton { id: albumButton; visible: !root.pic.guest; ink: "white"; implicitHeight: 38; fill: "transparent"; text: qsTr("Add to Album…"); onClicked: root.askAlbum(albumButton) }
         }
     }
     Rectangle {

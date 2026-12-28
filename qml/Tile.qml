@@ -13,6 +13,7 @@ Item {
     signal opened()
     signal picked(bool range)
     signal menu()
+    signal dragged(Item art)
     readonly property rect place: library.rect(index, library.revision)
     readonly property var pic: library.info(index, library.revision)
     readonly property bool marked: library.isSelected(index, library.marks + library.revision)
@@ -58,6 +59,7 @@ Item {
         radius: root.strip ? 6 : art.radius; color: "transparent"; border { width: root.strip ? 3 : root.marked ? 3 : 2; color: root.marked || root.strip ? Theme.accent : "white" }
     }
     HoverHandler { id: hover; enabled: root.enabled }
+    DragHandler { target: null; acceptedDevices: PointerDevice.Mouse; enabled: root.index >= 0; onActiveChanged: if (active) root.dragged(art) }
     TapHandler { acceptedModifiers: Qt.NoModifier; onTapped: root.opened() }
     TapHandler { acceptedModifiers: Qt.ControlModifier; onTapped: root.picked(false) }
     TapHandler { acceptedModifiers: Qt.ShiftModifier; onTapped: root.picked(true) }

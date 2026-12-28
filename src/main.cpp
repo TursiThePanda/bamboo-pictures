@@ -3,9 +3,15 @@
 #include "Metadata.h"
 #include "Thumbnails.h"
 #include <QCommandLineParser>
+#include <QCryptographicHash>
+#include <QDataStream>
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QImageReader>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
@@ -35,6 +41,7 @@ public:
     {
         if (auto *w = qobject_cast<QQuickWindow *>(engine->rootObjects().value(0))) w->grabWindow().save(file);
     }
+    Q_INVOKABLE QString folder() const { return QDir::currentPath(); }
     Q_INVOKABLE void saveWindow(QQuickWindow *w, const QString &file) { w->grabWindow().save(file); }
 #ifdef Q_OS_LINUX
     // The dialog of the desktop, which is no part of QML. Its class name, or nothing.
@@ -65,6 +72,59 @@ public:
 #endif
 };
 
+// One program for one library. A second start hands its files over to the first and ends.
+class Door : public QObject
+{
+    Q_OBJECT
+public:
+    explicit Door(const QString &library)
+    {
+        m_name = QStringLiteral("bamboo-pictures-") + QString::fromLatin1(QCryptographicHash::hash(QDir(library).absolutePath().toUtf8(), QCryptographicHash::Sha1).toHex().first(12));
+#ifdef Q_OS_UNIX
+        m_name.prepend(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + u'/');
+#endif
+    }
+    bool handOver(const QStringList &files)
+    {
+        QLocalSocket s;
+        s.connectToServer(m_name);
+        if (!s.waitForConnected(500)) return false;
+#ifdef Q_OS_WIN
+        AllowSetForegroundWindow(ASFW_ANY); // or the first one could not come to the front
+#endif
+        QByteArray data;
+        QDataStream out(&data, QIODevice::WriteOnly);
+        out << files << qEnvironmentVariable("XDG_ACTIVATION_TOKEN");
+        s.write(data);
+        s.disconnectFromServer(); // after everything is written
+        return s.state() == QLocalSocket::UnconnectedState || s.waitForDisconnected(5000);
+    }
+    void open()
+    {
+        QLocalServer::removeServer(m_name); // left by a crash; nobody answered on it
+        m_server.setSocketOptions(QLocalServer::UserAccessOption);
+        connect(&m_server, &QLocalServer::newConnection, this, [this] {
+            QLocalSocket *s = m_server.nextPendingConnection();
+            connect(s, &QLocalSocket::disconnected, this, [this, s] {
+                QStringList files;
+                QString token;
+                QDataStream in(s->readAll());
+                in >> files >> token;
+                s->deleteLater();
+                if (!token.isEmpty()) qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8()); // Wayland lets a window come to the front only with it
+                emit asked(files);
+            });
+        });
+        if (!m_server.listen(m_name)) qWarning("%s", qPrintable(m_server.errorString()));
+    }
+signals:
+    void asked(const QStringList &files);
+
+private:
+    QString m_name;
+    QLocalServer m_server;
+};
+
 int main(int argc, char *argv[])
 {
     App app(argc, argv);
@@ -85,7 +145,7 @@ int main(int argc, char *argv[])
     const QCommandLineOption formats(QStringLiteral("formats"), QStringLiteral("Print the picture formats this build reads."));
     const QCommandLineOption script(QStringLiteral("script"), QStringLiteral("Run a QML test script in the window."), QStringLiteral("file"));
     args.addOptions({data, formats, script});
-    args.addPositionalArgument(QStringLiteral("folder"), QStringLiteral("Folder with pictures to add."), QStringLiteral("[folder...]"));
+    args.addPositionalArgument(QStringLiteral("path"), QStringLiteral("A picture to open, or folders with pictures to add."), QStringLiteral("[path...]"));
     args.process(app);
 
     Metadata::init();
@@ -98,8 +158,22 @@ int main(int argc, char *argv[])
     const QString dataFolder = own.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) : own;
     const QString cache = (own.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) : own) + QStringLiteral("/previews");
 
+    QStringList files;
+    for (const QString &f : args.positionalArguments()) files << QFileInfo(f.startsWith(u"file:") ? QUrl(f).toLocalFile() : f).absoluteFilePath();
+    Door door(dataFolder);
+    if (door.handOver(files)) return 0;
+    door.open();
+
     Library library(dataFolder);
-    for (const QString &folder : args.positionalArguments()) library.addFolder(QUrl::fromLocalFile(QFileInfo(folder).absoluteFilePath()));
+    // Of more pictures the first is opened; the others are beside it.
+    auto take = [&library](const QStringList &files) {
+        QString picture;
+        for (const QString &f : files) {
+            if (QFileInfo(f).isDir()) library.addFolder(QUrl::fromLocalFile(f));
+            else if (picture.isEmpty()) picture = f;
+        }
+        if (!picture.isEmpty()) library.openFile(picture);
+    };
     auto pruning = QtConcurrent::run([cache] { Thumbnails::prune(cache, 2'000'000'000); });
 
     Shots shots;
@@ -108,9 +182,19 @@ int main(int argc, char *argv[])
     if (args.isSet(script)) engine.rootContext()->setContextProperty(QStringLiteral("shots"), &shots);
     engine.addImageProvider(QStringLiteral("glyph"), new Glyphs);
     engine.addImageProvider(QStringLiteral("picture"), new Thumbnails(cache));
+    engine.addImageProvider(QStringLiteral("dragged"), new Dragged(cache));
     engine.setInitialProperties({{"library", QVariant::fromValue(&library)}, {"script", args.isSet(script) ? QUrl::fromLocalFile(QFileInfo(args.value(script)).absoluteFilePath()) : QUrl()}});
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("BambooPictures", "Main");
+    QObject::connect(&door, &Door::asked, &library, [&](const QStringList &files) {
+        if (auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0))) {
+            if (w->visibility() == QWindow::Minimized) w->showNormal();
+            w->raise();
+            w->requestActivate();
+        }
+        take(files);
+    });
+    take(files);
     const int code = app.exec();
     pruning.waitForFinished();
     return code;

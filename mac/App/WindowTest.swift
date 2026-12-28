@@ -89,12 +89,32 @@ final class WindowTest {
 
         // How the window looks for real: put behind all other windows for a moment and taken by the system.
         if CGPreflightScreenCaptureAccess() {
-            m.window.alphaValue = 1; m.window.orderBack(nil)
+            // A picture behind the window, so the glass has something to show and does not depend on the desktop.
+            let behind = NSWindow(contentRect: m.window.frame.insetBy(dx: -40, dy: -40), styleMask: .borderless, backing: .buffered, defer: false)
+            behind.isReleasedWhenClosed = false
+            let scene = NSImageView(); scene.image = NSImage(contentsOfFile: l.picture(1)!.path); scene.imageScaling = .scaleAxesIndependently; behind.contentView = scene
+            m.window.alphaValue = 1; m.window.orderBack(nil); behind.order(.below, relativeTo: m.window.windowNumber)
+            defer { behind.close() }
+            // A picture of one window leaves out what is behind it. With BAMBOO_FRONT=1 the window comes to the front for a few seconds.
+            if ProcessInfo.processInfo.environment["BAMBOO_FRONT"] != nil {
+                behind.level = .floating; m.window.level = .floating; behind.orderFrontRegardless(); m.window.orderFrontRegardless()
+                for white in [false, true] {
+                    if white { scene.image = nil; behind.backgroundColor = .white }
+                    for look in ["dark", "light"] {
+                        l.setTheme(look); await front("glass-\(look)\(white ? "-white" : "")")
+                        l.setMode(.list); await front("glass-list-\(look)\(white ? "-white" : "")"); l.setMode(.tiles)
+                    }
+                }
+                scene.image = NSImage(contentsOfFile: l.picture(1)!.path)
+                for g in [0, 0.3, 1] { l.setGlass(g); for look in ["dark", "light"] { l.setTheme(look); await front("glass-\(Int(g * 100))-\(look)") } }
+                l.setGlass(0.6); l.setTheme("dark"); scene.image = NSImage(contentsOfFile: l.picture(1)!.path); behind.level = .normal; m.window.level = .normal
+                m.window.orderBack(nil); behind.order(.below, relativeTo: m.window.windowNumber)
+            }
             l.toggle(1, range: false); await shot("real-selected"); l.clearSelection()
             l.setTheme("light"); await shot("real-light"); l.setTheme("dark")
             m.viewer.open(5); await wait(0.1); await shot("real-opening", 0); await wait(1); m.viewer.toggleDetails(); await wait(0.1); await shot("real-details-moving", 0); m.viewer.toggleFilm(); await shot("real-viewer", 1.2); m.viewer.zoom(by: 3, at: CGPoint(x: 400, y: 300)); await shot("real-viewer-zoomed"); m.viewer.zoom(by: 0.1, at: .zero)
             l.setTheme("light"); await shot("real-viewer-light"); m.viewer.toggleFilm(); l.setTheme("system")
-            m.viewer.close(); await until("closed") { !v.active }
+            m.viewer.close(); await shot("real-closing", 0.05); await until("closed") { !v.active }
             m.window.alphaValue = 0
         } else { log += "no permission for real pictures of the window\n" }
 
@@ -153,7 +173,8 @@ final class WindowTest {
         key(right, 124); check(v.index == i + 1, "→ next"); key(left, 123); check(v.index == i && l.picture(v.index!)!.id == id, "← back")
         for _ in 0..<5 { key(right, 124) }
         await wait(0.3)
-        key("\u{1b}", 53); await wait(0.1); await grab("closing")
+        check(g.isHidden && c.drawn > 6, "the tiles wait behind the viewer: \(c.drawn)")
+        key("\u{1b}", 53); await wait(0.1); check(v.active && !g.isHidden && c.drawn > 6, "and are there while it closes: \(c.drawn)"); await grab("closing")
         await until("closed") { !v.active }
         check(!g.isHidden && g.current == i + 5 && g.opened == nil, "back at the picture that was open last")
         await wait(0.5)
@@ -218,6 +239,8 @@ final class WindowTest {
         let top = w.window.frame.maxY; w.select(0); await wait(0.5); check(w.window.frame.height == tall && abs(w.window.frame.maxY - top) < 1, "and back, the top edge stays: \(w.window.frame.height) of \(tall)"); w.select(1); await wait(0.5)
         check(w.window.frame.width == SettingsWindow.width && tall > 250 && w.window.frame.height != tall, "the window is as tall as the tab: \(tall) \(w.window.frame)")
         check(w.window.title == "Folders", "the window is named after the tab: \(w.window.title)")
+        check(m.frosts.allSatisfy { $0.veiled > 0.2 && $0.veiled < 0.5 }, "the glass is veiled a little"); l.setGlass(0); check(m.frosts.allSatisfy { $0.veiled == 1 }, "transparency 0 is a solid window")
+        l.setGlass(1); check(m.frosts.allSatisfy { $0.veiled == 0 }, "and 100 the bare glass"); l.setGlass(0.61); check(l.settings.glass == 0.6, "the slider catches on the usual value")
         m.state.setTileSize(1.5); m.state.setGap(12); check(l.input.size == 1.5 && l.margin == 20 && l.input.gap == 12, "sliders change the tiles")
         m.state.setTileSize(1); m.state.setGap(6)
         w.window.close()
@@ -225,12 +248,83 @@ final class WindowTest {
         l.setGroup(.year); l.setMode(.film); await picture("film-year")
         click(g, CGPoint(x: g.bounds.midX, y: 300)); await until("the film strip opens") { v.active && !v.moving }
         key("\u{1b}", 53); await until("and closes") { !v.active }
+        await outside()
+    }
+
+    /// The Trash, copies, dragging and pictures from other folders. Works on copies in a folder of its own.
+    private func outside() async {
+        let g = m.gallery, v = m.viewer, c = g.canvas!, fm = FileManager.default
+        l.setMode(.tiles); l.setGroup(.none); l.scope = "all"; l.clearSelection()
+        let own = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".local/share/ailurus/bamboo-pictures-mac/test/own"), away = own.deletingLastPathComponent().appendingPathComponent("away")
+        for f in [own, away] { try? fm.removeItem(at: f); try? fm.createDirectory(at: f, withIntermediateDirectories: true) }
+        let some = (0..<l.count).compactMap { l.picture($0) }.filter { $0.kind == "jpg" && $0.readable }.prefix(5)
+        for (n, p) in some.enumerated() { try? fm.copyItem(at: p.url, to: own.appendingPathComponent("own\(n).jpg")); try? fm.copyItem(at: p.url, to: away.appendingPathComponent("away\(n).jpg")) }
+        let before = l.total
+        l.addFolder(own); await until("a folder of our own") { !l.scanning && l.total == before + 5 }
+        l.scope = "folder:" + own.path; check(l.count == 5, "with five pictures"); await wait(0.3)
+        g.takeKeys(); key("\u{7f}", 51); await wait(0.3); check(l.count == 5 && g.pointed == .nothing, "Delete does nothing when no picture is pointed at")
+        l.star(1); let kept = l.picture(1)!.id
+        l.toggle(1, range: false); l.toggle(2, range: false); await picture("selected-trash")
+        let item = NSApp.mainMenu!.items.flatMap { $0.submenu?.items ?? [] }.first { $0.title == "Move to Trash" }!
+        check(m.validateMenuItem(item) && item.keyEquivalent == "\u{8}", "⌘⌫ is in the menu"); m.moveToTrash(nil)
+        await until("the selection goes to the Trash") { l.count == 3 }; check(l.selection.isEmpty && l.canUndo && m.state.noteUndo, "and can be undone"); await picture("trashed")
+        check(try! fm.contentsOfDirectory(atPath: own.path).count == 3, "the files are gone from the folder")
+        c.undo(nil); await until("Undo brings them back") { l.count == 5 }; check(l.index(of: kept).flatMap { l.picture($0) }?.starred == true, "with the star"); await wait(0.2)
+        check(try! fm.contentsOfDirectory(atPath: own.path).count == 5, "the files are back too")
+        l.star(l.index(of: kept))
+        v.open(1); await until("open") { !v.moving && v.sharp }
+        let first = v.model.picture!.id, next = l.picture(2)!.id
+        key("\u{7f}", 51); await until("Delete in the viewer") { l.count == 4 }; await wait(0.3); check(v.active && v.model.picture?.id == next && v.sharp, "the next picture takes its place"); await picture("viewer-trashed")
+        v.undo(nil); await until("and back") { l.count == 5 }; check(v.model.picture?.id == first, "Undo shows it again")
+
+        // Copying, on a pasteboard of our own
+        let board = NSPasteboard(name: .init("cz.red-panda.bamboo-pictures.test"))
+        m.copy(v.index, to: board); check((board.readObjects(forClasses: [NSURL.self]) as? [URL])?.map(\.path) == [v.model.picture!.path], "the file is copied")
+        await until("and the picture") { board.types?.contains(.png) == true }
+        let image = board.data(forType: .png).flatMap { NSBitmapImageRep(data: $0) }; check(image?.pixelsWide == v.model.picture!.width, "in its full size: \(image?.pixelsWide ?? 0)"); check(board.string(forType: .fileURL) != nil, "beside the file")
+        // Dragging out
+        var out: [URL] = []; PictureDrag.shared.asked = { out = $0 }
+        l.setPictureSize("fit"); key("0"); await wait(0.2)
+        func pull(_ view: NSView, _ p: CGPoint) { let q = view.convert(p, to: nil); mouse(.leftMouseDown, q); for n in 1...4 { mouse(.leftMouseDragged, CGPoint(x: q.x + 5 * Double(n), y: q.y)) }; mouse(.leftMouseUp, CGPoint(x: q.x + 20, y: q.y)) }
+        pull(v, CGPoint(x: 640, y: 400)); check(out.map(\.path) == [v.model.picture!.path] && !v.bare, "the open picture is dragged out: \(out)")
+        key("\u{1b}", 53); await until("closed") { !v.active }; await wait(0.3)
+        out = []; pull(c, middle(0)); check(out.count == 1 && !v.active, "a tile is dragged out"); l.selectAll(); out = []; pull(c, middle(0)); check(out.count == 5 && l.selection.count == 5, "with all that are selected"); l.clearSelection()
+        PictureDrag.shared.asked = nil
+        l.removeFolder(own.path)
+
+        // A picture from outside the library
+        let total = l.total, roots = l.roots
+        l.search = "nothing"; l.open(away.appendingPathComponent("away3.jpg"))
+        check(v.active && v.model.picture?.name == "away3.jpg" && l.search.isEmpty, "a picture from another folder opens at once"); await until("the others of its folder come") { l.count == 5 && v.sharp }
+        check(l.total == total && l.roots == roots && l.scope == "opened" && v.model.picture?.name == "away3.jpg", "the library stays as it was"); await picture("opened")
+        check(!m.menu(for: v.index!).items.map(\.title).contains("Add or Remove Star"), "without a star and albums"); key("s"); check(l.starredCount == 1, "S does nothing: \(l.starredCount)")
+        key("\u{1b}", 53); await until("closed") { !v.active }; await wait(0.3); await picture("opened-tiles")
+        let inside = l.roots[0]; l.scope = "all"; let known = l.picture(3)!; l.open(known.url); check(v.active && v.model.picture?.id == known.id && l.scope == "folder:" + known.folder && isUnder(l.scope.dropFirst(7) + "/x", inside), "a picture of the library opens in its folder: \(l.scope)")
+        key("\u{1b}", 53); await until("closed") { !v.active }
+        l.open(URL(fileURLWithPath: "/etc/hosts")); check(!v.active && !m.state.note.isEmpty, "what is no picture is refused: \(m.state.note)")
+        // A disk without a Trash asks first. BAMBOO_NO_TRASH=<folder there with one picture>
+        if let far = ProcessInfo.processInfo.environment["BAMBOO_NO_TRASH"] {
+            l.addFolder(URL(fileURLWithPath: far)); l.scope = "folder:" + far; await until("the far folder") { l.count == 1 && !l.scanning }
+            l.trash(0); await until("it asks") { m.window.attachedSheet != nil }; check(l.count == 1, "nothing is deleted yet"); if let s = m.window.attachedSheet { m.window.endSheet(s, returnCode: .alertFirstButtonReturn) }
+            await wait(0.5); check(l.count == 1 && fm.fileExists(atPath: l.picture(0)!.path), "Cancel keeps it"); let path = l.picture(0)!.path
+            l.trash(0); await until("it asks again") { m.window.attachedSheet != nil }; if let s = m.window.attachedSheet { m.window.endSheet(s, returnCode: .alertSecondButtonReturn) }
+            await until("a yes deletes it") { l.count == 0 }; check(!fm.fileExists(atPath: path), "for good"); l.removeFolder(far)
+        }
+        for f in [own, away] { try? fm.removeItem(at: f) }
     }
     private func shot(_ name: String, _ after: Double = 0.7, _ w: NSWindow? = nil) async {
         await wait(after)
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         p.arguments = ["-x", "-o", "-l\((w ?? m.window).windowNumber)", out.appendingPathComponent(name + ".png").path]
+        try? p.run()
+        while p.isRunning { await wait(0.02) }
+    }
+    private func front(_ name: String) async {
+        await wait(0.6)
+        let f = m.window.frame, p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-x", "-R\(Int(f.minX)),\(Int(NSScreen.screens[0].frame.height - f.maxY)),\(Int(f.width)),\(Int(f.height))", out.appendingPathComponent(name + ".png").path]
         try? p.run()
         while p.isRunning { await wait(0.02) }
     }

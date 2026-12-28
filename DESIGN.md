@@ -329,8 +329,15 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
 - List: the same gestures change the height of the rows and their pictures (David, 2026-12-28). It has a size of
   its own, 70 to 500 %, so the tiles keep theirs.
 - A mark on a tile only when something needs attention (backup failed).
-- Frosted glass uses the material of macOS. Windows and Linux get a solid dark or light background:
-  Linux has no common way to do it that works on every desktop. Windows 11 could come later.
+- Frosted glass uses the materials of macOS: `hudWindow` behind the pictures, `menu` behind the text of the panels. The
+  materials meant for this place (`underWindowBackground`, `sidebar`) are nearly solid. A thin dark or light veil lies on
+  the glass, because without it the text of a dark window could not be read above a white one. The glass also stays when
+  another window is in front. Settings > View has a slider for its transparency (David, 2026-12-28): 60 % is the usual
+  value, 0 is a solid window. It is off when Reduce Transparency is on in macOS.
+- When the viewer closes, the other pictures are there the whole time (David, 2026-12-28); only the open one moves.
+- Windows and Linux have a solid background so far. To be tried (David asked, 2026-12-28): Mica or Acrylic on Windows 11
+  22H2 and newer, the blur of the compositor on Linux (`ext-background-effect-v1`: Plasma 6.7, GNOME 51). Where the
+  system does not offer it, the background stays solid.
 - Windows and Linux: normal window header (David, 2026-12-28).
 - On the Mac, with no header, the window is moved by the empty part of the panel, and by the gap at the top edge.
 - Editor: neutral grey around the picture instead of glass, so colours are judged right.
@@ -440,3 +447,13 @@ All of these but AlternativeTo are for the Mac only. Windows and Linux need list
 - Dropbox on Linux: https://help.dropbox.com/installs/dropbox-desktop-app-for-linux
 - OneDrive on Linux: https://github.com/abraunegg/onedrive/
 - Google Drive on Linux: https://itsfoss.com/cloud-services-linux/
+
+## Opening, Trash, copying
+
+- A picture opened from the system shows in the viewer with the others of its folder. The folder is not added to the
+  library; a row in the panel with a plus adds it. A second start hands the picture over to the running app.
+- Delete moves to the Trash of the system, with Undo (also Ctrl/Cmd+Z). Star and albums come back with the picture.
+- Where a disk has no Trash (a network share on the Mac), the app asks before it deletes for good. There is no way back.
+- Copy puts the picture itself and its file on the clipboard. Dragging a picture out gives a copy, never moves the file.
+- No full screen on Windows and Linux: a maximised window is enough (David, 2026-12-28).
+- A `.dng` file is often a renamed JPEG. The content decides how it is read, not the name.

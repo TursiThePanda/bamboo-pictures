@@ -1,14 +1,40 @@
 import AppKit
 
-/// A part of the window that keeps the mouse for itself.
-class Plate: NSVisualEffectView {
+/// The frosted glass of the window. It stays glass when another window is in front, because pictures are often looked at
+/// next to another app. With Reduce Transparency on, macOS itself draws these materials solid.
+class Frost: NSVisualEffectView {
+    /// Behind pictures the lightest frost, behind text a denser one.
+    static let open = NSVisualEffectView.Material.hudWindow, text = NSVisualEffectView.Material.menu
+    private let veil = Veil()
+    /// 0 is a solid window, 1 the bare glass.
+    var clear = 0.0 { didSet { veil.alpha = material == Frost.text ? pow(1 - clear, 1.5) : 1 - clear } }
+    var veiled: Double { veil.alpha }
     init(_ m: NSVisualEffectView.Material) {
         super.init(frame: .zero)
         material = m
         blendingMode = .behindWindow
-        state = .followsWindowActiveState
+        state = .active
+        veil.wantsLayer = true
+        veil.autoresizingMask = [.width, .height]
+        addSubview(veil)
     }
     required init?(coder: NSCoder) { fatalError() }
+}
+
+/// Lies on the glass and says how much of it is seen. It also keeps the text readable when a white window is behind a
+/// dark one, or a dark window behind a light one.
+final class Veil: NSView {
+    var alpha = 1.0 { didSet { if alpha != oldValue { needsDisplay = true } } }
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        let night = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        layer?.backgroundColor = CGColor(gray: night ? 0.12 * alpha : 1 - 0.07 * alpha, alpha: alpha)
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// A part of the window that keeps the mouse for itself.
+class Plate: Frost {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     override func mouseDown(with e: NSEvent) {}
@@ -34,7 +60,7 @@ final class ViewerFilm: Plate {
     init(library: Library, thumbs: Thumbs) {
         self.library = library
         self.thumbs = thumbs
-        super.init(.underWindowBackground)
+        super.init(Frost.open)
         canvas.film = self
         scroll.documentView = canvas
         scroll.drawsBackground = false

@@ -17,6 +17,20 @@ final class Scan: @unchecked Sendable {
 
     static let never: Set<String> = ["@eaDir", "#recycle", "$RECYCLE.BIN", "System Volume Information"]
 
+    static let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey]
+    static func fresh(_ path: String, _ v: URLResourceValues) -> Picture {
+        let time = Int(((v.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000).rounded(.down)), birth = Int(((v.creationDate?.timeIntervalSince1970 ?? 0) * 1000).rounded(.down))
+        return Picture(path: path, modified: time, created: birth > 0 ? birth : time, bytes: v.fileSize ?? 0)
+    }
+    /// The pictures of one folder, without its subfolders. Not read yet.
+    static func inside(_ folder: String) -> [Picture] {
+        let all = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder, isDirectory: true), includingPropertiesForKeys: Array(keys))) ?? []
+        return all.compactMap { u in
+            guard !u.lastPathComponent.hasPrefix("._"), Metadata.suffixes.contains(u.pathExtension.lowercased()), let v = try? u.resourceValues(forKeys: keys), v.isRegularFile == true else { return nil }
+            return fresh((folder.hasSuffix("/") ? folder : folder + "/") + u.lastPathComponent, v)
+        }
+    }
+
     /// `found` gets new and changed pictures in batches.
     func run(found: @escaping @Sendable ([Picture]) -> Void) -> Result {
         var result = Result(), batch: [Picture] = []
@@ -34,18 +48,17 @@ final class Scan: @unchecked Sendable {
             out.deinitialize(); out.deallocate()
             if !stop { found(read) }
         }
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey]
         var todo = roots
         while let folder = todo.popLast(), !stop {
             // A folder that cannot be read (a disk that is not connected): what is inside stays as it was.
-            guard let entries = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder, isDirectory: true), includingPropertiesForKeys: Array(keys)) else {
+            guard let entries = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder, isDirectory: true), includingPropertiesForKeys: Array(Self.keys)) else {
                 result.skipped.append(folder)
                 continue
             }
             for entry in entries {
                 let name = entry.lastPathComponent
                 if name.hasPrefix(".") { continue }
-                guard let v = try? entry.resourceValues(forKeys: keys), v.isSymbolicLink != true else { continue }
+                guard let v = try? entry.resourceValues(forKeys: Self.keys), v.isSymbolicLink != true else { continue }
                 let path = folder.hasSuffix("/") ? folder + name : folder + "/" + name
                 if v.isDirectory == true {
                     if !Self.never.contains(name) && !name.hasSuffix(".photoslibrary") { todo.append(path) }
@@ -53,13 +66,12 @@ final class Scan: @unchecked Sendable {
                 }
                 guard v.isRegularFile == true, Metadata.suffixes.contains(entry.pathExtension.lowercased()) else { continue }
                 result.seen.insert(path)
-                let time = Int(((v.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000).rounded(.down)), size = v.fileSize ?? 0
-                let birth = Int(((v.creationDate?.timeIntervalSince1970 ?? 0) * 1000).rounded(.down)), made = birth > 0 ? birth : time
-                if let k = known[path], k.modified == time, k.bytes == size {
-                    if k.created != made { result.created[k.id] = made }
+                let p = Self.fresh(path, v)
+                if let k = known[path], k.modified == p.modified, k.bytes == p.bytes {
+                    if k.created != p.created { result.created[k.id] = p.created }
                     continue
                 }
-                batch.append(Picture(path: path, modified: time, created: made, bytes: size))
+                batch.append(p)
                 if batch.count >= 200 { send() }
             }
         }
