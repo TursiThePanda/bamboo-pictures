@@ -69,7 +69,9 @@ private final class Tabs: NSTabViewController {
     override func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
         super.tabView(tabView, didSelect: item)
         view.window?.title = item?.label ?? ""
-        fit(animated: true)
+        // Drawing a tab for the first time takes longer than the animation, which would then be over before it is seen.
+        view.window?.displayIfNeeded()
+        DispatchQueue.main.async { [weak self] in self?.fit(animated: true) }
     }
     override func viewWillAppear() {
         super.viewWillAppear()

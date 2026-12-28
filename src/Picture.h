@@ -18,6 +18,11 @@ struct Picture {
 
     double aspect() const { return width > 0 && height > 0 ? double(width) / height : 1.0; }
     QString name() const { return path.section(QLatin1Char('/'), -1); }
+    QString kind() const
+    {
+        const QString s = path.section(QLatin1Char('.'), -1).toLower();
+        return s == u"jpeg" ? QStringLiteral("jpg") : s == u"tif" ? QStringLiteral("tiff") : s == u"heif" ? QStringLiteral("heic") : s;
+    }
     QString folder() const { return path.section(QLatin1Char('/'), 0, -2); }
 };
 

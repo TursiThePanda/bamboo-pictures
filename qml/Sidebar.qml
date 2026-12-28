@@ -8,7 +8,7 @@ Rectangle {
     signal askSettings()
     signal made(int id)
     signal dropped()
-    readonly property bool typing: search.activeFocus || naming !== null
+    readonly property bool typing: search.activeFocus || filters.visible || naming !== null
     // The name being typed: { parent, rename } where rename is the album's id or 0
     property var naming: null
     color: Theme.panel
@@ -84,14 +84,31 @@ Rectangle {
         TextField {
             id: search
             width: parent.width; height: 30
-            leftPadding: 32; rightPadding: 28; topPadding: 0; bottomPadding: 0; verticalAlignment: Text.AlignVCenter
+            leftPadding: 32; rightPadding: search.text !== "" ? 56 : 32; topPadding: 0; bottomPadding: 0; verticalAlignment: Text.AlignVCenter
             placeholderText: qsTr("Search"); placeholderTextColor: Theme.dim; color: Theme.ink; font.pixelSize: 13
             background: Rectangle { radius: 8; color: Theme.field; border { width: search.activeFocus ? 2 : 0; color: Theme.accent } }
             onTextChanged: wait.restart()
             Keys.onEscapePressed: { text = ""; focus = false; root.library.search = "" }
             Timer { id: wait; interval: 120; onTriggered: root.library.search = search.text }
             Glyph { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 14; name: "search"; color: Theme.dim }
-            IconButton { visible: search.text !== ""; anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter } implicitWidth: 24; implicitHeight: 24; corner: 6; glyph: "close"; glyphSize: 11; ink: Theme.ink; tip: qsTr("Clear search"); onClicked: { search.text = ""; root.library.search = "" } }
+            IconButton { visible: search.text !== ""; anchors { right: parent.right; rightMargin: 30; verticalCenter: parent.verticalCenter } implicitWidth: 24; implicitHeight: 24; corner: 6; glyph: "close"; glyphSize: 11; ink: Theme.ink; tip: qsTr("Clear search"); onClicked: { search.text = ""; root.library.search = "" } }
+            IconButton {
+                id: narrow
+                objectName: "filters"
+                readonly property bool on: root.library.filters > 0
+                anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter }
+                implicitWidth: 24; implicitHeight: 24; corner: 6; glyph: "filter"; glyphSize: 14
+                ink: on ? Theme.accentInk : Theme.ink; fill: on ? Theme.accent : filters.visible ? Theme.chosen : "transparent"; tip: qsTr("Filters")
+                onClicked: filters.visible ? filters.close() : filters.open()
+                FilterPopup { id: filters; library: root.library; y: narrow.height + 8; closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent }
+            }
+        }
+        // A filter that was forgotten would look like lost pictures.
+        Item {
+            visible: root.library.filters > 0
+            width: parent.width; height: 24
+            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; color: Theme.ink; font.pixelSize: 12; text: root.library.filters === 1 ? qsTr("1 filter is on") : qsTr("%1 filters are on").arg(root.library.filters) }
+            IconButton { objectName: "noFilters"; anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter } implicitWidth: 24; implicitHeight: 24; corner: 6; glyph: "close"; glyphSize: 11; ink: Theme.ink; tip: qsTr("Clear filters"); onClicked: root.library.filter = {} }
         }
         Row {
             width: parent.width; spacing: 6

@@ -264,7 +264,7 @@ Bamboo Files.
 
 Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (private to David).
 
-- Left panel, top to bottom: search, view switch, Group by, All Pictures and Starred, Albums,
+- Left panel, top to bottom: search, view switch with the order button, All Pictures and Starred, Albums,
   Favourites, Storage (network and clouds), Immich, Devices, Settings. Sections fold, Settings stays in
   sight. The same on all systems; on the Mac the window buttons are at its top.
 - Views: Tiles (default), Squares, List, Film strip (David, 2026-12-28). The panel can be hidden.
@@ -317,6 +317,13 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
   because network folders do not report changes made elsewhere. "Look for New Pictures" is shown only when this is off.
 - Linux and Windows: a notch of the wheel moves a fifth of the window, up to six times that when it turns fast
   (David found the plain Qt step too slow, 2026-12-28).
+- One button next to the view switch holds the order: sort by date taken, created or modified, added to the library,
+  name, size, kind or dimensions; ascending or descending; Group by; Include subfolders (David, 2026-12-28). Choosing a
+  key turns it the usual way: names and kinds up, the rest down. Groups go by date also when the sorting does not;
+  the chosen order then holds inside each group. Rights, owner and group of Bamboo Files are left out: no use for photos.
+- Filters are a button in the search field: date taken, file size, resolution, kind, camera, shape, starred only.
+  While any is on, a line under the field says so and turns them off. They are not kept after the app closes, so
+  pictures do not seem lost the next day.
 - Settings stay a window of their own. On the Mac it is as tall as the tab, on Windows and Linux both tabs have one
   height (David, 2026-12-28).
 - List: the same gestures change the height of the rows and their pictures (David, 2026-12-28). It has a size of

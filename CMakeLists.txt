@@ -12,6 +12,7 @@ qt_standard_project_setup(REQUIRES 6.8)
 
 add_library(core STATIC
   src/Picture.h
+  src/Filter.h src/Filter.cpp
   src/Grouping.h src/Grouping.cpp
   src/TileLayout.h src/TileLayout.cpp
   src/Metadata.h src/Metadata.cpp
@@ -35,7 +36,7 @@ qt_add_qml_module(bamboo-pictures
   SOURCES src/Library.h src/Library.cpp src/Glyphs.h src/Glyphs.cpp
   QML_FILES qml/Main.qml qml/Sidebar.qml qml/NavRow.qml qml/SectionHeader.qml qml/Gallery.qml qml/Tile.qml
             qml/Viewer.qml qml/Glyph.qml qml/IconButton.qml qml/TextButton.qml qml/Picture.qml
-            qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/Theme.qml qml/ActionMenu.qml qml/MenuRow.qml qml/OrderMenu.qml qml/Toggle.qml)
+            qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/Theme.qml qml/ActionMenu.qml qml/MenuRow.qml qml/OrderMenu.qml qml/FilterPopup.qml qml/Toggle.qml)
 qt_add_shaders(bamboo-pictures "shaders" PREFIX "/" FILES shaders/picture.frag)
 qt_add_resources(bamboo-pictures "assets" PREFIX "/" FILES assets/bamboo-pictures.png)
 target_link_libraries(bamboo-pictures PRIVATE core Qt6::QuickControls2 Qt6::Svg)

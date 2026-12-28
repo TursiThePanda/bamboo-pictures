@@ -7,6 +7,7 @@ final class WindowState: ObservableObject {
     struct Naming: Equatable { var parent: Int; var rename = 0; var text = "" }
     @Published var naming: Naming?
     @Published var searchFocus = 0
+    @Published var filtering = false
     @Published var note = ""
     @Published var albumsOpen = true
     @Published var foldersOpen = true
@@ -101,6 +102,68 @@ struct OrderMenu: View {
     }
 }
 
+/// Narrows what is shown. Works as it is typed.
+struct FilterForm: View {
+    @ObservedObject var library: Library
+    @State private var kinds: [String] = []
+    @State private var cameras: [String] = []
+    private static let box = 84.0
+
+    var body: some View {
+        let wrong = library.limits.wrong
+        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 9) {
+            range("Taken", $library.filter.from, $library.filter.to, "", wrong.contains("from"), wrong.contains("to"))
+            GridRow {
+                Color.clear.frame(width: 1, height: 1)
+                Text("2024, 2024-07 or 2024-07-15").font(.system(size: 11)).foregroundStyle(wrong.contains("from") || wrong.contains("to") ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+            }
+            range("File size", $library.filter.minSize, $library.filter.maxSize, "MB", wrong.contains("minSize"), wrong.contains("maxSize"))
+            range("Resolution", $library.filter.minMp, $library.filter.maxMp, "MP", wrong.contains("minMp"), wrong.contains("maxMp"))
+            pick("Kind", $library.filter.kind, kinds) { $0.uppercased() }
+            pick("Camera", $library.filter.camera, cameras) { $0 }
+            pick("Shape", $library.filter.shape, ["landscape", "portrait", "square"]) { $0.capitalized }
+            GridRow {
+                Text("Starred only").foregroundStyle(.secondary)
+                Toggle("Starred only", isOn: $library.filter.starred).toggleStyle(.switch).controlSize(.mini).labelsHidden()
+            }
+            Divider()
+            HStack {
+                Text(library.count == 1 ? "1 picture" : "\(library.count) pictures").foregroundStyle(.secondary).monospacedDigit()
+                Spacer()
+                Button("Clear Filters") { library.filter = Filter() }.disabled(library.filter == Filter())
+            }
+            .gridCellColumns(2)
+        }
+        .font(.system(size: 13)).padding(16).frame(width: 330).presentationBackground(.thickMaterial)
+        .onAppear { kinds = library.present(\.kind); cameras = library.present(\.camera) }
+    }
+    private func range(_ name: String, _ low: Binding<String>, _ high: Binding<String>, _ unit: String, _ lowWrong: Bool, _ highWrong: Bool) -> some View {
+        GridRow {
+            Text(name).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                field("from", name + " from", low, lowWrong)
+                Text("–").foregroundStyle(.secondary).frame(width: 8)
+                field("to", name + " to", high, highWrong)
+                Text(unit).foregroundStyle(.secondary).frame(width: 24, alignment: .leading)
+            }
+        }
+    }
+    private func field(_ hint: String, _ label: String, _ text: Binding<String>, _ wrong: Bool) -> some View {
+        TextField(hint, text: text).textFieldStyle(.roundedBorder).frame(width: Self.box).overlay { if wrong { RoundedRectangle(cornerRadius: 6).strokeBorder(.red, lineWidth: 1.5) } }.accessibilityLabel(label)
+    }
+    private func pick(_ name: String, _ value: Binding<String>, _ all: [String], _ show: @escaping (String) -> String) -> some View {
+        GridRow {
+            Text(name).foregroundStyle(.secondary)
+            Picker(name, selection: value) {
+                Text("Any").tag("")
+                Divider()
+                ForEach(all, id: \.self) { Text(verbatim: show($0)).tag($0) }
+            }
+            .buttonSizing(.flexible).labelsHidden().frame(width: 2 * Self.box + 20)     // as wide as two fields and the dash
+        }
+    }
+}
+
 struct Panel: View {
     @ObservedObject var library: Library
     @ObservedObject var state: WindowState
@@ -116,8 +179,23 @@ struct Panel: View {
                     if !library.search.isEmpty {
                         Button { library.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).help("Clear Search").accessibilityLabel("Clear Search")
                     }
+                    Button { state.filtering.toggle() } label: {
+                        Image(systemName: library.limits.active > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                            .foregroundStyle(library.limits.active > 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("Filters").accessibilityLabel("Filters")
+                    .popover(isPresented: $state.filtering, arrowEdge: .bottom) { FilterForm(library: library) }
                 }
                 .padding(.horizontal, 9).frame(height: 30).background(RoundedRectangle(cornerRadius: 9).fill(.primary.opacity(0.07)))
+                // A filter that was forgotten would look like lost pictures.
+                if library.limits.active > 0 {
+                    HStack {
+                        Text(library.limits.active == 1 ? "1 filter is on" : "\(library.limits.active) filters are on").font(.system(size: 12))
+                        Spacer()
+                        Button { library.filter = Filter() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).help("Clear Filters").accessibilityLabel("Clear Filters")
+                    }
+                    .padding(.horizontal, 9)
+                }
                 HStack(spacing: 6) {
                     Picker("View", selection: Binding(get: { library.mode }, set: { library.setMode($0) })) {
                         Image(systemName: "rectangle.3.group").help("Tiles").accessibilityLabel("Tiles").tag(TileLayout.Mode.tiles)
@@ -253,11 +331,12 @@ struct EmptyNote: View {
         if !library.problem.isEmpty { return "The library cannot be opened" }
         if library.roots.isEmpty { return "Add a folder with pictures" }
         if library.scanning && library.total == 0 { return "Reading pictures…" }
-        return library.search.isEmpty ? "No pictures here" : "Nothing found"
+        return library.search.isEmpty && library.limits.active == 0 ? "No pictures here" : "Nothing found"
     }
     private var text: String {
         if !library.problem.isEmpty { return library.problem }
         if library.roots.isEmpty { return "Pictures stay where they are. Bamboo Pictures only remembers them." }
+        if library.limits.active > 0 { return "Filters are on. They are in the search field." }
         if library.search.isEmpty && library.scope.hasPrefix("folder:") && !library.settings.subfolders { return "Pictures in its subfolders are left out. Include Subfolders is in the menu Sort and Group." }
         return library.search.isEmpty && library.scopeAlbum != 0 ? "Select pictures and choose Add to Album." : ""
     }

@@ -211,6 +211,26 @@ do {
     print("50,000 pictures: " + times.joined(separator: ", "))
 }
 
+// Filters. The same cases as in ../tests/core_tests.cpp.
+for c in ["2024|2024-01-01|2024-12-31", "2024-02|2024-02-01|2024-02-29", "2024-12|2024-12-01|2024-12-31", "2024-07-15|2024-07-15|2024-07-15", "15. 7. 2024|2024-07-15|2024-07-15", "7/2024|2024-07-01|2024-07-31", " 2024 |2024-01-01|2024-12-31", "2023-02-29||", "24||", "yesterday||", "2024-07-15-3||", "-2024||"] {
+    let p = c.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+    same(Filter.date(p[0], end: false).map { Grouping.day($0).iso } ?? "", p[1])
+    same(Filter.date(p[0], end: true).map { Grouping.day($0).iso } ?? "", p[2])
+}
+same(Filter.date("2024-07-15", end: true)! - Filter.date("2024-07-15", end: false)!, 86_399_999)
+same(Filter.number("2,5"), 2.5); same(Filter.number("-1"), nil); same(Filter.number("nan"), nil); same(Filter.number("x"), nil)
+do {
+    let p = Picture(path: "/a/b.JPEG", camera: "Pixel 9", bytes: 2_500_000, width: 4000, height: 3000, taken: ms(2024, 7, 15))
+    func passes(_ change: (inout Filter) -> Void) -> Bool { var f = Filter(); change(&f); return f.limits.passes(p) }
+    check(passes { $0.from = "2024"; $0.to = "2024" } && !passes { $0.from = "2025" } && !passes { $0.to = "2024-06" }, "by date")
+    check(passes { $0.minSize = "2,5"; $0.maxSize = "2.5" } && !passes { $0.minSize = "3" } && !passes { $0.maxSize = "2" }, "by size")
+    check(passes { $0.minMp = "12"; $0.maxMp = "12" } && !passes { $0.minMp = "13" } && !passes { $0.maxMp = "11" }, "by resolution")
+    check(passes { $0.kind = "jpg"; $0.camera = "Pixel 9"; $0.shape = "landscape" } && !passes { $0.kind = "png" } && !passes { $0.camera = "Pixel" } && !passes { $0.shape = "portrait" }, "by kind, camera and shape")
+    check(!passes { $0.starred = true }, "by star")
+    var f = Filter(); f.from = "soon"; f.minSize = "1"; f.shape = "square"
+    same(f.limits.active, 2); same(f.limits.wrong, ["from"])
+}
+
 // Sorting
 do {
     let pics = folder("sort"), data = folder("sort-data")
@@ -234,6 +254,7 @@ do {
     picture(pics.appendingPathComponent("img 9a.png")); l.setSort(.name); until { l.total == 4 }
     same(names(), ["Img 2.png", "img 9.jpg", "img 9a.png", "img 10.png"])
     l.setSort(.added); same(names().first, "img 9a.png")
+    same(l.present(\.kind), ["jpg", "png"]); l.filter.kind = "jpg"; same(names(), ["img 9.jpg"]); l.filter = Filter(); same(l.count, 4)
     // An index from before the date of creation was kept gets it at the next look, without reading the pictures again.
     l.stop()
     var db: OpaquePointer?

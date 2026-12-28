@@ -1,4 +1,5 @@
 #pragma once
+#include "Filter.h"
 #include "Grouping.h"
 #include "Picture.h"
 #include "Store.h"
@@ -26,6 +27,9 @@ class Library : public QObject
     QML_UNCREATABLE("made in main.cpp")
     Q_PROPERTY(QString scope READ scope WRITE setScope NOTIFY scopeChanged)
     Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY scopeChanged)
+    Q_PROPERTY(QVariantMap filter READ filter WRITE setFilter NOTIFY filterChanged) // fields as in Filter.h
+    Q_PROPERTY(int filters READ filters NOTIFY filterChanged) // how many narrow something
+    Q_PROPERTY(QStringList wrongFilters READ wrongFilters NOTIFY filterChanged)
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY viewChanged)
     Q_PROPERTY(QString group READ group WRITE setGroup NOTIFY viewChanged)
     Q_PROPERTY(QString sort READ sort WRITE setSort NOTIFY viewChanged) // taken, created, modified, added, name, size, kind or dimensions
@@ -70,6 +74,11 @@ public:
     void setScope(const QString &s);
     QString search() const { return m_search; }
     void setSearch(const QString &s);
+    QVariantMap filter() const { return m_fields; }
+    void setFilter(const QVariantMap &f);
+    int filters() const { return m_filter.active(); }
+    QStringList wrongFilters() const { return m_filter.wrong(); }
+    Q_INVOKABLE QStringList present(const QString &what) const; // each kind or camera of the library once
     QString mode() const { return m_mode; }
     void setMode(const QString &m);
     QString group() const { return m_group; }
@@ -157,6 +166,7 @@ public:
 
 signals:
     void scopeChanged();
+    void filterChanged();
     void viewChanged();
     void themeChanged();
     void wheelChanged();
@@ -199,6 +209,8 @@ private:
 
     QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_sort, m_theme, m_wheel, m_pictureSize;
     bool m_viewerFilm = false, m_subfolders = true, m_autoLook = true, m_ascending = false;
+    QVariantMap m_fields;
+    Filter m_filter;
     TileLayout::Input m_in;
     TileLayout m_layout;
     std::vector<int> m_shown; // positions in m_all

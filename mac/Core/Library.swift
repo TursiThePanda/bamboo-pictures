@@ -56,6 +56,13 @@ final class Library: ObservableObject {
     @Published var scope = "all" { didSet { if scope != oldValue { anchor = 0; clearSelection(); refresh(); scopeChanged.send() } } }
     @Published var search = "" { didSet { if search != oldValue { refresh(); scopeChanged.send() } } }
 
+    @Published var filter = Filter() { didSet { if filter != oldValue { limits = filter.limits; refresh(); scopeChanged.send() } } }
+    private(set) var limits = Filter.Limits()
+    /// Each kind or camera of the library once.
+    func present(_ what: KeyPath<Picture, String>) -> [String] {
+        Set(all.indices.filter { inRoots[$0] && !all[$0].missing }.map { all[$0][keyPath: what] }).filter { !$0.isEmpty }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
     init(data: URL, reader: ImageReading) {
         self.data = data
         self.reader = reader
@@ -119,10 +126,10 @@ final class Library: ObservableObject {
     private func refresh() {
         let album: Set<Int>? = scope.hasPrefix("album:") ? albumAndInside(scopeAlbum).reduce(into: []) { $0.formUnion(inAlbum[$1] ?? []) } : nil
         let folder = scope.hasPrefix("folder:") ? String(scope.dropFirst(7)) : nil
-        let starred = scope == "starred", inside = settings.subfolders
+        let starred = scope == "starred", limits = limits, inside = settings.subfolders
         let words = search.split(whereSeparator: \.isWhitespace).map { Self.fold(String($0)) }.filter { !$0.isEmpty }
         shown = all.indices.filter { i in
-            guard inRoots[i], !all[i].missing else { return false }
+            guard inRoots[i], !all[i].missing, limits.passes(all[i]) else { return false }
             if starred && !all[i].starred { return false }
             if let album, !album.contains(all[i].id) { return false }
             if let folder, !(inside ? isUnder(all[i].path, folder) : all[i].folder == folder) { return false }

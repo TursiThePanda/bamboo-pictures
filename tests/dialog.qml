@@ -5,14 +5,15 @@ Item {
     id: t
     required property var app
     property int step: 0
-    property int failed: 0
-    function check(what) { const c = shots.saveDialog("shot-dialog" + step + ".png"); const ok = c.startsWith("KDE") || c.startsWith("KFile") || c === "Windows dialog"; console.info((ok ? "ok    " : "FAIL  ") + what + ": " + (c || "no dialog of the desktop")); if (!ok) ++failed }
+    // The first dialog after a start of the system takes its time, so it gets up to twelve seconds.
     Timer {
-        interval: 1800; running: true; repeat: true
+        interval: 1500; running: true; repeat: true
         onTriggered: {
-            if (t.step === 0) t.app.askFolder()
-            else { t.check("the folder dialog is the system's"); console.info(t.failed ? "FAILED " + t.failed : "ALL PASSED"); Qt.exit(t.failed) }
-            ++t.step
+            if (t.step++ === 0) return t.app.askFolder()
+            const c = shots.saveDialog("shot-dialog.png"), ok = c.startsWith("KDE") || c.startsWith("KFile") || c === "Windows dialog"
+            if (!ok && t.step < 9) return
+            console.info((ok ? "ok    " : "FAIL  ") + "the folder dialog is the system's: " + (c || "no dialog of the desktop"))
+            console.info(ok ? "ALL PASSED" : "FAILED 1"); Qt.exit(ok ? 0 : 1)
         }
     }
 }

@@ -198,6 +198,14 @@ final class WindowTest {
         if CGPreflightScreenCaptureAccess() { m.window.alphaValue = 1; await shot("real-no-subfolders"); m.state.albumsOpen = false; await shot("real-albums-closed"); m.state.albumsOpen = true; m.window.alphaValue = 0 }
         l.setSubfolders(true); check(l.count == deep && l.folderRows.first?.count == deep, "and with them again"); l.scope = "all"
         l.setSort(.name); check(l.count > 0 && l.picture(0)!.name.localizedStandardCompare(l.picture(l.count - 1)!.name) != .orderedDescending, "sorted by name"); l.setSort(.modified); l.setMode(.list); await picture("list-modified"); l.setMode(.tiles); l.setSort(.taken)
+        l.scope = "all"; let everything = l.count; l.filter.shape = "portrait"; check(l.count > 0 && l.count < everything && l.limits.active == 1, "only portraits: \(l.count) of \(everything)")
+        l.filter.from = "20"; check(l.limits.wrong == ["from"] && l.limits.active == 1, "half a date is marked and hides nothing"); await picture("filter-on")
+        if CGPreflightScreenCaptureAccess() {
+            m.window.alphaValue = 1; m.state.filtering = true; await wait(0.6)
+            if let pop = NSApp.windows.first(where: { $0 !== m.window && $0.isVisible && String(describing: type(of: $0)).contains("Popover") }) { await shot("real-filters", 0.3, pop) } else { check(false, "the filters open") }
+            m.state.filtering = false; await wait(0.4); m.window.alphaValue = 0
+        }
+        l.filter = Filter(); check(l.count == everything, "and all again")
         // Settings
         let w = m.settings
         w.window.alphaValue = 0
@@ -205,7 +213,7 @@ final class WindowTest {
         w.window.orderBack(nil)
         let tall = w.window.frame.height
         w.window.alphaValue = 1; await shot("settings-view", 0.3, w.window); w.select(1)
-        var heights: [Double] = []; for _ in 0..<16 { heights.append(w.window.frame.height); await wait(0.02) }
+        var heights: [Double] = []; for _ in 0..<30 { heights.append(w.window.frame.height); await wait(0.02) }
         check(Set(heights.filter { abs($0 - heights[0]) > 2 && abs($0 - w.window.frame.height) > 2 }).count >= 3, "the height changes smoothly: \(heights)"); await shot("settings-folders", 0.8, w.window); w.window.alphaValue = 0
         let top = w.window.frame.maxY; w.select(0); await wait(0.5); check(w.window.frame.height == tall && abs(w.window.frame.maxY - top) < 1, "and back, the top edge stays: \(w.window.frame.height) of \(tall)"); w.select(1); await wait(0.5)
         check(w.window.frame.width == SettingsWindow.width && tall > 250 && w.window.frame.height != tall, "the window is as tall as the tab: \(tall) \(w.window.frame)")

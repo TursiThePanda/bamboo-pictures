@@ -120,6 +120,13 @@ TestCase {
         pick("Group by"); wait(300); shot("order-groups"); pick("Month"); check(lib.group === "month" && lib.headingCount > 0, "grouped from the menu inside: " + lib.group); lib.group = "none"
         mouseClick(app.contentItem, app.width - 20, app.height - 20); wait(200); lib.clearSelection(); check(!app.viewer.active, "a click beside the menu only closes it")
         wait(200)
+        const narrow = named(app.sidebar, "filters"); mouseClick(narrow, 12, 12); wait(300); shot("filters-empty")
+        for (const k of [Qt.Key_2, Qt.Key_0, Qt.Key_2]) keyClick(k)
+        wait(100); check(lib.filters === 0 && lib.wrongFilters.length === 1 && lib.count === lib.total, "half a date is marked and hides nothing"); shot("filters-wrong")
+        lib.filter = { shape: "portrait" }; wait(100); const upright = lib.count; check(upright > 0 && upright < lib.total && lib.filters === 1, "only portraits: " + upright)
+        const only = named(app.Overlay.overlay, "filter-starred"); const fits = i => { let far = 0; for (const c of i.children ?? []) if (c.visible) far = Math.max(far, c.x + c.width, c.x + fits(c)); return far }; const edge = n => { const i = named(app.Overlay.overlay, "filter-" + n); return i.mapToItem(only.parent, i.width, 0).x }; check(["maxSize", "maxMp", "kind", "camera", "shape"].every(n => edge(n) === edge("to")), "fields and choices end at one line: " + ["to", "maxSize", "maxMp", "kind", "camera", "shape"].map(edge)); check(fits(only.parent) <= only.parent.width + 0.5, "nothing sticks out of the filters: " + fits(only.parent) + " of " + only.parent.width); mouseClick(only, only.width - 15, 12); wait(100); check(lib.filters === 2 && lib.count <= upright, "and only starred ones: " + lib.count); shot("filters")
+        mouseClick(app.contentItem, app.width - 20, app.height - 20); wait(300); shot("filters-on"); check(!app.viewer.active && lib.filters === 2, "a click beside closes the filters and they stay on")
+        mouseClick(named(app.sidebar, "noFilters"), 12, 12); wait(150); check(lib.filters === 0 && lib.count === lib.total, "the cross turns them off"); lib.clearSelection()
         app.sidebar.find(); wait(50); for (const k of [Qt.Key_P, Qt.Key_1]) keyClick(k)
         for (let n = 0; n < 40 && lib.search === ""; ++n) wait(50)
         check(lib.count > 0 && lib.count < lib.total, "search: " + lib.count + " for " + lib.search + ", keys go to " + app.activeFocusItem + ", active " + app.active); key(Qt.Key_Escape); check(lib.count === lib.total, "Escape clears the search")

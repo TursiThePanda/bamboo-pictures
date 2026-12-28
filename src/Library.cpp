@@ -38,12 +38,6 @@ static bool under(const QString &path, const QString &folder)
     return path.size() > folder.size() && path.startsWith(folder) && (folder.endsWith(u'/') || path[folder.size()] == u'/');
 }
 
-static QString kind(const Picture &p)
-{
-    const QString s = p.path.section(u'.', -1).toLower();
-    return s == u"jpeg" ? QStringLiteral("jpg") : s == u"tif" ? QStringLiteral("tiff") : s == u"heif" ? QStringLiteral("heic") : s;
-}
-
 Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), m_data(dataFolder)
 {
     QDir().mkpath(dataFolder);
@@ -147,6 +141,27 @@ void Library::setSearch(const QString &s)
     emit scopeChanged();
 }
 
+void Library::setFilter(const QVariantMap &f)
+{
+    if (f == m_fields) return;
+    m_fields = f;
+    m_filter = Filter(f);
+    refresh();
+    emit filterChanged();
+    emit scopeChanged();
+}
+
+QStringList Library::present(const QString &what) const
+{
+    QSet<QString> found;
+    for (const Picture &p : m_all)
+        if (visible(p)) found.insert(what == u"kind" ? p.kind() : p.camera);
+    found.remove(QString());
+    QStringList out(found.begin(), found.end());
+    out.sort(Qt::CaseInsensitive);
+    return out;
+}
+
 void Library::refresh()
 {
     QSet<int> album;
@@ -163,7 +178,7 @@ void Library::refresh()
         if (starred && !p.starred) continue;
         if (byAlbum && !album.contains(p.id)) continue;
         if (!folder.isEmpty() && !(m_subfolders ? under(p.path, folder) : p.folder() == folder)) continue;
-        if (!visible(p)) continue;
+        if (!visible(p) || !m_filter.passes(p)) continue;
         if (!words.isEmpty()) {
             const QDate d = QDateTime::fromMSecsSinceEpoch(p.taken, QTimeZone::UTC).date();
             const QString text = p.path + u' ' + p.camera + u' ' + d.toString(Qt::ISODate) + u' ' + QLocale(QLocale::English).toString(d, QStringLiteral("d MMMM yyyy"));
@@ -202,7 +217,7 @@ void Library::order()
     }
     QMap<QString, int> suffix;
     if (kinds) {
-        for (int i : m_shown) suffix.insert(kind(m_all[i]), 0);
+        for (int i : m_shown) suffix.insert(m_all[i].kind(), 0);
         int n = 0;
         for (int &v : suffix) v = n++;
     }
@@ -212,7 +227,7 @@ void Library::order()
         const Picture &p = m_all[i];
         const qint64 when = moment(p);
         const qint64 key = dates ? when : m_sort == u"added" ? p.id : m_sort == u"size" ? p.bytes : m_sort == u"dimensions" ? qint64(p.width) * p.height
-                         : kinds ? suffix.value(kind(p)) : name[i];
+                         : kinds ? suffix.value(p.kind()) : name[i];
         items.push_back({Grouping::key(when, g), key, kinds ? name[i] : 0, i});
     }
     std::sort(items.begin(), items.end(), [&](const Item &a, const Item &b) {

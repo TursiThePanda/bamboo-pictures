@@ -190,6 +190,31 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(l.total(), 2, 8000);
     }
 
+    // The same cases as in ../mac/Tests/main.swift.
+    void filters()
+    {
+        for (const QString c : {"2024|2024-01-01|2024-12-31", "2024-02|2024-02-01|2024-02-29", "2024-12|2024-12-01|2024-12-31", "2024-07-15|2024-07-15|2024-07-15", "15. 7. 2024|2024-07-15|2024-07-15", "7/2024|2024-07-01|2024-07-31", " 2024 |2024-01-01|2024-12-31", "2023-02-29||", "24||", "yesterday||", "2024-07-15-3||", "-2024||"}) {
+            const QStringList p = c.split('|');
+            const auto day = [&](bool end) { const auto d = Filter::date(p[0], end); return d ? QDateTime::fromMSecsSinceEpoch(*d, QTimeZone::UTC).date().toString(Qt::ISODate) : QString(); };
+            QCOMPARE(day(false), p[1]);
+            QCOMPARE(day(true), p[2]);
+        }
+        QCOMPARE(*Filter::date("2024-07-15", true) - *Filter::date("2024-07-15", false), 86399999);
+        QCOMPARE(*Filter::number("2,5"), 2.5);
+        for (const char *n : {"-1", "nan", "x"}) QVERIFY(!Filter::number(n));
+        Picture p;
+        p.path = "/a/b.JPEG"; p.camera = "Pixel 9"; p.bytes = 2500000; p.width = 4000; p.height = 3000; p.taken = ms(2024, 7, 15);
+        const auto passes = [&](const QVariantMap &f) { return Filter(f).passes(p); };
+        QVERIFY(passes({{"from", "2024"}, {"to", "2024"}}) && !passes({{"from", "2025"}}) && !passes({{"to", "2024-06"}}));
+        QVERIFY(passes({{"minSize", "2,5"}, {"maxSize", "2.5"}}) && !passes({{"minSize", "3"}}) && !passes({{"maxSize", "2"}}));
+        QVERIFY(passes({{"minMp", "12"}, {"maxMp", "12"}}) && !passes({{"minMp", "13"}}) && !passes({{"maxMp", "11"}}));
+        QVERIFY(passes({{"kind", "jpg"}, {"camera", "Pixel 9"}, {"shape", "landscape"}}));
+        QVERIFY(!passes({{"kind", "png"}}) && !passes({{"camera", "Pixel"}}) && !passes({{"shape", "portrait"}}) && !passes({{"starred", true}}));
+        const Filter f({{"from", "soon"}, {"minSize", "1"}, {"shape", "square"}});
+        QCOMPARE(f.active(), 2);
+        QCOMPARE(f.wrong(), QStringList("from"));
+    }
+
     void sorting()
     {
         QTemporaryDir pics, data;
