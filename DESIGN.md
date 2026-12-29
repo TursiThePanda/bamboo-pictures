@@ -15,8 +15,7 @@ of Bamboo Files, not a replacement for its picture viewer.
 - The Mac version is native, in Swift, as Bamboo Files. The Qt version is for Windows and Linux.
 - Technology there: Qt 6 with C++, built on Linux, Windows in a virtual machine. Not in Rust as a whole;
   the separate decoding process in Rust stays a later option.
-- The code lives only on the home Forgejo for now, not on GitHub. The working copy is on the NAS, so every
-  machine and the Windows VM reach it.
+- The code is on GitHub since version 0.2.0. A tag v<version> builds and publishes the release for the Mac.
 - Licence: GPL-3.0-or-later, the same as Bamboo Files.
 - When the app is made public, it goes into the same lists as Bamboo Files (see Publishing).
 - Multiplatform from the start: macOS, Windows, Linux. Android may come later as a separate app.
