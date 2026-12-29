@@ -1,7 +1,7 @@
 import Foundation
 
 /// Narrows the search. The fields are texts as typed; the same rules as ../src/Filter.cpp.
-struct Filter: Equatable, Sendable {
+struct Filter: Codable, Equatable, Sendable {
     /// Dates taken: "2024", "2024-07", "2024-07-15" or "15. 7. 2024".
     var from = "", to = ""
     var minSize = "", maxSize = ""      // MB

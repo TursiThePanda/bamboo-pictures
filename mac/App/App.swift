@@ -39,6 +39,7 @@ final class App: NSObject, NSApplicationDelegate {
         main.window.makeKeyAndOrderFront(nil)
         main.gallery.takeKeys()
         NSApp.activate()
+        library.goToStart()
         open(asked)
     }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows v: Bool) -> Bool { if !v { main.window.makeKeyAndOrderFront(nil) }; return true }

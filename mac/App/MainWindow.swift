@@ -119,9 +119,9 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         viewer.frame = b
         let s = bar.fittingSize, n = note.fittingSize, e = empty.fittingSize, middle = w + (b.width - w) / 2
         bar.isHidden = library.selection.isEmpty || viewer.active
-        bar.frame = CGRect(x: (middle - s.width / 2).rounded(), y: b.height - s.height - (library.mode == .film ? 122 : 24), width: s.width, height: s.height)
+        bar.frame = CGRect(x: (middle - s.width / 2).rounded(), y: b.height - s.height - (library.film ? 122 : 24), width: s.width, height: s.height)
         note.frame = CGRect(x: ((viewer.active ? b.midX : middle) - n.width / 2).rounded(), y: b.height - 90 - viewer.lift - n.height, width: n.width, height: n.height)
-        empty.isHidden = library.count > 0
+        empty.isHidden = library.count > 0 || !library.cards.isEmpty
         empty.frame = CGRect(x: (middle - e.width / 2).rounded(), y: ((b.height - e.height) / 2).rounded(), width: e.width, height: e.height)
     }
 
@@ -216,15 +216,17 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         if library.scope != "opened" {      // what is not in the library has no stars and albums
         add("Add or Remove Star") { [weak self] in self?.library.star(target) }
         let item = NSMenuItem(title: "Add to Album", action: nil, keyEquivalent: ""), albums = NSMenu()
-        for a in library.albumTree {
+        let targets = library.albumTree.filter { !$0.smart }
+        for a in targets {
             add(a.name, albums) { [weak self] in if let self { AlbumMenu.add(self.library, self.state, a.album, target) } }
             albums.items.last!.indentationLevel = a.depth
         }
-        if !library.albumTree.isEmpty { albums.addItem(.separator()) }
+        if !targets.isEmpty { albums.addItem(.separator()) }
         add("New Album…", albums) { [weak self] in if let self { AlbumMenu.create(self.library, self.state, target) } }
         item.submenu = albums
         m.addItem(item)
-        if library.scopeAlbum != 0 { add("Remove from This Album") { [weak self] in if let self { self.library.removeFromAlbum(self.library.scopeAlbum, target) } } }
+        if library.scopeAlbum != 0 { add("Use as Album Cover") { [weak self] in if let self { self.library.setCover(self.library.scopeAlbum, index); self.state.say("This is the cover of \(self.library.albumName(self.library.scopeAlbum)) now") } } }
+        if library.album(library.scopeAlbum)?.rule == nil, library.scopeAlbum != 0 { add("Remove from This Album") { [weak self] in if let self { self.library.removeFromAlbum(self.library.scopeAlbum, target) } } }
         }
         m.addItem(.separator())
         add("Show in Finder") { [weak self] in if let p = self?.library.picture(index) { NSWorkspace.shared.activateFileViewerSelecting([p.url]) } }
@@ -240,6 +242,16 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         add("Move to Trash") { [weak self] in self?.trash(target) }
         return m
     }
+
+    /// Of an album or a folder shown as a tile: the same as in the panel.
+    func menu(for c: Card) -> NSMenu {
+        let m = NSMenu()
+        for i in PlaceMenu.items(c.key, library, state) {
+            if let i { m.addItem(ActionItem(i.title, i.run)) } else { m.addItem(.separator()) }
+        }
+        return m
+    }
+    func added(_ count: Int, to album: Int) { state.say(count == 1 ? "Added to \(library.albumName(album))" : "\(count) pictures added to \(library.albumName(album))") }
 
     @objc func addFolder(_ sender: Any?) {
         let p = NSOpenPanel()

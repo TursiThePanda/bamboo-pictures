@@ -234,6 +234,7 @@ final class WindowTest {
             m.state.filtering = false; await wait(0.4); m.window.alphaValue = 0
         }
         l.filter = Filter(); check(l.count == everything, "and all again")
+        await albums(a)
         // Settings
         let w = m.settings
         w.window.alphaValue = 0
@@ -256,6 +257,38 @@ final class WindowTest {
         click(g, CGPoint(x: g.bounds.midX, y: 300)); await until("the film strip opens") { v.active && !v.moving }
         key("\u{1b}", 53); await until("and closes") { !v.active }
         await outside()
+    }
+
+    /// The overview, an album with albums, Starred, dropping, own order, smart albums.
+    private func albums(_ a: Int) async {
+        let g = m.gallery, c = g.canvas!
+        for (n, name) in ["Holidays", "House", "Autumn"].enumerated() { let id = l.createAlbum(name, parent: 0); l.addToAlbum(id, ids: Set((n * 4..<n * 4 + 5).compactMap { l.picture($0)?.id })) }
+        l.filter.shape = "portrait"; m.state.saveSearch(l); check(m.state.naming?.rule?.filter.shape == "portrait", "a search asks for a name"); await picture("naming-smart")
+        m.state.naming?.text = "Portraits"; m.state.endNaming(true, l)
+        let smart = l.scopeAlbum; check(l.album(smart)?.rule != nil && l.limits.active == 0 && l.count > 0, "and becomes an album: \(l.count)"); await picture("smart")
+        check(!m.menu(for: 0).items.map(\.title).contains("Remove from This Album") && m.menu(for: 0).items.map(\.title).contains("Use as Album Cover"), "nothing is taken out of it by hand")
+        l.scope = "albums"; await until("covers are drawn") { c.cardsDrawn >= 5 }; await picture("albums")
+        check(l.cards.count == 5 && l.count == 0, "the overview has the top albums: \(l.cards.map(\.name))")
+        func middle(_ n: String) -> CGPoint { let r = l.cardLayout.rects[l.cards.firstIndex { $0.name == n }!]; return CGPoint(x: r.midX, y: r.midY) }
+        check(c.card(at: middle("House"))?.name == "House" && m.menu(for: c.card(at: middle("House"))!).items.count >= 6, "a tile has a menu")
+        g.takeKeys(); key(right, 124); check(g.card == 0, "arrows go to the albums"); key(right, 124); key(down, 125); await picture("albums-cursor"); let at = l.cards[g.card!].key; key("\r", 36); check(l.scope == at, "Return opens the album")
+        l.scope = "albums"; l.setMode(.film); check(!g.pane.isHidden && g.strip.isHidden, "also in the film strip"); l.setMode(.tiles)
+        // Pictures dropped on an album
+        let ids = Set([l.albumTree.first { $0.name == "House" }!.album].flatMap { id -> [Int] in l.scope = "album:\(id)"; return (0..<2).map { l.picture($0)!.id } }); l.scope = "albums"
+        let had = l.cards.first { $0.name == "Mountains" }!.count
+        check(c.drop(ids, at: middle("Portraits")) == .none && !c.take(ids, at: middle("Portraits")), "a smart album takes nothing"); check(c.take(ids, at: middle("Mountains")), "a tile takes pictures")
+        check(l.cards.first { $0.name == "Mountains" }!.count == had + 2, "and they are in the album")
+        click(c, middle("Mountains")); check(l.scope == "album:\(a)" && l.cards.map(\.name) == ["Tatras"], "a click opens it, with the album inside"); await wait(0.5); await picture("album-inside")
+        g.takeKeys(); key(right, 124); key(down, 125); check(g.card == nil && g.current == 0, "below the albums the pictures begin"); key(String(UnicodeScalar(NSUpArrowFunctionKey)!), 126); check(g.card == 0, "and back up")
+        // Own order
+        let last = l.picture(l.count - 1)!.id, first = l.layout.rects[0]
+        check(c.drop([last], at: CGPoint(x: first.minX + 5, y: first.midY)) == .place(0, after: false), "a place between pictures"); c.take([last], at: CGPoint(x: first.minX + 5, y: first.midY))
+        check(l.picture(0)!.id == last && l.inOwnOrder, "a picture is moved to the front"); l.setSort(.taken)
+        // Stars
+        l.starPlace("album:\(a)"); l.starPlace("folder:" + l.roots[0]); l.scope = "starred"; await wait(0.8); await picture("starred")
+        check(l.cards.map(\.kind) == [.album, .folder] && l.count == l.starredCount && l.layout.rects.first.map { $0.minY > l.cardLayout.bottom } ?? true, "stars of albums and folders are above the pictures")
+        if CGPreflightScreenCaptureAccess() { m.window.alphaValue = 1; l.scope = "albums"; for t in ["dark", "light"] { l.setTheme(t); await shot("real-albums-\(t)", 1) }; l.setTheme("system"); m.window.alphaValue = 0 }
+        l.starPlace("album:\(a)"); l.starPlace("folder:" + l.roots[0]); l.scope = "all"
     }
 
     /// The Trash, copies, dragging and pictures from other folders. Works on copies in a folder of its own.

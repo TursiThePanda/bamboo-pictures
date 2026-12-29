@@ -12,6 +12,7 @@ struct TileLayout: Sendable {
         var size = 1.0          // tile size factor, 0.4 to 2.4
         var row = 1.0           // size factor of the rows of the list, 0.7 to 5
         var grouped = false
+        var top = 0.0           // room above the pictures, for albums; not in the film strip
     }
     struct Item: Sendable { var aspect: Double; var group: Int }
     struct Heading: Sendable { var pos: Double; var first: Int; var count: Int }
@@ -52,7 +53,7 @@ struct TileLayout: Sendable {
         let room = max(80, input.width - 2 * pad)
         let target = (input.mode == .squares ? 196.0 : 232.0) * input.size
         func share(_ i: Int) -> Double { input.mode == .squares ? 1 : min(4, max(0.3, items[i].aspect)) }
-        var y = pad
+        var y = pad + input.top
         var first = 0
         while first < n {
             var last = first

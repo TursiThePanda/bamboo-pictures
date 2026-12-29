@@ -8,7 +8,7 @@ SRC=$(cd "$(dirname "$0")" && pwd)
 TEST=0
 [ "${1:-}" = --test ] && { TEST=1; shift; }
 OUT=${1:-$HOME/.local/share/ailurus/bamboo-pictures-mac}
-VERSION=0.1.0
+VERSION=0.2.0
 ID=cz.red-panda.bamboo-pictures NAME="Bamboo Pictures" FLAGS=
 [ $TEST = 1 ] && { ID=$ID.test; NAME="Bamboo Pictures Test"; FLAGS="-D TESTING"; }
 # The compiler reads a local copy: over a network share it takes files for changed during the build.

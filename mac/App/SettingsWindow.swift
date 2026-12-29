@@ -83,6 +83,11 @@ private struct ViewSettings: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @ObservedObject var library: Library
     let state: WindowState
+    /// Those added to the library, and the chosen one when it is inside of them.
+    private var folders: [String] {
+        let f = library.roots.map { "folder:" + $0 }, s = library.settings.start
+        return s.hasPrefix("folder:") && !f.contains(s) ? f + [s] : f
+    }
     var body: some View {
         Form {
             Section {
@@ -98,6 +103,16 @@ private struct ViewSettings: View {
                     }
                 }
                 .disabled(solid)
+                Picker("After start show", selection: Binding(get: { library.settings.start }, set: { library.setStart($0) })) {
+                    Text("All Pictures").tag("all")
+                    Text("Last place").tag("last")
+                    Text("Albums").tag("albums")
+                    Text("Starred").tag("starred")
+                    if !library.albumTree.isEmpty { Divider() }
+                    ForEach(library.albumTree) { Label(String(repeating: "    ", count: $0.depth) + $0.name, systemImage: $0.smart ? "sparkles.rectangle.stack" : "rectangle.stack").tag($0.key) }
+                    if !folders.isEmpty { Divider() }
+                    ForEach(folders, id: \.self) { Label((String($0.dropFirst(7)) as NSString).lastPathComponent, systemImage: "folder").tag($0) }
+                }
             } footer: {
                 if solid { Text("Reduce Transparency is on in the settings of the Mac, so the window is solid.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
             }

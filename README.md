@@ -1,11 +1,11 @@
 # Bamboo Pictures
 
 A photo library for macOS, Linux and Windows: tiles, albums inside albums, grouping by date and a viewer.
-Pictures stay in their own folders and the app writes nothing into them.
+Pictures stay in their own folders. The app changes nothing in them, except that Delete moves a picture to the Trash.
 
 Two programs with one design: the Mac version is native, in Swift (folder `mac/`); the one for Linux and Windows is C++ with Qt 6.
 
-Version 0.1 is a first build. The plan is in [DESIGN.md](DESIGN.md).
+Version 0.1 is the viewer. Version 0.2 adds the overview of albums, covers, own order and smart albums; it is built on the Mac first. The plan is in [DESIGN.md](DESIGN.md).
 
 ## Build on the Mac
 

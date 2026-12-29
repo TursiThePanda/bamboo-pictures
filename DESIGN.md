@@ -73,7 +73,7 @@ backup, and on a real Immich connection. More editing filters would not set it a
 - D: albums inside albums, any names, any depth (David, 2026-12-28): Mountains, inside it Tatras. An album
   also shows the pictures of the albums inside it; the count covers them, each picture once (proposal).
   Own cover and own order. Deleting an album never deletes pictures; the app says which inner albums go too.
-- C: smart albums (camera, date, rating, file type, "not backed up anywhere").
+- D: smart albums, a saved search (David, 2026-12-28). See "Albums in 0.2".
 - D: grouping by date taken: hour, day, week (starts on Monday, ISO number), month, year or none. It
   works in every view. A picture without a date taken uses the file date and says so.
 - C: favourites, 0 to 5 stars, tags, pick / reject for quick culling.
@@ -353,24 +353,45 @@ Every stage ends with a build David tries on all three systems.
    a listing of the Pixel over USB, on macOS, Windows and Linux. If the grid stutters or the phone does
    not work, the technology choice is reopened here.
 1. 0.1 Look and sort: folders, viewer, albums, grouping by date, favourites, search.
-2. 0.2 Import: phone, card, folder, duplicates, verified copy.
-3. 0.3 Immich and backup: Immich library with basic management, upload, folders, NAS, cloud folders.
-4. 0.4 Edit: non-destructive edits, several pictures at once, export, stacks in Immich.
-5. 0.5 AI: MCP server, reading and tagging first, then albums and actions with approval.
-6. Later: smart albums, similar pictures, map, RAW development.
+2. 0.2 Albums: overview with covers, own order, stars for albums and folders, smart albums, the start screen.
+3. 0.3 Import: phone, card, folder, duplicates, verified copy.
+4. 0.4 Immich and backup: Immich library with basic management, upload, folders, NAS, cloud folders.
+5. 0.5 Edit: non-destructive edits, several pictures at once, export, stacks in Immich.
+6. 0.6 AI: MCP server, reading and tagging first, then albums and actions with approval.
+7. Later: map, tags and ratings, slideshow (agreed); similar pictures, RAW development (proposals).
 
 Import and Immich come before editing because that is where existing apps leave a gap.
+
+### Albums in 0.2
+
+Agreed with David on 2026-12-28 and 2026-12-29. Built on the Mac first, Linux and Windows follow after he has tried it.
+
+- The heading Albums in the panel opens the overview; only its arrow folds the list. The overview has the top albums.
+  A search there looks at the names of all albums.
+- An album shows the albums inside it as tiles and below them all its pictures. The film strip has no tiles of albums.
+- Cover: chosen from the menu of a picture. Otherwise the first picture in own order, or the newest one.
+- Own order is kept for each album, also for smart ones. Dragging a picture turns it on, another sorting turns it off
+  and the order is kept for later. It has no date groups. Pictures of inner albums take part; those that
+  come later go to the end.
+- A star on an album or a folder shows it in Starred. It gives no star to its pictures and the count stays the count of
+  pictures. Nothing is written into the folder. A folder taken out of the library is not shown.
+- A smart album is a saved search: the filters, the words and the place it was made in. It fills itself, so nothing is
+  added or taken out by hand. "Change Search" puts the rule back into the search field. It cannot search in itself.
+- After the start: All Pictures, the last place, Albums, Starred, or a chosen album or folder. When that place is gone, All
+  Pictures and one line saying why; the choice stays. A picture opened from the system goes first.
+- `library.sqlite` has new columns in `albums` (cover, starred, own_order, rule as JSON) and the tables `album_order` and
+  `starred_folders`. Version 0.1 opens such a library and ignores them. `albums.json` has the same facts as text.
 
 ### State of 0.1
 
 In: folders, tiles, squares, list, film strip, grouping, gap and tile size, albums inside albums, stars, search,
-selecting, viewer with animation and zoom, light and dark look. It writes nothing into picture folders.
+selecting, viewer with animation and zoom, light and dark look. Nothing in picture folders is changed, except by Delete.
 Measured on an RTX 5070 Ti in a hidden session, 1920 x 1200: with 50 000 pictures (200 different ones, hard
 linked) scrolling holds 60 frames a second at every speed, search takes about 70 ms. Rare longer frames come
 also when nothing moves, so they belong to the hidden session. A real screen, a trackpad pinch and
 a library of 50 000 different pictures were not tried.
-Read from real files on Linux and Windows: JPEG, PNG, GIF, BMP, TIFF, WebP, HEIC, AVIF, JPEG XL. RAW files were not
-tried on either. A decoder that is missing leaves its files out without a word, so `tests/formats.qml` asks for each kind.
+Read from real files on Linux and Windows: JPEG, PNG, GIF, BMP, TIFF, WebP, HEIC, AVIF, JPEG XL. Eleven DNG
+samples were read on all three systems; other RAW files were not tried. A decoder that is missing leaves its files out without a word, so `tests/formats.qml` asks for each kind.
 Windows was tried in the VM only, with software drawing in a session without a screen.
 Windows package: 191 MB unpacked, 69 MB as .zip, 43 MB as .7z. The biggest parts are Unicode data of ICU (32 MB) and
 encoders which libheif and libavif bring along (x265 22 MB, SVT-AV1 8 MB, rav1e 3 MB) and which 0.1 never uses. Own

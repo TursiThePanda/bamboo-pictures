@@ -4,10 +4,11 @@ import SwiftUI
 /// What the parts of the window share besides the library.
 @MainActor
 final class WindowState: ObservableObject {
-    struct Naming: Equatable { var parent: Int; var rename = 0; var text = "" }
+    struct Naming: Equatable { var parent: Int; var rename = 0; var text = ""; var rule: Rule? }
     @Published var naming: Naming?
     @Published var searchFocus = 0
     @Published var filtering = false
+    @Published var editing = 0          // the smart album whose rule is in the search field
     @Published var note = ""
     @Published var noteUndo = false     // the note offers to take it back
     @Published var albumsOpen = true
@@ -32,6 +33,28 @@ final class WindowState: ObservableObject {
         fading = Task { [weak self] in try? await Task.sleep(for: .seconds(undo ? 6 : 1.8)); if !Task.isCancelled { self?.note = "" } }
     }
     func newAlbum(in parent: Int = 0, for pictures: Waiting = .nothing) { waiting = pictures; albumsOpen = true; naming = Naming(parent: parent) }
+    /// The search becomes an album, or the new rule of the one that is changed.
+    func saveSearch(_ library: Library) {
+        filtering = false
+        if editing != 0, library.album(editing) != nil {
+            library.setRule(editing, library.currentRule)
+            library.show("album:\(editing)")
+            editing = 0
+        } else {
+            editing = 0
+            waiting = .nothing
+            albumsOpen = true
+            naming = Naming(parent: 0, rule: library.currentRule)
+        }
+    }
+    func editRule(_ album: Int, _ library: Library) {
+        guard let rule = library.album(album)?.rule else { return }
+        library.scope = rule.within
+        library.search = rule.search
+        library.filter = rule.filter
+        editing = album
+        filtering = true
+    }
     func endNaming(_ save: Bool, _ library: Library) {
         guard let n = naming else { return }
         naming = nil
@@ -39,6 +62,11 @@ final class WindowState: ObservableObject {
         waiting = .nothing
         guard save, !n.text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         if n.rename != 0 { library.renameAlbum(n.rename, n.text); return }
+        if let rule = n.rule {
+            let id = library.createSmartAlbum(n.text, rule)
+            if id != 0 { library.show("album:\(id)") }
+            return
+        }
         let id = library.createAlbum(n.text, parent: n.parent)
         guard id != 0 else { return }
         switch to {
@@ -50,6 +78,38 @@ final class WindowState: ObservableObject {
     }
 }
 
+/// What can be done with an album or a folder, for the panel and for the tiles. nil = a line between.
+@MainActor
+enum PlaceMenu {
+    struct Item { let title: String; let run: @MainActor () -> Void }
+    static func items(_ key: String, _ library: Library, _ state: WindowState) -> [Item?] {
+        let star = Item(title: library.isStarred(key) ? "Remove Star" : "Add Star") { library.starPlace(key) }
+        let start = library.settings.start == key ? Item(title: "Do Not Show After Start") { library.setStart("all") } : Item(title: "Show After Start") { library.setStart(key) }
+        if key.hasPrefix("folder:") {
+            let path = String(key.dropFirst(7))
+            var out: [Item?] = [star, start, nil]
+            if !library.settings.autoLook { out.append(Item(title: "Look for New Pictures") { library.rescan() }) }
+            out.append(Item(title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) })
+            if library.roots.contains(path) { out += [nil, Item(title: "Remove from Library") { library.removeFolder(path) }] }
+            return out
+        }
+        guard let id = Int(key.dropFirst(6)), let a = library.album(id) else { return [] }
+        let first = a.rule == nil ? Item(title: "New Album Inside…") { state.newAlbum(in: id) } : Item(title: "Change Search…") { state.editRule(id, library) }
+        var out: [Item?] = [first, Item(title: "Rename…") { state.albumsOpen = true; library.unfold(id); state.naming = .init(parent: -1, rename: id, text: a.name) }, nil, star, start]
+        if a.cover != 0 { out.append(Item(title: "Choose Cover Automatically") { library.setCover(id, nil) }) }
+        out += [nil, Item(title: "Delete Album…") { if let r = library.albumTree.first(where: { $0.album == id }) { state.askDelete(r) } }]
+        return out
+    }
+}
+struct PlaceItems: View {
+    let key: String, library: Library, state: WindowState
+    var body: some View {
+        ForEach(Array(PlaceMenu.items(key, library, state).enumerated()), id: \.offset) { _, i in
+            if let i { Button(i.title) { i.run() } } else { Divider() }
+        }
+    }
+}
+
 /// "Add to Album" with all albums, the inner ones moved in. `target` nil = the selection.
 struct AlbumMenu: View {
     @ObservedObject var library: Library
@@ -57,10 +117,11 @@ struct AlbumMenu: View {
     @EnvironmentObject private var state: WindowState
     var body: some View {
         Menu("Add to Album") {
-            ForEach(library.albumTree) { a in
+            let targets = library.albumTree.filter { !$0.smart }     // a smart album fills itself
+            ForEach(targets) { a in
                 Button(String(repeating: "    ", count: a.depth) + a.name) { AlbumMenu.add(library, state, a.album, target()) }
             }
-            if !library.albumTree.isEmpty { Divider() }
+            if !targets.isEmpty { Divider() }
             Button("New Album…") { AlbumMenu.create(library, state, target()) }
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).font(.system(size: 13, weight: .medium)).fixedSize()
@@ -83,20 +144,21 @@ struct OrderMenu: View {
     @ObservedObject var library: Library
     var body: some View {
         Menu {
-            Picker("Sort By", selection: Binding(get: { library.sorting }, set: { library.setSort($0) })) {
-                ForEach(Sorting.allCases, id: \.self) { Text($0.title).tag($0) }
+            Picker("Sort By", selection: Binding(get: { library.inOwnOrder ? nil : library.sorting }, set: { if let s = $0 { library.setSort(s) } else { library.setOwnOrder(true) } })) {
+                if library.scopeAlbum != 0 { Text("Own Order of This Album").tag(Sorting?.none) }
+                ForEach(Sorting.allCases, id: \.self) { Text($0.title).tag(Sorting?.some($0)) }
             }
             .pickerStyle(.inline)
             Picker("Order", selection: Binding(get: { library.settings.ascending }, set: { library.setAscending($0) })) {
                 Text("Ascending").tag(true)
                 Text("Descending").tag(false)
             }
-            .pickerStyle(.inline).labelsHidden()
+            .pickerStyle(.inline).labelsHidden().disabled(library.inOwnOrder)
             Divider()
             Picker("Group By", selection: Binding(get: { library.group }, set: { library.setGroup($0) })) {
                 ForEach(Grouping.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }
-            .pickerStyle(.menu)
+            .pickerStyle(.menu).disabled(library.inOwnOrder)
             Divider()
             Toggle("Include Subfolders", isOn: Binding(get: { library.settings.subfolders }, set: { library.setSubfolders($0) }))
         } label: { Image(systemName: "arrow.up.arrow.down").frame(width: 28, height: 24).contentShape(Rectangle()) }
@@ -109,6 +171,7 @@ struct OrderMenu: View {
 /// Narrows what is shown. Works as it is typed.
 struct FilterForm: View {
     @ObservedObject var library: Library
+    @ObservedObject var state: WindowState
     @State private var kinds: [String] = []
     @State private var cameras: [String] = []
     private static let box = 84.0
@@ -137,9 +200,20 @@ struct FilterForm: View {
                 Button("Clear Filters") { library.filter = Filter() }.disabled(library.filter == Filter())
             }
             .gridCellColumns(2)
+            VStack(alignment: .leading, spacing: 5) {
+                Button { state.saveSearch(library) } label: { Text(state.editing != 0 ? "Save in “\(library.albumName(state.editing))”" : "Save as Smart Album…").lineLimit(1).frame(maxWidth: .infinity) }
+                    .disabled(!library.canSaveRule)
+                Text(hint).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .gridCellColumns(2)
         }
         .font(.system(size: 13)).padding(16).frame(width: 330).presentationBackground(.thickMaterial)
         .onAppear { kinds = library.present(\.kind); cameras = library.present(\.camera) }
+    }
+    private var hint: String {
+        let place = library.currentRule.within
+        let name = place == "all" ? "" : place == "starred" ? "Starred" : library.scopeAlbum != 0 ? library.albumName(library.scopeAlbum) : (String(place.dropFirst(7)) as NSString).lastPathComponent
+        return "The album fills itself with what fits these filters and the searched words\(name.isEmpty ? "" : ", only from “\(name)”")."
     }
     private func range(_ name: String, _ low: Binding<String>, _ high: Binding<String>, _ unit: String, _ lowWrong: Bool, _ highWrong: Bool) -> some View {
         GridRow {
@@ -188,7 +262,7 @@ struct Panel: View {
                             .foregroundStyle(library.limits.active > 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).help("Filters").accessibilityLabel("Filters")
-                    .popover(isPresented: $state.filtering, arrowEdge: .bottom) { FilterForm(library: library) }
+                    .popover(isPresented: $state.filtering, arrowEdge: .bottom) { FilterForm(library: library, state: state) }
                 }
                 .padding(.horizontal, 9).frame(height: 30).background(RoundedRectangle(cornerRadius: 9).fill(.primary.opacity(0.07)))
                 // A filter that was forgotten would look like lost pictures.
@@ -196,7 +270,7 @@ struct Panel: View {
                     HStack {
                         Text(library.limits.active == 1 ? "1 filter is on" : "\(library.limits.active) filters are on").font(.system(size: 12))
                         Spacer()
-                        Button { library.filter = Filter() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).help("Clear Filters").accessibilityLabel("Clear Filters")
+                        Button { library.filter = Filter(); state.editing = 0 } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).help("Clear Filters").accessibilityLabel("Clear Filters")
                     }
                     .padding(.horizontal, 9)
                 }
@@ -226,26 +300,24 @@ struct Panel: View {
                     if state.albumsOpen {
                     ForEach(library.albumRows) { a in
                         if state.naming?.rename == a.album { NameField(state: state, library: library, depth: a.depth) } else {
-                            tree(a, "rectangle.stack").contextMenu {
-                                Button("New Album Inside…") { state.newAlbum(in: a.album) }
-                                Button("Rename…") { state.naming = .init(parent: -1, rename: a.album, text: a.name) }
-                                Divider()
-                                Button("Delete Album…") { state.askDelete(a) }
-                            }
+                            tree(a, a.smart ? "sparkles.rectangle.stack" : "rectangle.stack").contextMenu { PlaceItems(key: a.key, library: library, state: state) }
+                                .onDrop(of: [.fileURL], isTargeted: nil) { _ in
+                                    let ids = PictureDrag.shared.ids
+                                    guard !a.smart, !ids.isEmpty else { return false }
+                                    library.addToAlbum(a.album, ids: ids)
+                                    state.say(ids.count == 1 ? "Added to \(a.name)" : "\(ids.count) pictures added to \(a.name)")
+                                    return true
+                                }
                         }
                         if state.naming?.rename == 0 && state.naming?.parent == a.album { NameField(state: state, library: library, depth: a.depth + 1) }
                     }
                     if state.naming?.rename == 0 && state.naming?.parent == 0 { NameField(state: state, library: library, depth: 0) }
                     }
-                } header: { header("Albums", "New Album", $state.albumsOpen) { state.newAlbum() } }
+                } header: { header("Albums", "New Album", $state.albumsOpen, go: "albums") { state.newAlbum() } }
                 Section {
                     if state.foldersOpen {
                     ForEach(library.folderRows) { f in
-                        tree(f, "folder").help(f.path).contextMenu {
-                            if !library.settings.autoLook { Button("Look for New Pictures") { library.rescan() } }
-                            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f.path)]) }
-                            if f.isRoot { Divider(); Button("Remove from Library") { library.removeFolder(f.path) } }
-                        }
+                        tree(f, "folder").help(f.path).contextMenu { PlaceItems(key: f.key, library: library, state: state) }
                     }
                     }
                 } header: { header("Folders", "Add Folder", $state.foldersOpen) { state.addFolder() } }
@@ -276,14 +348,23 @@ struct Panel: View {
         .padding(.leading, Double(r.depth) * 14 - 6).tag(r.key)
     }
     /// The arrow is always there. The one of the system shows only under the pointer and pushes the plus aside.
-    private func header(_ name: String, _ help: String, _ open: Binding<Bool>, _ add: @escaping () -> Void) -> some View {
+    /// With `go` the name shows that place and only the arrow folds.
+    private func header(_ name: String, _ help: String, _ open: Binding<Bool>, go: String? = nil, _ add: @escaping () -> Void) -> some View {
         HStack(spacing: 4) {
+            if let go {
+                Button { library.scope = go } label: { HStack { Text(name); Spacer() }.frame(height: 18).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).help("Show All Albums").accessibilityLabel("Show All Albums").accessibilityAddTraits(library.scope == go ? .isSelected : [])
+            }
             Button { withAnimation(.easeOut(duration: 0.15)) { open.wrappedValue.toggle() } } label: {
-                HStack { Text(name); Spacer(); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open.wrappedValue ? 90 : 0)).frame(width: 18, height: 18) }.contentShape(Rectangle())
+                HStack { if go == nil { Text(name); Spacer() }; Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open.wrappedValue ? 90 : 0)).frame(width: 18, height: 18) }.contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityLabel(name).accessibilityValue(open.wrappedValue ? "Open" : "Closed")
             Button { open.wrappedValue = true; add() } label: { Image(systemName: "plus").frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help(help).accessibilityLabel(help)
         }
+        .foregroundStyle(go != nil && library.scope == go ? .primary : .secondary)
+        .frame(height: 26)
+        .padding(.trailing, 8)      // the plus stands above the numbers of the rows
+        .background { if go != nil && library.scope == go { RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.1)).padding(.leading, -4).padding(.trailing, 8) } }
     }
 }
 
@@ -311,7 +392,7 @@ struct SelectionBar: View {
                 RoundButton(symbol: "star", help: "Add or Remove Star") { library.star() }
                 AlbumMenu(library: library, target: { nil })
             }
-            if library.scopeAlbum != 0 { Button("Remove from Album") { library.removeFromAlbum(library.scopeAlbum) }.buttonStyle(.plain).font(.system(size: 13, weight: .medium)) }
+            if library.scopeAlbum != 0, library.album(library.scopeAlbum)?.rule == nil { Button("Remove from Album") { library.removeFromAlbum(library.scopeAlbum) }.buttonStyle(.plain).font(.system(size: 13, weight: .medium)) }
             RoundButton(symbol: "trash", help: "Move to Trash") { state.trash() }
             RoundButton(symbol: "xmark", help: "Clear Selection") { library.clearSelection() }
         }
@@ -342,6 +423,7 @@ struct EmptyNote: View {
         VStack(spacing: 10) {
             Text(title).font(.system(size: 16, weight: .semibold))
             if !text.isEmpty { Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+            if library.scope == "albums" && library.search.isEmpty && !library.roots.isEmpty { Button("New Album…") { state.newAlbum() } }
             if library.problem.isEmpty && library.roots.isEmpty { Button("Add Folder…") { state.addFolder() }.buttonStyle(.borderedProminent).controlSize(.large) }
         }
         .font(.system(size: 13)).frame(width: 400)
@@ -350,13 +432,15 @@ struct EmptyNote: View {
         if !library.problem.isEmpty { return "The library cannot be opened" }
         if library.roots.isEmpty { return "Add a folder with pictures" }
         if library.scanning && library.total == 0 { return "Reading pictures…" }
+        if library.scope == "albums" { return library.search.isEmpty ? "No albums yet" : "No album has that name" }
         return library.search.isEmpty && library.limits.active == 0 ? "No pictures here" : "Nothing found"
     }
     private var text: String {
         if !library.problem.isEmpty { return library.problem }
         if library.roots.isEmpty { return "Pictures stay where they are. Bamboo Pictures only remembers them." }
+        if library.scope == "albums" { return "" }
         if library.limits.active > 0 { return "Filters are on. They are in the search field." }
         if library.search.isEmpty && library.scope.hasPrefix("folder:") && !library.settings.subfolders { return "Pictures in its subfolders are left out. Include Subfolders is in the menu Sort and Group." }
-        return library.search.isEmpty && library.scopeAlbum != 0 ? "Select pictures and choose Add to Album." : ""
+        return library.search.isEmpty && library.album(library.scopeAlbum)?.rule != nil ? "Nothing in the library fits the search of this album." : library.search.isEmpty && library.scopeAlbum != 0 ? "Select pictures and choose Add to Album." : ""
     }
 }

@@ -28,6 +28,14 @@ final class Store {
         var there = false
         try rows("SELECT 1 FROM pragma_table_info('pictures') WHERE name='created'") { _ in there = true }
         if !there { try run("ALTER TABLE pictures ADD COLUMN created INTEGER NOT NULL DEFAULT 0") }
+        var columns: Set<String> = []
+        try rows("SELECT name FROM pragma_table_info('albums')") { columns.insert($0.text(0)) }
+        for (name, type) in [("cover", "INTEGER NOT NULL DEFAULT 0"), ("starred", "INTEGER NOT NULL DEFAULT 0"), ("own_order", "INTEGER NOT NULL DEFAULT 0"), ("rule", "TEXT")] where !columns.contains(name) {
+            try run("ALTER TABLE albums ADD COLUMN \(name) \(type)")
+        }
+        // The order also holds pictures of the albums inside and of smart albums, so it is not a part of album_pictures.
+        try run("CREATE TABLE IF NOT EXISTS album_order(album INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE, picture INTEGER NOT NULL REFERENCES pictures(id) ON DELETE CASCADE, pos INTEGER NOT NULL, PRIMARY KEY(album, picture)) WITHOUT ROWID")
+        try run("CREATE TABLE IF NOT EXISTS starred_folders(path TEXT PRIMARY KEY)")
     }
 
     deinit { sqlite3_close_v2(db) }
@@ -103,12 +111,28 @@ final class Store {
     }
     func albums() throws -> [Album] {
         var out: [Album] = []
-        try rows("SELECT id, COALESCE(parent, 0), name FROM albums") { out.append(Album(id: $0.int(0), parent: $0.int(1), name: $0.text(2))) }
+        try rows("SELECT id, COALESCE(parent, 0), name, cover, starred, own_order, rule FROM albums") {
+            let rule = $0.text(6)
+            // A rule of a newer version that cannot be read finds nothing, but the album stays a smart one.
+            out.append(Album(id: $0.int(0), parent: $0.int(1), name: $0.text(2), cover: $0.int(3), starred: $0.int(4) != 0, ownOrder: $0.int(5) != 0,
+                             rule: rule.isEmpty ? nil : (try? JSONDecoder().decode(Rule.self, from: Data(rule.utf8))) ?? Rule(within: "unknown")))
+        }
         return out.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
     func albumPictures() throws -> [Int: Set<Int>] {
         var out: [Int: Set<Int>] = [:]
         try rows("SELECT album, picture FROM album_pictures") { out[$0.int(0), default: []].insert($0.int(1)) }
+        return out
+    }
+
+    func order(of album: Int) throws -> [Int] {
+        var out: [Int] = []
+        try rows("SELECT picture FROM album_order WHERE album=? ORDER BY pos", [.int(album)]) { out.append($0.int(0)) }
+        return out
+    }
+    func starredFolders() throws -> Set<String> {
+        var out: Set<String> = []
+        try rows("SELECT path FROM starred_folders") { out.insert($0.text(0)) }
         return out
     }
 
@@ -150,6 +174,22 @@ final class Store {
     func addAlbum(_ name: String, parent: Int) throws -> Int {
         try run("INSERT INTO albums(name, parent) VALUES(?, ?)", [.text(name), parent == 0 ? .null : .int(parent)])
         return Int(sqlite3_last_insert_rowid(db))
+    }
+    func setRule(_ id: Int, _ rule: Rule) throws {
+        let e = JSONEncoder()
+        e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        try run("UPDATE albums SET rule=? WHERE id=?", [.text(String(decoding: try e.encode(rule), as: UTF8.self)), .int(id)])
+    }
+    func setCover(_ album: Int, _ picture: Int) throws { try run("UPDATE albums SET cover=? WHERE id=?", [.int(picture), .int(album)]) }
+    func setAlbumStarred(_ id: Int, _ on: Bool) throws { try run("UPDATE albums SET starred=? WHERE id=?", [.int(on ? 1 : 0), .int(id)]) }
+    func setFolderStarred(_ path: String, _ on: Bool) throws { try run(on ? "INSERT OR IGNORE INTO starred_folders(path) VALUES(?)" : "DELETE FROM starred_folders WHERE path=?", [.text(path)]) }
+    func setOwnOrder(_ album: Int, _ on: Bool) throws { try run("UPDATE albums SET own_order=? WHERE id=?", [.int(on ? 1 : 0), .int(album)]) }
+    func setOrder(_ album: Int, _ pictures: [Int]) throws {
+        try many("INSERT INTO album_order(album, picture, pos) VALUES(?,?,?)") { s in
+            try run("DELETE FROM album_order WHERE album=?", [.int(album)])
+            for (n, p) in pictures.enumerated() { try step(s, [.int(album), .int(p), .int(n)]) }
+            try run("UPDATE albums SET own_order=1 WHERE id=?", [.int(album)])
+        }
     }
     func renameAlbum(_ id: Int, _ name: String) throws { try run("UPDATE albums SET name=? WHERE id=?", [.text(name), .int(id)]) }
 }

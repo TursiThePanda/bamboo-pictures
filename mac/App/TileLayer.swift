@@ -36,7 +36,7 @@ final class Tile {
         t.truncationMode = cut
         return t
     }
-    private func symbol(_ name: String, _ size: Double, _ color: NSColor, _ scale: Double) -> CALayer {
+    static func symbol(_ name: String, _ size: Double, _ color: NSColor, _ scale: Double) -> CALayer {
         let l = StillLayer()
         let c = NSImage.SymbolConfiguration(pointSize: size, weight: .semibold).applying(.init(paletteColors: [color]))
         if let i = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(c) {
@@ -107,7 +107,7 @@ final class Tile {
 
         let starred = p.starred && tile && !look.ghost && f.width > 70
         if starred && star == nil {
-            star = symbol("star.fill", 13, .white, look.scale)
+            star = Self.symbol("star.fill", 13, .white, look.scale)
             star!.shadowOpacity = 0.6; star!.shadowRadius = 2; star!.shadowOffset = .zero
             layer.addSublayer(star!)
         }
@@ -119,7 +119,7 @@ final class Tile {
             let c = StillLayer()
             c.cornerRadius = 12
             c.borderColor = .white
-            let k = symbol("checkmark", 11, .white, look.scale)
+            let k = Self.symbol("checkmark", 11, .white, look.scale)
             c.addSublayer(k)
             layer.addSublayer(c)
             circle = c; checkmark = k

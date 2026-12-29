@@ -4,6 +4,8 @@ import Combine
 @MainActor
 protocol GalleryHost: AnyObject {
     func openPicture(_ index: Int)
+    func menu(for card: Card) -> NSMenu
+    func added(_ count: Int, to album: Int)
     func menu(for index: Int) -> NSMenu
     func escape()
     func trash(_ index: Int?)
@@ -13,15 +15,17 @@ protocol GalleryHost: AnyObject {
 /// What a key or a menu of the window works on. Never a picture that nobody pointed at.
 enum Pointed: Equatable { case nothing, selection, one(Int) }
 
-/// Gives the files to another app, always as copies.
+/// Gives the files to another app, always as copies. Inside this one the pictures go into an album or to another place in it.
 @MainActor
 final class PictureDrag: NSObject, NSDraggingSource {
     static let shared = PictureDrag()
+    private(set) var ids: Set<Int> = []      // on the way now; only what is in the library
 #if TESTING
     var asked: (([URL]) -> Void)?
 #endif
     func start(_ pictures: [Picture], from view: NSView, _ e: NSEvent, thumbs: Thumbs) {
         guard !pictures.isEmpty else { return }
+        ids = Set(pictures.map(\.id).filter { $0 > 0 })
 #if TESTING
         if let asked { asked(pictures.map(\.url)); return }
 #endif
@@ -34,7 +38,8 @@ final class PictureDrag: NSObject, NSDraggingSource {
         }
         view.beginDraggingSession(with: items, event: e, source: self).draggingFormation = .pile
     }
-    func draggingSession(_ s: NSDraggingSession, sourceOperationMaskFor c: NSDraggingContext) -> NSDragOperation { c == .outsideApplication ? .copy : [] }
+    func draggingSession(_ s: NSDraggingSession, sourceOperationMaskFor c: NSDraggingContext) -> NSDragOperation { c == .outsideApplication ? .copy : [.copy, .move, .generic] }
+    func draggingSession(_ s: NSDraggingSession, endedAt p: NSPoint, operation: NSDragOperation) { ids = [] }
     func ignoreModifierKeys(for s: NSDraggingSession) -> Bool { true }
 }
 
@@ -44,6 +49,8 @@ final class TileCanvas: NSView {
     unowned let gallery: GalleryView
     let strip: Bool
     private var tiles: [Int: Tile] = [:], spare: [Tile] = [], titles: [(CATextLayer, CATextLayer)] = []
+    private var cards: [String: CardTile] = [:], hotCard: String?, pressedCard: String?, target: String?
+    private let mark = StillLayer()
     private var hot: Int?, pressed: Int?, pressedAt = CGPoint.zero
     private var lib: Library { gallery.library }
 
@@ -53,6 +60,11 @@ final class TileCanvas: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer = StillLayer()
+        if !strip { registerForDraggedTypes([.fileURL]) }
+        mark.isHidden = true
+        mark.cornerRadius = 1.5
+        mark.zPosition = 1
+        layer!.addSublayer(mark)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -65,9 +77,10 @@ final class TileCanvas: NSView {
     override func viewDidChangeEffectiveAppearance() { refresh() }
     override func viewDidChangeBackingProperties() { refresh() }
 
-    var active: Bool { (lib.mode == .film) == strip }
+    var active: Bool { lib.film == strip }
 #if TESTING
     var drawn: Int { tiles.values.filter { $0.drawn }.count }
+    var cardsDrawn: Int { cards.values.filter { $0.drawn }.count }
 #endif
 
     /// Brings the tiles in line with the library and the part that is seen.
@@ -94,9 +107,23 @@ final class TileCanvas: NSView {
                                                    cursor: !strip && gallery.keys && gallery.current == i, current: gallery.current == i, ghost: !strip && gallery.opened == i, scale: scale, moment: lib.moment(p)), thumbs: gallery.thumbs)
             }
             showTitles(from, to, scale)
+            showCards(from, to, scale)
         }
     }
-    private func clear() { for t in tiles.values { t.clear(); spare.append(t) }; tiles = [:]; hot = nil; titles.forEach { $0.0.isHidden = true; $0.1.isHidden = true } }
+    private func showCards(_ from: Double, _ to: Double, _ scale: Double) {
+        var used: Set<String> = []
+        if !strip {
+            for (n, (c, r)) in zip(lib.cards, lib.cardLayout.rects).enumerated() where r.maxY >= from - 300 && r.minY <= to + 300 {
+                let t = cards[c.key] ?? CardTile()
+                if cards[c.key] == nil { cards[c.key] = t; layer!.addSublayer(t.layer) }
+                t.show(c, frame: r, hot: hotCard == c.key, target: target == c.key, cursor: gallery.keys && gallery.card == n, scale: scale, thumbs: gallery.thumbs)
+                used.insert(c.key)
+            }
+        }
+        for (k, t) in cards where !used.contains(k) { t.clear(); cards[k] = nil }
+        if let h = hotCard, !used.contains(h) { hotCard = nil }
+    }
+    private func clear() { for t in cards.values { t.clear() }; cards = [:]; hotCard = nil; for t in tiles.values { t.clear(); spare.append(t) }; tiles = [:]; hot = nil; titles.forEach { $0.0.isHidden = true; $0.1.isHidden = true } }
 
     private func showTitles(_ from: Double, _ to: Double, _ scale: Double) {
         let h = lib.input.grouped ? lib.layout.headings : []
@@ -132,18 +159,21 @@ final class TileCanvas: NSView {
     // MARK: Mouse
 
     func index(at p: CGPoint) -> Int? { lib.layout.index(at: strip ? CGPoint(x: p.x, y: p.y - 4) : p) }
-    private func setHot(_ i: Int?) { if hot != i { hot = i; refresh() } }
+    func card(at p: CGPoint) -> Card? { strip ? nil : lib.cardLayout.index(at: p).flatMap { lib.cards.indices.contains($0) ? lib.cards[$0] : nil } }
+    private func setHot(_ i: Int?, _ c: Card? = nil) { if hot != i || hotCard != c?.key { hot = i; hotCard = c?.key; refresh() } }
     func findHot() {
         guard let window, window.isKeyWindow, active else { return }
         let p = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        setHot(visibleRect.contains(p) && !gallery.busy ? index(at: p) : nil)
+        let over = visibleRect.contains(p) && !gallery.busy
+        setHot(over ? index(at: p) : nil, over ? card(at: p) : nil)
     }
-    override func mouseMoved(with e: NSEvent) { if !gallery.busy { setHot(index(at: convert(e.locationInWindow, from: nil))) } }
+    override func mouseMoved(with e: NSEvent) { if !gallery.busy { let p = convert(e.locationInWindow, from: nil); setHot(index(at: p), card(at: p)) } }
     override func mouseExited(with e: NSEvent) { setHot(nil) }
     override func mouseDown(with e: NSEvent) {
         gallery.takeKeys()
         pressedAt = convert(e.locationInWindow, from: nil)
         pressed = index(at: pressedAt)
+        pressedCard = card(at: pressedAt)?.key
     }
     override func mouseDragged(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
@@ -153,6 +183,7 @@ final class TileCanvas: NSView {
     }
     override func mouseUp(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
+        if let c = pressedCard { pressedCard = nil; if card(at: p)?.key == c { lib.scope = c }; return }
         guard let i = pressed, index(at: p) == i else { pressed = nil; return }
         pressed = nil
         if strip { gallery.show(i); return }
@@ -161,15 +192,69 @@ final class TileCanvas: NSView {
         if m.contains(.shift) || m.contains(.command) || onCircle { gallery.choose(i, range: m.contains(.shift)) } else { gallery.touch(i) }
     }
     override func menu(for e: NSEvent) -> NSMenu? {
-        index(at: convert(e.locationInWindow, from: nil)).flatMap { gallery.host?.menu(for: $0) }
+        let p = convert(e.locationInWindow, from: nil)
+        if let c = card(at: p) { return gallery.host?.menu(for: c) }
+        return index(at: p).flatMap { gallery.host?.menu(for: $0) }
     }
+
+    // MARK: Pictures dropped on an album or on another place in it
+
+    enum Drop: Equatable { case none, album(Int, String), place(Int, after: Bool) }
+    func drop(_ ids: Set<Int>, at p: CGPoint) -> Drop {
+        guard !ids.isEmpty, !strip else { return .none }
+        if let c = card(at: p) { return c.kind == .album ? .album(c.album, c.key) : .none }
+        guard lib.scopeAlbum != 0, lib.count > 0 else { return .none }
+        // In a gap the nearest picture of the row counts.
+        let r = lib.layout.rects, row = lib.layout.visible(p.y - 12, p.y + 12)
+        guard let i = lib.layout.index(at: p) ?? row.min(by: { hypot(r[$0].midX - p.x, r[$0].midY - p.y) < hypot(r[$1].midX - p.x, r[$1].midY - p.y) }) else { return .none }
+        return .place(i, after: lib.mode == .list ? p.y > r[i].midY : p.x > r[i].midX)
+    }
+    private func showDrop(_ d: Drop) {
+        let t: String? = if case .album(_, let k) = d { k } else { nil }
+        if t != target { target = t; refresh() }
+        guard case .place(let i, let after) = d else { mark.isHidden = true; return }
+        let r = lib.layout.rects[i], half = max(3, lib.input.gap) / 2
+        effectiveAppearance.performAsCurrentDrawingAppearance { mark.backgroundColor = NSColor.controlAccentColor.cgColor }
+        mark.frame = lib.mode == .list ? CGRect(x: r.minX, y: (after ? r.maxY + 1 : r.minY - 1) - 1.5, width: r.width, height: 3)
+            : CGRect(x: min(bounds.width - 3, max(0, (after ? r.maxX + half : r.minX - half) - 1.5)), y: r.minY, width: 3, height: r.height)
+        mark.isHidden = false
+    }
+    @discardableResult func take(_ ids: Set<Int>, at p: CGPoint) -> Bool {
+        switch drop(ids, at: p) {
+        case .none: return false
+        case .album(let a, _): lib.addToAlbum(a, ids: ids); gallery.host?.added(ids.count, to: a)
+        case .place(let i, let after): lib.move(ids, to: i, after: after)
+        }
+        return true
+    }
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { draggingUpdated(s) }
+    override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation {
+        let seen = visibleRect, y = convert(s.draggingLocation, from: nil).y
+        if y < seen.minY + 40 { gallery.nudge(-14) } else if y > seen.maxY - 40 { gallery.nudge(14) }
+        let d = drop(PictureDrag.shared.ids, at: convert(s.draggingLocation, from: nil))
+        showDrop(d)
+        switch d { case .none: return []; case .album: return .copy; case .place: return .move }
+    }
+    override func draggingExited(_ s: NSDraggingInfo?) { showDrop(.none) }
+    override func draggingEnded(_ s: NSDraggingInfo) { showDrop(.none) }
+    override func performDragOperation(_ s: NSDraggingInfo) -> Bool { showDrop(.none); return take(PictureDrag.shared.ids, at: convert(s.draggingLocation, from: nil)) }
 
     // MARK: Accessibility
 
     override func isAccessibilityElement() -> Bool { false }
     override func accessibilityRole() -> NSAccessibility.Role? { .list }
     override func accessibilityChildren() -> [Any]? {
-        tiles.keys.sorted().compactMap { i in
+        let shown: [Any] = strip ? [] : zip(lib.cards, lib.cardLayout.rects).compactMap { c, r in
+            guard cards[c.key] != nil, let window else { return nil }
+            let e = TileElement()
+            e.setAccessibilityRole(.button)
+            e.setAccessibilityLabel(c.starred ? "\(c.name), \(c.detail), starred" : "\(c.name), \(c.detail)")
+            e.setAccessibilityParent(self)
+            e.setAccessibilityFrame(window.convertToScreen(convert(r, to: nil)))
+            e.press = { [weak self] in self?.lib.scope = c.key }
+            return e
+        }
+        return shown + tiles.keys.sorted().compactMap { i in
             guard let p = lib.picture(i), let t = tiles[i], let window else { return nil }
             let e = TileElement()
             e.setAccessibilityRole(.button)
@@ -205,6 +290,7 @@ final class GalleryView: NSView {
     private let bigHolder = Holder()
     private var bigTicket: Thumbs.Ticket?, bigKey = ""
     private(set) var current = 0        // of the film strip and of the arrow keys
+    private(set) var card: Int?         // the arrow keys are on an album above the pictures
     private(set) var keys = false       // show the cursor only while the keyboard is used
     var opened: Int? { didSet { if opened != oldValue { refresh() } } }    // open in the viewer, which draws it
     var busy = false                    // the viewer is over the tiles
@@ -241,7 +327,7 @@ final class GalleryView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
-    private var film: Bool { library.mode == .film }
+    private var film: Bool { library.film }
 
     @objc private func scrolled() { canvas.findHot(); refresh() }
     @objc private func colours() { refresh() }
@@ -298,19 +384,20 @@ final class GalleryView: NSView {
             bigHolder.frame = bigRoom
             stripCanvas.setFrameSize(CGSize(width: max(strip.contentSize.width, library.layout.length), height: h))
         } else {
-            canvas.setFrameSize(CGSize(width: bounds.width, height: max(pane.contentSize.height, library.layout.length)))
+            canvas.setFrameSize(CGSize(width: bounds.width, height: max(pane.contentSize.height, library.length)))
         }
     }
     private func laidOut() {
         if current >= library.count { current = max(0, library.count - 1) }
         if holding { return }
+        if let c = card, c >= library.cards.count { card = nil }
         let changed = strip.isHidden == film
         fit()
         if changed { reveal(current, centre: true) }
         refresh()
         canvas.findHot()
     }
-    private func toStart() { current = 0; scroll(to: 0); scrollStrip(to: 0, animated: false); refresh() }
+    private func toStart() { current = 0; card = nil; scroll(to: 0); scrollStrip(to: 0, animated: false); refresh() }
 
     // MARK: The large picture of the film strip
 
@@ -337,14 +424,15 @@ final class GalleryView: NSView {
     // MARK: Doing
 
     func takeKeys() { window?.makeFirstResponder(canvas); if keys { keys = false; refresh() } }
-    func choose(_ i: Int, range: Bool) { current = i; library.toggle(i, range: range) }
+    func choose(_ i: Int, range: Bool) { current = i; card = nil; library.toggle(i, range: range) }
     func show(_ i: Int) { current = i; reveal(i, centre: true); refresh() }
     func touch(_ i: Int) {
         current = i
+        card = nil
         if !library.selection.isEmpty && !film { library.toggle(i, range: false) } else { host?.openPicture(i) }
     }
     func setCurrent(_ i: Int) { current = i }
-    var pointed: Pointed { !library.selection.isEmpty ? .selection : library.count > 0 && (keys || film) ? .one(current) : .nothing }
+    var pointed: Pointed { !library.selection.isEmpty ? .selection : library.count > 0 && card == nil && (keys || film) ? .one(current) : .nothing }
     /// A selected picture takes the whole selection with it.
     func drag(_ i: Int, from view: NSView, _ e: NSEvent) { PictureDrag.shared.start(library.pictures(library.isSelected(i) ? nil : i), from: view, e, thumbs: thumbs) }
 
@@ -370,12 +458,13 @@ final class GalleryView: NSView {
     }
 
     func resizeTiles(_ factor: Double, at p: CGPoint) {
-        guard !film, library.count > 0 else { return }
+        guard !film, library.count > 0 || !library.cards.isEmpty else { return }
         // The picture under the pointer stays under it.
         keepingPlace(at: canvas.convert(p, from: self)) {
-            if library.mode == .list { library.setRowSize(library.input.row * factor) } else { library.setTileSize(library.input.size * factor) }
+            if library.mode == .list && library.count > 0 { library.setRowSize(library.input.row * factor) } else { library.setTileSize(library.input.size * factor) }
         }
     }
+    func nudge(_ by: Double) { scroll(to: pane.contentView.bounds.minY + by) }
     func setGap(_ g: Double) { keepingPlace { library.setGap(g) } }
 
     private var bigPressed: CGPoint?
@@ -396,12 +485,43 @@ final class GalleryView: NSView {
     override func magnify(with e: NSEvent) { resizeTiles(1 + e.magnification, at: convert(e.locationInWindow, from: nil)) }
 
     func move(_ dx: Int, _ dy: Int, select: Bool) {
+        if !film, !library.cards.isEmpty, moveCards(dx, dy) { return }
         guard library.count > 0 else { return }
         if keys || film { current = library.layout.neighbour(current, dx, dy) }
         keys = true
         reveal(current, centre: false)
         if select && !film { library.toggle(current, range: true) }
         refresh()
+    }
+    /// The albums above the pictures: a grid, below its last row the pictures begin.
+    private func moveCards(_ dx: Int, _ dy: Int) -> Bool {
+        let n = library.cards.count, cols = library.cardLayout.columns, pictures = library.count > 0, r = library.cardLayout.rects
+        guard r.count == n else { return false }
+        if let c = card {
+            var to = c + dx + dy * cols
+            if to >= n && dy > 0 {
+                if c / cols < (n - 1) / cols { to = n - 1 }
+                else if pictures {
+                    card = nil
+                    let row = library.layout.rects.prefix { $0.minY == library.layout.rects[0].minY }
+                    current = row.indices.min { abs(row[$0].midX - r[c].midX) < abs(row[$1].midX - r[c].midX) } ?? 0
+                    reveal(current, centre: false)
+                    refresh()
+                    return true
+                } else { to = c }
+            }
+            card = to < 0 ? (dy < 0 ? c : 0) : min(n - 1, to)
+        } else if !pictures || !keys && current == 0 {
+            card = 0
+        } else if keys, dy < 0 ? library.layout.neighbour(current, 0, -1) == current : dx < 0 && current == 0 {
+            let first = (n - 1) / cols * cols, x = library.layout.rects[current].midX
+            card = dx < 0 ? n - 1 : (first..<n).min { abs(r[$0].midX - x) < abs(r[$1].midX - x) }
+        } else { return false }
+        keys = true
+        let f = r[card!], c = pane.contentView.bounds
+        if f.minY - CardLayout.pad < c.minY { scroll(to: f.minY - CardLayout.pad) } else if f.maxY + CardLayout.pad > c.maxY { scroll(to: f.maxY + CardLayout.pad - c.height) }
+        refresh()
+        return true
     }
     func handle(_ e: NSEvent) -> Bool {
         let m = e.modifierFlags.intersection([.command, .control, .option])
@@ -412,16 +532,16 @@ final class GalleryView: NSView {
         case .rightArrow: move(1, 0, select: e.modifierFlags.contains(.shift))
         case .upArrow: move(0, -1, select: e.modifierFlags.contains(.shift))
         case .downArrow: move(0, 1, select: e.modifierFlags.contains(.shift))
-        case .home: current = 0; reveal(0, centre: false); refresh()
-        case .end: current = max(0, library.count - 1); reveal(current, centre: false); refresh()
+        case .home: current = 0; card = library.cards.isEmpty || film ? nil : 0; scroll(to: 0); if film { reveal(0, centre: false) }; refresh()
+        case .end where library.count > 0: card = nil; current = max(0, library.count - 1); reveal(current, centre: false); refresh()
         case .pageUp: scroll(to: y - page)
         case .pageDown: scroll(to: y + page)
         case .delete, .deleteForward: switch pointed { case .nothing: break; case .selection: host?.trash(nil); case .one(let i): host?.trash(i) }
-        case .carriageReturn, .enter: if library.count > 0 { host?.openPicture(current) }
+        case .carriageReturn, .enter: if let c = card, library.cards.indices.contains(c) { library.scope = library.cards[c].key } else if library.count > 0 { host?.openPicture(current) }
         default:
             switch e.charactersIgnoringModifiers?.lowercased() {
-            case " ": if library.count > 0 { library.toggle(current, range: false) }
-            case "s": if library.count > 0 { library.star(library.selection.isEmpty ? current : nil) }
+            case " ": if card == nil, library.count > 0 { library.toggle(current, range: false) }
+            case "s": if let c = card, library.selection.isEmpty, library.cards.indices.contains(c) { library.starPlace(library.cards[c].key) } else if library.count > 0 { library.star(library.selection.isEmpty ? current : nil) }
             case "\u{1b}": host?.escape()
             default: return false
             }

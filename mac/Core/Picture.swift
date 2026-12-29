@@ -38,6 +38,10 @@ struct Album: Sendable, Equatable {
     var id: Int
     var parent: Int     // 0 = top
     var name: String
+    var cover = 0       // a picture, 0 = the app picks one
+    var starred = false
+    var ownOrder = false
+    var rule: Rule?     // a smart album
 }
 
 /// A row of a tree in the left panel.
@@ -50,6 +54,8 @@ struct TreeRow: Identifiable, Equatable, Sendable {
     var depth: Int
     var kids: Bool
     var open: Bool
+    var smart = false
+    var starred = false
     var id: String { key }
     var isRoot: Bool { !path.isEmpty && depth == 0 }
 }

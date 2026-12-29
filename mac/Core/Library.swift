@@ -15,6 +15,8 @@ final class Library: ObservableObject {
         var autoLook = true         // for new pictures
         var subfolders = true       // a folder shows also what is in its subfolders
         var flipped: Set<String> = []
+        var start = "all"         // shown after the start: all, last, albums, starred, album:3 or folder:/path
+        var last = "all"          // the place shown last
     }
 
     let data: URL
@@ -27,6 +29,9 @@ final class Library: ObservableObject {
     private var byId: [Int: Int] = [:]
     private var albums: [Album] = []
     private var inAlbum: [Int: Set<Int>] = [:]
+    private var ownOrder: [Int: [Int]] = [:]     // of albums, read when it is needed
+    private var starredFolders: Set<String> = []
+    private var covers: [String: Int] = [:]      // a picture for each album and each folder with a star
     private var shown: [Int] = []           // positions in `all`
     private var place: [Int: Int] = [:]     // id to position in `shown`
     private var anchor = 0
@@ -54,7 +59,7 @@ final class Library: ObservableObject {
     let layoutChanged = PassthroughSubject<Void, Never>()
     let scopeChanged = PassthroughSubject<Void, Never>()
 
-    @Published var scope = "all" { didSet { if scope != oldValue { anchor = 0; clearSelection(); refresh(); scopeChanged.send() } } }
+    @Published var scope = "all" { didSet { if scope != oldValue { if scope != "opened" { set { $0.last = scope } }; anchor = 0; clearSelection(); refresh(); scopeChanged.send(); if scope == "starred" { lookForFolders() } } } }
     @Published var search = "" { didSet { if search != oldValue { refresh(); scopeChanged.send() } } }
 
     @Published var filter = Filter() { didSet { if filter != oldValue { limits = filter.limits; refresh(); scopeChanged.send() } } }
@@ -79,6 +84,7 @@ final class Library: ObservableObject {
             roots = try store.roots()
             albums = try store.albums()
             inAlbum = try store.albumPictures()
+            starredFolders = try store.starredFolders()
         } catch {
             problem = "\(error)"
             store = nil
@@ -110,7 +116,7 @@ final class Library: ObservableObject {
     func picture(_ i: Int) -> Picture? { shown.indices.contains(i) ? all[shown[i]] : nil }
     func index(of id: Int) -> Int? { place[id] }
     func isSelected(_ i: Int) -> Bool { picture(i).map { selection.contains($0.id) } ?? false }
-    func headingTitle(_ h: TileLayout.Heading) -> String { picture(h.first).map { group.title(moment($0)) } ?? "" }
+    func headingTitle(_ h: TileLayout.Heading) -> String { picture(h.first).map { shownGroup.title(moment($0)) } ?? "" }
 
     // MARK: What is shown
 
@@ -124,19 +130,79 @@ final class Library: ObservableObject {
         text.withUnsafeBytes { t in word.withUnsafeBytes { w in memmem(t.baseAddress!, t.count, w.baseAddress!, w.count) != nil } }
     }
 
+    private static func words(_ text: String) -> [[UInt8]] { text.split(whereSeparator: \.isWhitespace).map { fold(String($0)) }.filter { !$0.isEmpty } }
+
+    /// Tells whether a picture, by its position in `all`, is in a place. nil = all of them are.
+    private func belongs(_ scope: String, _ depth: Int = 0) -> ((Int) -> Bool)? {
+        if scope == "all" { return nil }
+        if scope == "starred" { return { [all] in all[$0].starred } }
+        if scope.hasPrefix("folder:") {
+            let folder = String(scope.dropFirst(7)), inside = settings.subfolders
+            return { [all] in inside ? isUnder(all[$0].path, folder) : all[$0].folder == folder }
+        }
+        guard scope.hasPrefix("album:"), depth < 8, let album = album(Int(scope.dropFirst(6)) ?? 0) else { return { _ in false } }
+        if let rule = album.rule {
+            let limits = rule.filter.limits, words = Self.words(rule.search), within = belongs(rule.within, depth + 1)
+            return { [all, haystack] i in limits.passes(all[i]) && within?(i) ?? true && words.allSatisfy { Self.contains(haystack[i], $0) } }
+        }
+        let ids = albumAndInside(album.id).reduce(into: Set<Int>()) { $0.formUnion(inAlbum[$1] ?? []) }
+        return { [all] in ids.contains(all[$0].id) }
+    }
+
+    // MARK: Albums and folders as tiles
+
+    @Published private(set) var cards: [Card] = []
+    private(set) var cardLayout = CardLayout()
+    /// The film strip has no room above its large picture; the overview of albums has nothing else to show.
+    var film: Bool { mode == .film && scope != "albums" }
+    var length: Double { film ? layout.length : max(layout.length, cardLayout.bottom > 0 ? cardLayout.bottom + CardLayout.pad : 0) }
+
+    private func card(_ a: Album) -> Card {
+        let count = albumTree.first { $0.album == a.id }?.count ?? 0, inside = albums.filter { $0.parent == a.id }.count
+        let pictures = count == 0 ? "No pictures" : count == 1 ? "1 picture" : "\(count) pictures"
+        return Card(key: "album:\(a.id)", kind: a.rule == nil ? .album : .smart, name: a.name, detail: pictures + (inside == 0 ? "" : inside == 1 ? ", 1 album" : ", \(inside) albums"),
+                    count: count, cover: covers["album:\(a.id)"].flatMap { byId[$0] }.map { all[$0] }, starred: a.starred)
+    }
+    private var awayFolders: Set<String> = []
+    /// Asked beside the window: a server that does not answer takes its time.
+    private func lookForFolders() {
+        let ask = starredFolders
+        guard !ask.isEmpty else { return }
+        Thread.detachNewThread { [weak self] in
+            let gone = ask.filter { !FileManager.default.fileExists(atPath: $0) }
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                guard let self, self.awayFolders != gone else { return }
+                self.awayFolders = gone
+                self.makeCards()
+                self.layoutChanged.send()
+            } }
+        }
+    }
+    private func makeCards() {
+        var new: [Card] = []
+        let words = Self.words(search)
+        if scope == "albums" { new = albums.filter { words.isEmpty ? $0.parent == 0 : true }.map(card) }
+        else if limits.active == 0, scope == "starred" {
+            new = albums.filter(\.starred).map(card) + starredFolders.filter { f in roots.contains { f == $0 || isUnder(f, $0) } }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { f in
+                let count = folderCounts[f] ?? 0
+                let gone = awayFolders.contains(f)
+                return Card(key: "folder:" + f, kind: .folder, name: (f as NSString).lastPathComponent, detail: gone ? "Folder, not connected" : count == 0 ? "Folder, no pictures" : count == 1 ? "Folder, 1 picture" : "Folder, \(count) pictures",
+                            count: count, cover: covers["folder:" + f].flatMap { byId[$0] }.map { all[$0] }, starred: true, away: gone)
+            }
+        } else if limits.active == 0, scopeAlbum != 0 { new = albums.filter { $0.parent == scopeAlbum }.map(card) }
+        if !words.isEmpty { new = new.filter { c in let n = Self.fold(c.name); return words.allSatisfy { Self.contains(n, $0) } } }
+        if new != cards { cards = new }
+    }
+
     private func refresh() {
-        let album: Set<Int>? = scope.hasPrefix("album:") ? albumAndInside(scopeAlbum).reduce(into: []) { $0.formUnion(inAlbum[$1] ?? []) } : nil
-        let folder = scope.hasPrefix("folder:") ? String(scope.dropFirst(7)) : nil
-        let starred = scope == "starred", guests = scope == "opened", guest = guest, limits = limits, inside = settings.subfolders
-        let words = search.split(whereSeparator: \.isWhitespace).map { Self.fold(String($0)) }.filter { !$0.isEmpty }
-        shown = all.indices.filter { i in
+        let guests = scope == "opened", guest = guest, limits = limits, words = Self.words(search), belongs = guests ? nil : belongs(scope)
+        shown = scope == "albums" ? [] : all.indices.filter { i in
             guard guests ? all[i].id < 0 && all[i].folder == guest : inRoots[i], !all[i].missing, limits.passes(all[i]) else { return false }
-            if starred && !all[i].starred { return false }
-            if let album, !album.contains(all[i].id) { return false }
-            if let folder, !(inside ? isUnder(all[i].path, folder) : all[i].folder == folder) { return false }
+            if let belongs, !belongs(i) { return false }
             return words.allSatisfy { Self.contains(haystack[i], $0) }
         }
         order()
+        makeCards()
         // A hidden picture must never stay selected, or an action would touch something nobody sees.
         if !selection.isEmpty { let kept = selection.filter { place[$0] != nil }; if kept.count != selection.count { selection = kept } }
         relayout()
@@ -161,6 +227,16 @@ final class Library: ObservableObject {
 
     /// Groups go by date, newest first unless the dates themselves ascend. Inside a group the chosen order holds.
     private func order() {
+        if inOwnOrder {
+            // Pictures that came later have no place yet and go to the end, the oldest first.
+            let rank = Dictionary(uniqueKeysWithValues: order(of: scopeAlbum).enumerated().map { ($1, $0) })
+            shown.sort { a, b in
+                let x = rank[all[a].id] ?? Int.max, y = rank[all[b].id] ?? Int.max
+                return x != y ? x < y : all[a].taken != all[b].taken ? all[a].taken < all[b].taken : all[a].path < all[b].path
+            }
+            place = Dictionary(uniqueKeysWithValues: shown.enumerated().map { (all[$1].id, $0) })
+            return
+        }
         let by = sorting, up = settings.ascending, groupsUp = by.isDate && up, g = group
         if by == .name || by == .kind { rankNames() }
         let kinds = by == .kind ? Dictionary(uniqueKeysWithValues: Set(shown.map { all[$0].kind }).sorted().enumerated().map { ($1, $0) }) : [:]
@@ -188,8 +264,10 @@ final class Library: ObservableObject {
     }
 
     private func relayout() {
-        let g = group
+        let g = shownGroup
         input.grouped = g != .none
+        cardLayout = film ? CardLayout() : CardLayout(cards.count, width: input.width, size: input.size)
+        input.top = cardLayout.bottom > 0 ? cardLayout.bottom + 22 - margin : 0
         layout = TileLayout(shown.map { .init(aspect: all[$0].aspect, group: g.key(moment(all[$0]))) }, input)
         layoutChanged.send()
     }
@@ -220,7 +298,10 @@ final class Library: ObservableObject {
     func setMode(_ m: TileLayout.Mode) { guard m != mode else { return }; set { $0.mode = m.rawValue }; relayout() }
     func setGroup(_ g: Grouping) { guard g != group else { return }; set { $0.group = g.rawValue }; order(); relayout() }
     /// Also turns it the way that is usual for it.
-    func setSort(_ s: Sorting) { guard s != sorting else { return }; set { $0.sort = s.rawValue; $0.ascending = s.usuallyAscending }; order(); relayout(); scopeChanged.send() }
+    func setSort(_ s: Sorting) {
+        if inOwnOrder { setOwnOrder(false); if s == sorting { return } }
+        guard s != sorting else { return }; set { $0.sort = s.rawValue; $0.ascending = s.usuallyAscending }; order(); relayout(); scopeChanged.send()
+    }
     func setAscending(_ on: Bool) { guard on != settings.ascending else { return }; set { $0.ascending = on }; order(); relayout(); scopeChanged.send() }
     func setGap(_ g: Double) { let v = min(24, max(0, g.rounded())); guard v != input.gap else { return }; set { $0.gap = v }; relayout() }
     func setTileSize(_ s: Double) { let v = min(2.4, max(0.4, s)); guard v != input.size else { return }; set { $0.tileSize = v }; relayout() }
@@ -245,7 +326,7 @@ final class Library: ObservableObject {
     func setPaneWidth(_ w: Double) {
         guard w >= 1, w != input.width else { return }
         input.width = w
-        if mode != .film { relayout() }
+        if !film { relayout() }
     }
 
     // MARK: Trees of the left panel
@@ -256,16 +337,22 @@ final class Library: ObservableObject {
         return out
     }
     func albumsInside(_ id: Int) -> Int { albumAndInside(id).count - 1 }
+    func album(_ id: Int) -> Album? { albums.first { $0.id == id } }
     func albumName(_ id: Int) -> String { albums.first { $0.id == id }?.name ?? "" }
 
+    private var folderCounts: [String: Int] = [:]       // of those with a star
     private func rebuildTrees() {
-        var alive: Set<Int> = [], inFolder: [String: Int] = [:], stars = 0
+        var alive: Set<Int> = [], newest: [String: Int] = [:]
+        let folders0 = starredFolders.map { ("folder:" + $0, $0) }
+        func offer(_ key: String, _ i: Int) { if let old = newest[key], (all[old].taken, all[old].id) >= (all[i].taken, all[i].id) { return }; newest[key] = i }
+        var inFolder: [String: Int] = [:], stars = 0
         let away = guest.isEmpty ? 0 : guests.values.filter { !all[$0].missing && all[$0].folder == guest }.count
         if guestCount != away { guestCount = away }
         for (i, p) in all.enumerated() where inRoots[i] && !p.missing {
             alive.insert(p.id)
             if p.starred { stars += 1 }
             inFolder[p.folder, default: 0] += 1
+            for (key, f) in folders0 where isUnder(p.path, f) { offer(key, i) }
         }
         if total != alive.count { total = alive.count }
         if starredCount != stars { starredCount = stars }
@@ -273,10 +360,17 @@ final class Library: ObservableObject {
         var rows: [TreeRow] = [], tree: [TreeRow] = []
         func addAlbums(_ parent: Int, _ depth: Int, _ seen: Bool) {
             for a in albums where a.parent == parent {
-                let inside = albumAndInside(a.id)
-                let pictures = inside.reduce(into: Set<Int>()) { $0.formUnion(inAlbum[$1] ?? []) }.intersection(alive)
-                let key = "album:\(a.id)", open = !settings.flipped.contains(key)     // albums start open
-                let row = TreeRow(key: key, album: a.id, name: a.name, count: pictures.count, depth: depth, kids: inside.count > 1, open: open)
+                let inside = albumAndInside(a.id), key = "album:\(a.id)"
+                var pictures: Set<Int>
+                if a.rule != nil, let belongs = belongs(key) {
+                    pictures = []
+                    for (i, p) in all.enumerated() where inRoots[i] && !p.missing && belongs(i) { pictures.insert(p.id) }
+                } else { pictures = inside.reduce(into: Set<Int>()) { $0.formUnion(inAlbum[$1] ?? []) }.intersection(alive) }
+                if pictures.contains(a.cover) { newest[key] = byId[a.cover] }
+                else if a.ownOrder, let first = order(of: a.id).first(where: { pictures.contains($0) }) { newest[key] = byId[first] }
+                else { for p in pictures { offer(key, byId[p]!) } }
+                let open = !settings.flipped.contains(key)     // albums start open
+                let row = TreeRow(key: key, album: a.id, name: a.name, count: pictures.count, depth: depth, kids: inside.count > 1, open: open, smart: a.rule != nil, starred: a.starred)
                 tree.append(row)
                 if seen { rows.append(row) }
                 addAlbums(a.id, depth + 1, seen && open)
@@ -284,7 +378,7 @@ final class Library: ObservableObject {
         }
         addAlbums(0, 0, true)
 
-        var folders: [TreeRow] = []
+        var folders: [TreeRow] = [], counts: [String: Int] = [:]
         for root in roots {
             var sum: [String: Int] = [:], kids: [String: Set<String>] = [:]
             for (folder, n) in inFolder where folder == root || isUnder(folder, root) {
@@ -297,10 +391,11 @@ final class Library: ObservableObject {
                     f = up
                 }
             }
+            for f in starredFolders { if let n = (settings.subfolders ? sum : inFolder)[f] { counts[f] = n } }
             func addFolders(_ f: String, _ depth: Int) {
                 let inside = (kids[f] ?? []).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
                 let key = "folder:" + f, open = settings.flipped.contains(key)     // folders start closed
-                folders.append(TreeRow(key: key, path: f, name: FileManager.default.displayName(atPath: f), count: (settings.subfolders ? sum : inFolder)[f] ?? 0, depth: depth, kids: !inside.isEmpty, open: open))
+                folders.append(TreeRow(key: key, path: f, name: FileManager.default.displayName(atPath: f), count: (settings.subfolders ? sum : inFolder)[f] ?? 0, depth: depth, kids: !inside.isEmpty, open: open, starred: starredFolders.contains(f)))
                 if open { for k in inside { addFolders(k, depth + 1) } }
             }
             addFolders(root, 0)
@@ -309,8 +404,19 @@ final class Library: ObservableObject {
         if rows != albumRows { albumRows = rows }
         if tree != albumTree { albumTree = tree }
         if folders != folderRows { folderRows = folders }
+        covers = newest.mapValues { all[$0].id }
+        folderCounts = counts
+        let before = cards
+        makeCards()
+        if cards != before { relayout() }
     }
 
+    /// So that the row of an album is seen.
+    func unfold(_ album: Int) {
+        var up = self.album(album)?.parent ?? 0
+        while up != 0 { let key = "album:\(up)"; set { $0.flipped.remove(key) }; up = self.album(up)?.parent ?? 0 }
+        rebuildTrees()
+    }
     func flip(_ key: String) {
         set { if $0.flipped.remove(key) == nil { $0.flipped.insert(key) } }
         rebuildTrees()
@@ -347,7 +453,7 @@ final class Library: ObservableObject {
     func deleteAlbum(_ id: Int) {
         let gone = albumAndInside(id)
         guard write({ try $0.deleteAlbums(gone) }) else { return }
-        for a in gone { inAlbum[a] = nil }
+        for a in gone { inAlbum[a] = nil; ownOrder[a] = nil }
         let wasShown = gone.contains(scopeAlbum)
         albumsEdited()
         if wasShown { scope = "all" }
@@ -357,9 +463,9 @@ final class Library: ObservableObject {
     /// What is not in the library has no stars and albums.
     private func chosen(_ index: Int?) -> Set<Int> { (index.map { picture($0).map { [$0.id] } ?? [] } ?? selection).filter { $0 > 0 } }
 
-    func addToAlbum(_ album: Int, _ index: Int? = nil) {
-        let ids = chosen(index)
-        guard write({ try $0.setInAlbum(album, ids, true) }) else { return }
+    func addToAlbum(_ album: Int, _ index: Int? = nil) { addToAlbum(album, ids: chosen(index)) }
+    func addToAlbum(_ album: Int, ids: Set<Int>) {
+        guard !ids.isEmpty, let a = self.album(album), a.rule == nil, write({ try $0.setInAlbum(album, ids, true) }) else { return }
         inAlbum[album, default: []].formUnion(ids)
         if scopeAlbum != 0 { refresh() }
         rebuildTrees()
@@ -379,18 +485,141 @@ final class Library: ObservableObject {
         let on = ids.contains { byId[$0].map { !all[$0].starred } ?? false }
         guard !ids.isEmpty, write({ try $0.setStarred(ids, on) }) else { return }
         for id in ids { if let i = byId[id] { all[i].starred = on } }
-        if scope == "starred" { refresh() } else { layoutChanged.send() }
+        if scope == "starred" || album(scopeAlbum)?.rule != nil { refresh() } else { layoutChanged.send() }
         rebuildTrees()
+    }
+    /// Of an album or a folder, by its key.
+    func isStarred(_ key: String) -> Bool { key.hasPrefix("folder:") ? starredFolders.contains(String(key.dropFirst(7))) : album(Int(key.dropFirst(6)) ?? 0)?.starred ?? false }
+    func starPlace(_ key: String) {
+        let on = !isStarred(key)
+        if key.hasPrefix("folder:") {
+            let f = String(key.dropFirst(7))
+            guard write({ try $0.setFolderStarred(f, on) }) else { return }
+            if on { starredFolders.insert(f) } else { starredFolders.remove(f) }
+            rebuildTrees()
+            exportAlbums()
+        } else if write({ try $0.setAlbumStarred(Int(key.dropFirst(6)) ?? 0, on) }) { albumsEdited() }
+    }
+    func setCover(_ album: Int, _ index: Int?) {
+        let id = index.flatMap { picture($0)?.id } ?? 0
+        if id >= 0, write({ try $0.setCover(album, id) }) { albumsEdited() }
+    }
+
+    // MARK: Smart albums
+
+    /// What is searched for now, as a rule.
+    var currentRule: Rule { Rule(filter: filter, search: search.trimmingCharacters(in: .whitespaces), within: scope == "albums" || scope == "opened" ? "all" : scope) }
+    var canSaveRule: Bool { limits.wrong.isEmpty && scope != "opened" && (limits.active > 0 || !currentRule.search.isEmpty) }
+    @discardableResult func createSmartAlbum(_ name: String, _ rule: Rule) -> Int {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var id = 0
+        guard !n.isEmpty, write({ id = try $0.addAlbum(n, parent: 0); try $0.setRule(id, rule) }) else { return 0 }
+        albumsEdited()
+        return id
+    }
+    func setRule(_ album: Int, _ rule: Rule) {
+        guard let old = self.album(album)?.rule else { return }
+        // An album cannot search in itself, also not through others.
+        var rule = rule, at = rule.within, seen: Set<String> = []
+        while at.hasPrefix("album:"), seen.insert(at).inserted, at != "album:\(album)" { at = self.album(Int(at.dropFirst(6)) ?? 0)?.rule?.within ?? "" }
+        if at.hasPrefix("album:") { rule.within = old.within }
+        guard write({ try $0.setRule(album, rule) }) else { return }
+        albumsEdited()
+        refresh()
+    }
+    /// Shows a place without a search. Used after a search became an album.
+    func show(_ place: String) { search = ""; filter = Filter(); scope = place }
+
+    // MARK: Own order of an album
+
+    var inOwnOrder: Bool { scopeAlbum != 0 && album(scopeAlbum)?.ownOrder == true }
+    var shownGroup: Grouping { inOwnOrder ? .none : group }     // dates would tear the order apart
+    private func order(of album: Int) -> [Int] {
+        if let o = ownOrder[album] { return o }
+        let o = (try? store?.order(of: album)) ?? []
+        ownOrder[album] = o
+        return o
+    }
+    /// The first time it starts from the order that is seen. Later it brings the last own order back.
+    func setOwnOrder(_ on: Bool) {
+        let a = scopeAlbum
+        guard a != 0, on != inOwnOrder else { return }
+        if on && order(of: a).isEmpty { saveOrder(a, wholeOrder()) } else if write({ try $0.setOwnOrder(a, on) }) { albumsEdited() }
+        order(); relayout(); scopeChanged.send()
+    }
+    private func saveOrder(_ album: Int, _ ids: [Int]) {
+        guard write({ try $0.setOrder(album, ids) }) else { return }
+        ownOrder[album] = ids
+        albumsEdited()
+    }
+    /// The whole album in the order that is on, also what a search hides now.
+    private func wholeOrder() -> [Int] {
+        let (kept, belongs) = (shown, belongs(scope))
+        shown = all.indices.filter { inRoots[$0] && !all[$0].missing && belongs?($0) ?? true }
+        order()
+        let ids = shown.map { all[$0].id }
+        shown = kept
+        place = Dictionary(uniqueKeysWithValues: shown.enumerated().map { (all[$1].id, $0) })
+        return ids
+    }
+    /// Puts pictures of the shown album before the one at `index`, or after it. Turns its own order on.
+    func move(_ ids: Set<Int>, to index: Int, after: Bool) {
+        guard scopeAlbum != 0, let target = picture(index)?.id else { return }
+        let whole = wholeOrder(), moved = whole.filter(ids.contains)
+        guard !moved.isEmpty else { return }
+        // A target that moves too stands for the nearest one that stays.
+        var at = whole.firstIndex(of: target)! + (after ? 1 : 0)
+        at -= whole[..<at].count(where: ids.contains)
+        var rest = whole.filter { !ids.contains($0) }
+        rest.insert(contentsOf: moved, at: at)
+        if rest == whole && inOwnOrder { return }
+        saveOrder(scopeAlbum, rest)
+        order()
+        relayout()
+    }
+
+    // MARK: The start
+
+    func setStart(_ s: String) { set { $0.start = s } }
+    /// Called once, before a picture from the system is opened.
+    func goToStart() {
+        let to = settings.start == "last" ? settings.last : settings.start
+        guard to != "all", problem.isEmpty else { return }
+        if to.hasPrefix("album:") {
+            // An album that was open last and is deleted now needs no words.
+            if album(Int(to.dropFirst(6)) ?? 0) == nil { if settings.start != "last" { onNews?(.failed("The album chosen for the start is gone")) }; return }
+        } else if to.hasPrefix("folder:") {
+            let f = String(to.dropFirst(7)), name = (f as NSString).lastPathComponent
+            guard roots.contains(where: { f == $0 || isUnder(f, $0) }) else { if settings.start != "last" { onNews?(.failed("\(name) is not in the library any more")) }; return }
+            // A disk that does not answer must not hold the window back.
+            Thread.detachNewThread { [weak self] in
+                if FileManager.default.fileExists(atPath: f) { return }
+                DispatchQueue.main.async { MainActor.assumeIsolated {
+                    guard let self, self.scope == to else { return }
+                    let last = self.settings.last
+                    self.scope = "all"
+                    self.set { $0.last = last }     // its disk may be back at the next start
+                    self.onNews?(.failed("\(name) is not connected"))
+                } }
+            }
+        } else if to != "starred" && to != "albums" { return }
+        scope = to
     }
 
     /// The index can be rebuilt from the files, the albums cannot. So they are also kept as readable text.
     private func exportAlbums() {
+        func paths(_ ids: [Int]) -> [String] { ids.compactMap { id in byId[id].map { all[$0].path } } }
         func tree(_ parent: Int) -> [[String: Any]] {
             albums.filter { $0.parent == parent }.map { a in
-                ["name": a.name, "pictures": (inAlbum[a.id] ?? []).compactMap { byId[$0].map { all[$0].path } }.sorted(), "albums": tree(a.id)]
+                var out: [String: Any] = ["name": a.name, "pictures": paths(Array(inAlbum[a.id] ?? [])).sorted(), "albums": tree(a.id)]
+                if a.starred { out["starred"] = true }
+                if let c = byId[a.cover] { out["cover"] = all[c].path }
+                if a.ownOrder { out["order"] = paths(order(of: a.id)) }
+                if let r = a.rule, let d = try? JSONEncoder().encode(r), let o = try? JSONSerialization.jsonObject(with: d) { out["rule"] = o }
+                return out
             }
         }
-        if let d = try? JSONSerialization.data(withJSONObject: ["version": 1, "albums": tree(0)], options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+        if let d = try? JSONSerialization.data(withJSONObject: ["version": 1, "albums": tree(0), "starredFolders": starredFolders.sorted()] as [String: Any], options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
             try? d.write(to: data.appendingPathComponent("albums.json"), options: .atomic)
         }
     }
@@ -708,5 +937,6 @@ extension Library.Settings {
         read(.mode, &mode); read(.group, &group); read(.theme, &theme); read(.sort, &sort); read(.ascending, &ascending)
         read(.gap, &gap); read(.tileSize, &tileSize); read(.rowSize, &rowSize)
         read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.pictureSize, &pictureSize); read(.autoLook, &autoLook); read(.flipped, &flipped)
+        read(.start, &start); read(.last, &last)
     }
 }

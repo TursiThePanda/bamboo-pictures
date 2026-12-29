@@ -155,6 +155,93 @@ do {
     check(FileManager.default.fileExists(atPath: root + "/a.png"), "the pictures are never touched")
 }
 
+// The overview, stars of albums and folders, covers, own order, smart albums and the start
+do {
+    let pics = folder("albums/pics"), data = folder("albums/data"), root = pics.path
+    for (n, w) in [("a.jpg", 60), ("b.jpg", 61), ("c.jpg", 62), ("d.jpg", 63), ("Deep/Inner/e.png", 64)] { picture(pics.appendingPathComponent(n), w) }
+    var top = 0, inner = 0, smart = 0
+    func cards(_ l: Library) -> [String] { l.cards.map { "\($0.name): \($0.detail)" } }
+    do {
+        let l = Library(data: data, reader: LocalReader())
+        l.addFolder(pics); until { !l.scanning && l.total == 5 }
+        l.setSort(.name)
+        top = l.createAlbum("Top", parent: 0); inner = l.createAlbum("Inner", parent: top); _ = l.createAlbum("Blank", parent: 0)
+        for n in ["a.jpg", "b.jpg", "c.jpg"] { l.addToAlbum(top, find(l, n)) }
+        l.addToAlbum(inner, find(l, "d.jpg"))
+        l.scope = "albums"
+        same(cards(l), ["Blank: No pictures", "Top: 4 pictures, 1 album"]); same(l.count, 0)
+        check(l.cards[1].cover != nil && l.cards[0].cover == nil, "the app picks a cover")
+        l.setMode(.film); check(!l.film && l.length > 0, "the overview looks the same in the film strip"); l.setMode(.tiles)
+        l.search = "INN"; same(cards(l), ["Inner: 1 picture"]); l.search = ""
+        l.setPaneWidth(700); same(l.cardLayout.columns, 2); same(l.cardLayout.index(at: CGPoint(x: 21, y: 21)), 0); same(l.cardLayout.index(at: CGPoint(x: 5, y: 5)), nil)
+
+        l.scope = "album:\(top)"
+        same(cards(l), ["Inner: 1 picture"]); same(names(l), ["a.jpg", "b.jpg", "c.jpg", "d.jpg"])
+        check(l.layout.rects[0].minY > l.cardLayout.bottom, "the pictures are below the albums")
+        l.setCover(top, find(l, "b.jpg")); l.scope = "albums"; same(l.cards[1].cover?.name, "b.jpg")
+        l.scope = "album:\(top)"
+
+        // Own order, also with pictures of the inner album
+        l.setGroup(.year)
+        l.move([l.picture(3)!.id], to: 0, after: false)
+        check(l.inOwnOrder && l.shownGroup == .none && l.layout.headings.isEmpty, "own order has no groups"); same(names(l), ["d.jpg", "a.jpg", "b.jpg", "c.jpg"])
+        l.move([l.picture(0)!.id, l.picture(1)!.id], to: 3, after: true); same(names(l), ["b.jpg", "c.jpg", "d.jpg", "a.jpg"])
+        l.move([l.picture(0)!.id, l.picture(2)!.id], to: 2, after: false); same(names(l), ["c.jpg", "b.jpg", "d.jpg", "a.jpg"])
+        l.search = "a.jpg"; same(l.count, 1); l.search = ""; same(l.count, 4)
+        l.setSort(.name); same(names(l), ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]); check(!l.inOwnOrder, "a sorting turns it off")
+        l.setOwnOrder(true); same(names(l), ["c.jpg", "b.jpg", "d.jpg", "a.jpg"])
+        l.scope = "all"; check(!l.inOwnOrder && l.group == .year, "other places keep their sorting")
+        l.addToAlbum(top, find(l, "e.png")); l.scope = "album:\(top)"; same(names(l).last, "e.png")
+        l.setGroup(.none)
+
+        // Stars
+        l.starPlace("album:\(inner)"); l.starPlace("folder:" + root + "/Deep/Inner"); l.scope = "starred"
+        same(cards(l), ["Inner: 1 picture", "Inner: Folder, 1 picture"]); same(l.starredCount, 0); same(l.count, 0)
+        check(try! FileManager.default.contentsOfDirectory(atPath: root + "/Deep/Inner") == ["e.png"], "nothing is written into the folder")
+
+        // Smart albums
+        l.scope = "all"; check(!l.canSaveRule, "without a search there is nothing to save")
+        l.filter.kind = "jpg"; check(l.canSaveRule, "a filter can be saved"); smart = l.createSmartAlbum(" Photos ", l.currentRule)
+        l.show("album:\(smart)"); same(l.count, 4); check(l.filter == Filter(), "the search is over")
+        l.addToAlbum(smart, ids: [1, 2]); same(l.albumTree.first { $0.album == smart }?.count, 4); check(l.albumTree.first { $0.album == smart }!.smart, "it is known as one")
+        picture(pics.appendingPathComponent("new.jpg")); l.rescan(); until { !l.scanning && l.count == 5 }
+        same(l.albumTree.first { $0.album == smart }?.count, 5)
+        var r = l.album(smart)!.rule!; r.within = "album:\(top)"; l.setRule(smart, r); same(l.count, 4)
+        r.within = "album:\(smart)"; l.setRule(smart, r); same(l.album(smart)?.rule?.within, "album:\(top)")
+        let second = l.createSmartAlbum("Second", Rule(search: "a.jpg", within: "album:\(smart)")); same(l.albumTree.first { $0.album == second }?.count, 1)
+        r.within = "album:\(second)"; l.setRule(smart, r); same(l.album(smart)?.rule?.within, "album:\(top)")
+        l.deleteAlbum(second)
+        l.setStart("albums"); l.stop()
+    }
+    do {
+        let l = Library(data: data, reader: LocalReader())
+        until { !l.scanning }
+        l.goToStart(); same(l.scope, "albums"); same(l.cards.map(\.name), ["Blank", "Photos", "Top"]); same(l.cards[2].cover?.name, "b.jpg"); same(l.cards[1].kind, .smart)
+        l.scope = "album:\(top)"; same(names(l), ["c.jpg", "b.jpg", "d.jpg", "a.jpg", "e.png"])
+        l.scope = "starred"; same(l.cards.count, 2)
+        let text = try! JSONSerialization.jsonObject(with: Data(contentsOf: data.appendingPathComponent("albums.json"))) as! [String: Any]
+        same(text["starredFolders"] as? [String], [root + "/Deep/Inner"])
+        let t = (text["albums"] as! [[String: Any]]).first { $0["name"] as? String == "Top" }!; check((t["cover"] as? String)?.hasSuffix("b.jpg") == true && (t["order"] as? [String])?.count == 4, "the text has the cover and the order: \(t)")
+        l.setStart("last"); l.scope = "folder:" + root + "/Deep"; l.stop()
+    }
+    do { let l = Library(data: data, reader: LocalReader()); l.goToStart(); same(l.scope, "folder:" + root + "/Deep"); until { !l.scanning }; l.setStart("folder:" + root); l.stop() }
+    let moved = temp.appendingPathComponent("albums/moved")
+    try! FileManager.default.moveItem(at: pics, to: moved)
+    do {
+        let l = Library(data: data, reader: LocalReader()); var said = ""
+        l.onNews = { if case .failed(let t) = $0 { said = t } }
+        l.goToStart(); until { l.scope == "all" }; same(said, "pics is not connected"); l.scope = "starred"; until { l.cards.last?.away == true }; same(l.cards.last?.detail, "Folder, not connected"); same(l.settings.start, "folder:" + root); until { !l.scanning }; l.stop()
+    }
+    try! FileManager.default.moveItem(at: moved, to: pics)
+    do {
+        let l = Library(data: data, reader: LocalReader()); var said = ""
+        l.onNews = { if case .failed(let t) = $0 { said = t } }
+        until { !l.scanning }
+        l.setStart("album:\(inner)"); l.deleteAlbum(inner); l.goToStart(); same(l.scope, "all"); same(said, "The album chosen for the start is gone")
+        l.removeFolder(root); l.scope = "starred"; same(l.cards.count, 0); l.stop()
+    }
+}
+
 // Selection
 do {
     let pics = folder("nine")
