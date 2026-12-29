@@ -1,6 +1,7 @@
 #!/bin/sh
 # Makes the lists of updates of a release: appcast.xml for the Mac and, when there is a setup.exe, appcast-windows.xml for
-# Windows. Runs on the Mac.
+# Windows. Runs on the Mac. A release on GitHub makes the list for the Mac by itself (.github/workflows/release.yml); this is for
+# doing it by hand and for Windows later.
 #   scripts/make-feeds.sh <folder with Bamboo-Pictures-<version>.dmg and maybe Bamboo-Pictures-<version>-setup.exe>
 # Signs with the key "bamboo-files" in the login keychain, the same as Bamboo Files; macOS asks for permission.
 # KEY_FILE takes a key from a file instead, for a trial; SITE says where the files of the release will be.

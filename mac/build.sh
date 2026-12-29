@@ -22,13 +22,7 @@ rsync -a --delete --exclude .DS_Store "$SRC/" "$W/src/"
 S="$W/src" T=arm64-apple-macos26.0
 APP="$OUT/$NAME.app"
 # Sparkle brings new versions. Its two services are for apps in a sandbox.
-SPV=2.10.1 SP="$OUT/sparkle-2.10.1"
-if [ ! -d "$SP/Sparkle.framework" ]; then
-    mkdir -p "$SP"
-    curl -fsSL -o "$SP/s.tar.xz" "https://github.com/sparkle-project/Sparkle/releases/download/$SPV/Sparkle-$SPV.tar.xz"
-    echo "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  $SP/s.tar.xz" | shasum -a 256 -c - >/dev/null || { echo "Sparkle has a wrong checksum" >&2; rm "$SP/s.tar.xz"; exit 1; }
-    tar -xJf "$SP/s.tar.xz" -C "$SP"
-fi
+SP="$OUT/sparkle-2.10.1"; sh "$SRC/sparkle.sh" "$SP"
 rm -rf "${APP:?}"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks" "$APP/Contents/XPCServices/Bamboo Decoder.xpc/Contents/MacOS"
 XPC="$APP/Contents/XPCServices/Bamboo Decoder.xpc"
@@ -57,23 +51,6 @@ sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUNDLE_ID@/$ID/g" -e "s|@FEED@|$FEED|" -e
 [ $TEST = 1 ] && /usr/libexec/PlistBuddy -c "Delete :CFBundleDocumentTypes" "$APP/Contents/Info.plist"    # not offered in the Finder
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUNDLE_ID@/$ID/g" "$S/Decoder/Info.plist" > "$XPC/Contents/Info.plist"
 xattr -cr "$APP"
-# As Bamboo Files (scripts/sign.sh there explains it): BAMBOO_SIGN_IDENTITY names a certificate and BAMBOO_SIGN_KEYCHAIN its
-# keychain, a release needs them. Without them the signature is ad hoc. Its requirement then names the id, so macOS keeps the
-# permissions given to the app after a new build.
-sign() {    # target, id, further arguments
-    t=$1 i=$2; shift 2
-    if [ -n "${BAMBOO_SIGN_IDENTITY:-}" ]; then
-        [ -n "${BAMBOO_SIGN_KEYCHAIN:-}" ] && set -- "$@" --keychain "$BAMBOO_SIGN_KEYCHAIN"
-        codesign --force --sign "$BAMBOO_SIGN_IDENTITY" --options runtime "$@" "$t"
-    else codesign --force --sign - --options runtime "$@" -r="designated => identifier \"$i\"" "$t"; fi
-}
-sign "$XPC" "$ID.decoder" --entitlements "$S/Decoder/Decoder.entitlements"
-for f in "$F/Versions/B/Autoupdate" "$F/Versions/B/Updater.app" "$F"; do codesign --force --sign - --options runtime "$f"; done
-sign "$APP" "$ID" --entitlements "$S/App.entitlements"
-codesign --verify --strict --deep "$APP"
+sh "$SRC/sign.sh" "$APP"
 du -sh "$APP"
-if [ $DMG = 1 ]; then
-    rm -rf "$W/dmg"; mkdir "$W/dmg"; cp -R "$APP" "$W/dmg/"; ln -s /Applications "$W/dmg/Applications"
-    hdiutil create -quiet -ov -srcfolder "$W/dmg" -volname "$NAME" -fs APFS -format ULFO "$OUT/Bamboo-Pictures-$VERSION.dmg"
-    ls -lh "$OUT/Bamboo-Pictures-$VERSION.dmg"
-fi
+if [ $DMG = 1 ]; then sh "$SRC/make-dmg.sh" "$APP" "$OUT"; fi

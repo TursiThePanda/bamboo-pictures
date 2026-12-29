@@ -1,0 +1,172 @@
+# Builds Bamboo Pictures for the Mac on GitHub's macOS runner and publishes the release, the same way as Bamboo Files.
+#
+# Release: set the version in mac/build.sh, add docs/release-notes/<version>.md, commit, then
+#   git tag -a v<version> -m "Bamboo Pictures <version>" && git push github main --follow-tags
+# It uploads Bamboo-Pictures-<version>.dmg, its .sha256 and appcast.xml, the signed list of updates the app reads.
+#
+# Trial: Actions > Release > Run workflow with a branch as "tag" and publish off. Nothing is signed or published.
+#
+# Two jobs, so that the build never sees a key. The publish job runs only for a tag. It checks the DMG against the checksum of
+# the build, signs the app with the certificate and makes the DMG again. Repository secrets, the same as in Bamboo Files:
+# BAMBOO_SIGN_P12 (base64 of the .p12), BAMBOO_SIGN_P12_PASSWORD, SPARKLE_ED_PRIVATE_KEY (public half: packaging/update-key.txt).
+# Actions are pinned to commits (the tag they had is in the comment).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (e.g. v0.2.0), or a branch for a trial run"
+        required: true
+      publish:
+        description: "Attach the DMG to the release (off = trial run, DMG kept as a run artifact)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # macOS 27 + Xcode 27 on Apple Silicon; Xcode's actool compiles the layered icon
+    runs-on: xcode-27
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    outputs:
+      version: ${{ steps.version.outputs.v }}
+      sha256: ${{ steps.checksum.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Version
+        id: version
+        run: |
+          v=$(sed -n 's/^VERSION=.*:-\([0-9.]*\)}$/\1/p' mac/build.sh); test -n "$v"
+          echo "V=$v" >> "$GITHUB_ENV"
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Version matches the tag
+        if: github.event_name == 'push' || inputs.publish
+        run: |
+          if [ "v$V" != "$TAG" ]; then echo "mac/build.sh says v$V but the tag is $TAG"; exit 1; fi
+          test -f "docs/release-notes/$V.md" || { echo "missing docs/release-notes/$V.md"; exit 1; }
+
+      - name: Build
+        run: mac/build.sh --dmg "$PWD/build"
+
+      - name: Checksum
+        id: checksum
+        run: |
+          cat "build/Bamboo-Pictures-$V.dmg.sha256" >> "$GITHUB_STEP_SUMMARY"
+          echo "sha256=$(shasum -a 256 "build/Bamboo-Pictures-$V.dmg" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the DMG as a run artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Bamboo-Pictures-${{ env.TAG }}
+          path: build/Bamboo-Pictures-*.dmg*
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: xcode-27
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      V: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Only a tag is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: Bamboo-Pictures-${{ env.TAG }}
+          path: build
+
+      - name: The DMG is the one the build made
+        run: |
+          got=$(shasum -a 256 "build/Bamboo-Pictures-$V.dmg" | cut -d' ' -f1)
+          if [ "$got" != "${{ needs.build.outputs.sha256 }}" ]; then echo "::error::DMG checksum differs from the build's"; exit 1; fi
+
+      # The certificate is self-signed. It goes into a throwaway keychain. mac/sign.sh explains why it is used.
+      - name: Sign the app with the release certificate
+        env:
+          P12: ${{ secrets.BAMBOO_SIGN_P12 }}
+          P12_PASSWORD: ${{ secrets.BAMBOO_SIGN_P12_PASSWORD }}
+        run: |
+          if [ -z "$P12" ] || [ -z "$P12_PASSWORD" ]; then
+            echo "::error::secrets BAMBOO_SIGN_P12 and BAMBOO_SIGN_P12_PASSWORD are not set"; exit 1
+          fi
+          kc="$RUNNER_TEMP/bamboo-sign.keychain-db"
+          kcpw=$(uuidgen)
+          printf '%s' "$P12" | base64 -D > "$RUNNER_TEMP/sign.p12"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          security import "$RUNNER_TEMP/sign.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/sign.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" >/dev/null
+          # the one identity in the throwaway keychain, by its SHA-1 fingerprint
+          ident=$(security find-identity -p codesigning "$kc" | sed -n 's/^ *1) \([0-9A-F]\{40\}\) .*/\1/p')
+          if [ -z "$ident" ]; then echo "::error::no code signing identity in the .p12"; exit 1; fi
+          mnt="$RUNNER_TEMP/dmg"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "build/Bamboo-Pictures-$V.dmg" >/dev/null
+          rm -rf "build/Bamboo Pictures.app"
+          ditto "$mnt/Bamboo Pictures.app" "build/Bamboo Pictures.app"
+          hdiutil detach "$mnt" >/dev/null
+          BAMBOO_SIGN_IDENTITY="$ident" BAMBOO_SIGN_KEYCHAIN="$kc" sh mac/sign.sh "build/Bamboo Pictures.app"
+
+          # self-signed: codesign writes the certificate as "root" (the leaf is its own root)
+          want=$(printf '%s' "$ident" | tr 'A-F' 'a-f')
+          codesign -d -r- "build/Bamboo Pictures.app" 2>&1 | grep -Eq "certificate (leaf|root) = H\"$want\"" \
+            || { echo "::error::the app's requirement is not pinned to the release certificate"; exit 1; }
+          sh mac/make-dmg.sh "build/Bamboo Pictures.app" build
+          security delete-keychain "$kc"
+
+      - name: Sparkle's tools, checked again
+        run: sh mac/sparkle.sh "$RUNNER_TEMP/sparkle"
+
+      # Sparkle update feed: sign the DMG with our EdDSA key and describe it in appcast.xml
+      # (with the release notes rendered to HTML for Sparkle's window).
+      - name: Signed update feed (appcast.xml)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SPARKLE_ED_PRIVATE_KEY" ]; then
+            echo "::error::secret SPARKLE_ED_PRIVATE_KEY is not set"; exit 1
+          fi
+          v="$V"
+          mkdir -p build/feed
+          cp "build/Bamboo-Pictures-$v.dmg" build/feed/
+          gh api markdown -f mode=gfm -f text="$(cat "docs/release-notes/$v.md")" > "build/feed/Bamboo-Pictures-$v.html"
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$RUNNER_TEMP/sparkle/bin/generate_appcast" \
+            --ed-key-file - --embed-release-notes \
+            --download-url-prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/" \
+            --link "https://github.com/${GITHUB_REPOSITORY}" \
+            -o build/appcast.xml build/feed
+          grep -q 'sparkle:edSignature=' build/appcast.xml
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Bamboo Pictures ${TAG#v}" \
+              --notes-file "docs/release-notes/${TAG#v}.md" --verify-tag
+          fi
+          gh release upload "$TAG" "build/Bamboo-Pictures-$V.dmg" "build/Bamboo-Pictures-$V.dmg.sha256" \
+            build/appcast.xml --clobber
