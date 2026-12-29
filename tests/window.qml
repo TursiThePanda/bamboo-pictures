@@ -62,6 +62,11 @@ TestCase {
         mouseClick(app.contentItem, 300, 400); wait(500); check(view.bare && view.room === app.width, "a click hides the details too"); mouseClick(app.contentItem, 300, 400); wait(500); check(view.room < app.width, "and brings them back")
         mouseClick(app.contentItem, 300, 400, Qt.RightButton); wait(250); shot("viewer-menu"); const starred = lib.starredCount; press("Add or Remove Star"); wait(200)
         check(lib.starredCount !== starred && view.active && !view.bare, "the menu of the open picture gives or takes the star"); key(Qt.Key_S)
+        { // the size from the menu
+            const old = lib.pictureSize, from = (text) => { mouseClick(app.contentItem, 300, 400, Qt.RightButton); wait(250); if (text === "Fill the Window") shot("viewer-sizes"); press(text); wait(300) }
+            for (const [text, size] of [["Fill the Window", "fill"], ["Actual Size", "actual"], ["Fit in the Window", "fit"]]) { from(text); check(lib.pictureSize === size && near(view.zoom, view.home) && view.active, text + ": " + lib.pictureSize) }
+            view.zoomAt(3, 600, 400); wait(200); const by = view.zoom; from("Fit in the Window"); check(by > view.home && Math.abs(view.zoom - view.home) < 0.01, "the same again takes back a zoom by hand: " + by + ", " + view.zoom); lib.pictureSize = old; view.goHome(); wait(200)
+        }
         const size0 = lib.pictureSize; lib.pictureSize = "fill"; view.zoomAt(4, 600, 400); wait(500)
         const under = () => { const g = grabImage(app.contentItem), out = []; for (let x = -150; x <= 150; x += 10) for (const y of [27, 64]) { const c = g.pixel(Math.round(view.room / 2) + x, app.height - y); out.push(c.r + c.g + c.b) } return out }
         const withBar = under(); view.bare = true; wait(400); const noBar = under(); view.bare = false; wait(400)

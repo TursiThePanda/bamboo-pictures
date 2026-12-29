@@ -174,7 +174,9 @@ ApplicationWindow {
         MenuRow { glyph: "folder"; text: qsTr("Show in Folder"); onTriggered: app.library.showInFolder(pictureMenu.index) }
         MenuRow { glyph: "copy"; text: qsTr("Copy"); onTriggered: { app.library.copy(pictureMenu.target); note.show(pictureMenu.many ? qsTr("%n pictures copied", "", app.library.selected) : qsTr("Copied")) } }
         MenuRow { glyph: "link"; text: qsTr("Copy Path"); onTriggered: app.library.copyPath(pictureMenu.index) }
-        MenuRow { glyph: "zoom"; text: app.library.pictureSize === "actual" ? qsTr("Fit in the Window") : qsTr("Actual Size"); visible: viewer.active; onTriggered: viewer.toggleActual() }
+        MenuRow { glyph: "fit"; text: qsTr("Fit in the Window"); visible: viewer.active; chosen: app.library.pictureSize === "fit"; onTriggered: viewer.setSize("fit") }
+        MenuRow { glyph: "fill"; text: qsTr("Fill the Window"); visible: viewer.active; chosen: app.library.pictureSize === "fill"; onTriggered: viewer.setSize("fill") }
+        MenuRow { glyph: "actual"; text: qsTr("Actual Size"); visible: viewer.active; chosen: app.library.pictureSize === "actual"; onTriggered: viewer.setSize("actual") }
         MenuRow { glyph: "info"; text: viewer.details ? qsTr("Hide Details") : qsTr("Show Details"); visible: viewer.active; onTriggered: viewer.toggleDetails() }
         MenuRow { glyph: "film"; text: app.library.viewerFilm ? qsTr("Hide Film Strip") : qsTr("Show Film Strip"); visible: viewer.active; onTriggered: viewer.toggleFilm() }
         MenuRow { glyph: "trash"; text: qsTr("Move to Trash"); onTriggered: app.trash(pictureMenu.target) }

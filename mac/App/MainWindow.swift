@@ -279,7 +279,11 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         add(tr("Copy Path"), "link", one { if let p = $0.library.picture($1) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.path, forType: .string) } })
         if open {
             m.addItem(.separator())
-            add(library.settings.pictureSize == "actual" ? tr("Fit in the Window") : tr("Actual Size"), "1.magnifyingglass") { [weak self] in self?.viewer.toggleActual() }
+            for (size, title, symbol) in [("fit", tr("Fit in the Window"), "arrow.down.right.and.arrow.up.left"), ("fill", tr("Fill the Window"), "arrow.up.left.and.arrow.down.right"), ("actual", tr("Actual Size"), "1.magnifyingglass")] {
+                add(title, symbol) { [weak self] in self?.viewer.setSize(size) }
+                m.items.last!.state = library.settings.pictureSize == size ? .on : .off
+            }
+            m.addItem(.separator())
             add(viewer.model.details ? tr("Hide Details") : tr("Show Details"), "info.circle") { [weak self] in self?.viewer.toggleDetails() }
             add(library.settings.viewerFilm ? tr("Hide Film Strip") : tr("Show Film Strip"), "film") { [weak self] in self?.viewer.toggleFilm() }
         }

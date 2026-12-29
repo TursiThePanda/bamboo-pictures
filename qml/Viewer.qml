@@ -164,7 +164,8 @@ FocusScope {
     onRoomChanged: place(zoom, shift.x, shift.y)
     onTallChanged: place(zoom, shift.x, shift.y)
     function goHome() { free = false; place(home, 0, 0) }
-    function toggleActual() { library.pictureSize = library.pictureSize === "actual" ? "fit" : "actual"; goHome() }
+    function setSize(s) { library.pictureSize = s; goHome() }
+    function toggleActual() { setSize(library.pictureSize === "actual" ? "fit" : "actual") }
 
     // Scrolling goes to the next or previous picture: one for each notch of a wheel, one for each movement on a touchpad.
     property real turned: 0

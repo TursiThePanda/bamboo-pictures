@@ -128,7 +128,10 @@ final class ViewerView: NSView, NSMenuItemValidation {
     }
     private var free = false            // zoomed by hand
     private func goHome() { free = false; place(home, .zero) }
-    func toggleActual() { free = false; library.setPictureSize(library.settings.pictureSize == "actual" ? "fit" : "actual") }
+    func setSize(_ s: String) {
+        if s == library.settings.pictureSize { goHome() } else { free = false; library.setPictureSize(s) }
+    }
+    func toggleActual() { setSize(library.settings.pictureSize == "actual" ? "fit" : "actual") }
     var pictureFrame: CGRect { frame(fit, zoom, shift) }
     private func frame(_ fit: CGSize, _ zoom: Double, _ shift: CGPoint) -> CGRect {
         let w = fit.width * zoom, h = fit.height * zoom, scale = window?.backingScaleFactor ?? 2

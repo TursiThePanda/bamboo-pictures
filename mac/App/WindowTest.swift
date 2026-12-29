@@ -204,6 +204,12 @@ final class WindowTest {
         key("1"); await wait(0.6); check(l.settings.pictureSize == "actual" && abs(v.pictureFrame.width * dots - px) < 0.01, "1 shows the actual size: \(v.pictureFrame.width * dots) of \(px)"); await picture("viewer-actual")
         key(right, 124); key(left, 123); check(abs(v.pictureFrame.width * dots - px) < 0.01, "also after going on and back")
         key("1"); await wait(0.5)
+        do { // the size from the menu
+            let i = v.index!; func sizes() -> [NSMenuItem] { m.menu(for: i).items.filter { ["Fit in the Window", "Fill the Window", "Actual Size"].contains($0.title) } }
+            func pick(_ t: String) async { let n = sizes().first { $0.title == t }!; _ = n.target!.perform(n.action!); await wait(0.5) }
+            for (t, s) in [("Fill the Window", "fill"), ("Actual Size", "actual"), ("Fit in the Window", "fit")] { await pick(t); check(l.settings.pictureSize == s && abs(v.zoom - v.home) < 0.001 && sizes().filter { $0.state == .on }.map(\.title) == [t], "\(t) from the menu") }
+            v.zoom(by: 3, at: CGPoint(x: 200, y: 200)); let by = v.zoom; await pick("Fit in the Window"); check(by > v.home && abs(v.zoom - v.home) < 0.001, "the same again takes back a zoom by hand")
+        }
         // A small and a large window for the same picture: whole in both, never larger than it is.
         let whole = v.pictureFrame.width * dots; check(l.settings.pictureSize == "fit" && whole <= px + 0.01 && v.pictureFrame.height <= v.area.height + 0.5, "1 again fits: \(whole) of \(px)"); await picture("viewer-fit")
         check(abs(whole - min(px, v.area.width * dots, v.area.height * dots * v.model.picture!.aspect)) < 0.5, "as large as it can be without being enlarged")
