@@ -10,19 +10,31 @@ final class Updates: NSObject, ObservableObject, NSMenuItemValidation {
     private var controller: SPUStandardUpdaterController?
     private var updater: SPUUpdater? { controller?.updater }
     @Published private(set) var ready = false
-    private var watch: NSKeyValueObservation?
+    @Published private(set) var last: Date?
+    private var watch: [NSKeyValueObservation] = []
+    /// False in a build without the key or the feed, which would only show an error of Sparkle.
+    let configured: Bool = {
+        func text(_ k: String) -> String { Bundle.main.object(forInfoDictionaryKey: k) as? String ?? "" }
+        let key = text("SUPublicEDKey"), feed = text("SUFeedURL")
+        return !key.isEmpty && !key.hasPrefix("@") && (feed.hasPrefix("https://") || feed.hasPrefix("http://127.0.0.1"))
+    }()
 
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
 
     /// Not in tests: a library of its own means one.
     func start() {
-        guard controller == nil, let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String, !key.isEmpty else { return }
+        guard controller == nil, configured else { return }
         Self.freeOwnBundle()
         let c = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
         controller = c
-        watch = c.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] _, _ in
-            Task { @MainActor in self?.ready = self?.updater?.canCheckForUpdates ?? false }
-        }
+        watch = [
+            c.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] _, _ in
+                Task { @MainActor in self?.ready = self?.updater?.canCheckForUpdates ?? false }
+            },
+            c.updater.observe(\.lastUpdateCheckDate, options: [.initial, .new]) { [weak self] _, _ in
+                Task { @MainActor in self?.last = self?.updater?.lastUpdateCheckDate }
+            },
+        ]
     }
     @objc func check(_ sender: Any?) { controller?.checkForUpdates(sender) }
     func validateMenuItem(_ i: NSMenuItem) -> Bool { ready }
@@ -52,14 +64,22 @@ struct UpdateSettings: View {
     var body: some View {
         Form {
             Section {
+                Toggle(tr("Check for updates once a day"), isOn: Binding(get: { updates.automatic }, set: { updates.automatic = $0 })).disabled(!updates.configured)
+                Toggle(tr("Download and install updates without asking"), isOn: Binding(get: { updates.quiet }, set: { updates.quiet = $0 })).disabled(!updates.automatic || !updates.configured)
                 LabeledContent(tr("Version %1", updates.version)) { Button(tr("Check Now")) { updates.check(nil) }.disabled(!updates.ready) }
-                Toggle(tr("Look for new versions automatically"), isOn: Binding(get: { updates.automatic }, set: { updates.automatic = $0 }))
-                Toggle(tr("Install new versions without asking"), isOn: Binding(get: { updates.quiet }, set: { updates.quiet = $0 })).disabled(!updates.automatic)
             } footer: {
-                Text(tr("The app then asks GitHub once a day which version is the newest. It sends nothing about you or your pictures."))
-                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(status)
+                    Text(tr("The app then asks GitHub once a day which version is the newest. It sends nothing about you or your pictures."))
+                }
+                .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
         }
         .formStyle(.grouped).scrollDisabled(true)
+    }
+    private var status: String {
+        guard updates.configured else { return tr("This build was made without the update key, so it cannot update itself.") }
+        guard let date = updates.last else { return tr("Not checked yet. Updates come from the releases on GitHub and must carry the signature of Bamboo Pictures.") }
+        return tr("Last checked %1. An update installs when you quit Bamboo Pictures, or at once if you choose so.", date.formatted(Date.RelativeFormatStyle(presentation: .named, locale: Locale(identifier: Words.shared.language))))
     }
 }

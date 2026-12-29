@@ -232,7 +232,7 @@ Window {
                 }
             }
             Line {}
-            Toggle { objectName: "autoUpdate"; width: parent.width; height: 44; text: qsTr("Look for new versions automatically"); on: root.updater.automatic; onTurned: v => root.updater.automatic = v }
+            Toggle { objectName: "autoUpdate"; width: parent.width; height: 44; text: qsTr("Check for updates once a day"); on: root.updater.automatic; onTurned: v => root.updater.automatic = v }
         }
         Note { text: qsTr("The app then asks GitHub once a day which version is the newest. It sends nothing about you or your pictures.") }
     }

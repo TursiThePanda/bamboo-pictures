@@ -369,9 +369,12 @@
   "GitHub does not answer. Try again later.": "GitHub neodpovídá. Zkus to později.",
   "Download": "Stáhnout",
   "Check Now": "Zkontrolovat",
-  "Look for new versions automatically": "Hledat nové verze automaticky",
+  "Check for updates once a day": "Kontrolovat aktualizace jednou denně",
   "The app then asks GitHub once a day which version is the newest. It sends nothing about you or your pictures.": "Aplikace se pak jednou denně zeptá GitHubu, která verze je nejnovější. O tobě ani o tvých obrázcích nic neposílá.",
-  "Install new versions without asking": "Instalovat nové verze bez ptaní",
+  "Download and install updates without asking": "Stahovat a instalovat aktualizace bez ptaní",
+  "Last checked %1. An update installs when you quit Bamboo Pictures, or at once if you choose so.": "Naposledy zkontrolováno %1. Aktualizace se nainstaluje, když Bamboo Pictures ukončíš, nebo hned, pokud to zvolíš.",
+  "Not checked yet. Updates come from the releases on GitHub and must carry the signature of Bamboo Pictures.": "Zatím nezkontrolováno. Aktualizace pocházejí z vydání na GitHubu a musí nést podpis Bamboo Pictures.",
+  "This build was made without the update key, so it cannot update itself.": "Toto sestavení bylo vytvořeno bez aktualizačního klíče, takže se nemůže samo aktualizovat.",
   "Check for Updates…": "Zkontrolovat aktualizace…"
  }
 }

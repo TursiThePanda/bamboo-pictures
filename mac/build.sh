@@ -57,10 +57,19 @@ sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUNDLE_ID@/$ID/g" -e "s|@FEED@|$FEED|" -e
 [ $TEST = 1 ] && /usr/libexec/PlistBuddy -c "Delete :CFBundleDocumentTypes" "$APP/Contents/Info.plist"    # not offered in the Finder
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUNDLE_ID@/$ID/g" "$S/Decoder/Info.plist" > "$XPC/Contents/Info.plist"
 xattr -cr "$APP"
-# Signed ad hoc. The requirement names the id, so macOS keeps the permissions given to the app after a new build.
-codesign --force --sign - --options runtime --entitlements "$S/Decoder/Decoder.entitlements" -r="designated => identifier \"$ID.decoder\"" "$XPC"
+# As Bamboo Files (scripts/sign.sh there explains it): BAMBOO_SIGN_IDENTITY names a certificate and BAMBOO_SIGN_KEYCHAIN its
+# keychain, a release needs them. Without them the signature is ad hoc. Its requirement then names the id, so macOS keeps the
+# permissions given to the app after a new build.
+sign() {    # target, id, further arguments
+    t=$1 i=$2; shift 2
+    if [ -n "${BAMBOO_SIGN_IDENTITY:-}" ]; then
+        [ -n "${BAMBOO_SIGN_KEYCHAIN:-}" ] && set -- "$@" --keychain "$BAMBOO_SIGN_KEYCHAIN"
+        codesign --force --sign "$BAMBOO_SIGN_IDENTITY" --options runtime "$@" "$t"
+    else codesign --force --sign - --options runtime "$@" -r="designated => identifier \"$i\"" "$t"; fi
+}
+sign "$XPC" "$ID.decoder" --entitlements "$S/Decoder/Decoder.entitlements"
 for f in "$F/Versions/B/Autoupdate" "$F/Versions/B/Updater.app" "$F"; do codesign --force --sign - --options runtime "$f"; done
-codesign --force --sign - --options runtime --entitlements "$S/App.entitlements" -r="designated => identifier \"$ID\"" "$APP"
+sign "$APP" "$ID" --entitlements "$S/App.entitlements"
 codesign --verify --strict --deep "$APP"
 du -sh "$APP"
 if [ $DMG = 1 ]; then

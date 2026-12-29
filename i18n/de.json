@@ -343,9 +343,12 @@
   "GitHub does not answer. Try again later.": "GitHub antwortet nicht. Versuchen Sie es später noch einmal.",
   "Download": "Herunterladen",
   "Check Now": "Jetzt prüfen",
-  "Look for new versions automatically": "Automatisch nach neuen Versionen suchen",
+  "Check for updates once a day": "Einmal täglich nach Updates suchen",
   "The app then asks GitHub once a day which version is the newest. It sends nothing about you or your pictures.": "Die App fragt dann einmal am Tag bei GitHub nach der neuesten Version. Über Sie oder Ihre Bilder sendet sie nichts.",
-  "Install new versions without asking": "Neue Versionen ohne Nachfrage installieren",
+  "Download and install updates without asking": "Updates ohne Nachfrage laden und installieren",
+  "Last checked %1. An update installs when you quit Bamboo Pictures, or at once if you choose so.": "Zuletzt geprüft: %1. Ein Update wird beim Beenden von Bamboo Pictures installiert oder sofort, wenn Sie das wählen.",
+  "Not checked yet. Updates come from the releases on GitHub and must carry the signature of Bamboo Pictures.": "Noch nicht geprüft. Updates kommen aus den Releases auf GitHub und müssen die Signatur von Bamboo Pictures tragen.",
+  "This build was made without the update key, so it cannot update itself.": "Dieser Build wurde ohne Update-Schlüssel erstellt und kann sich daher nicht selbst aktualisieren.",
   "Check for Updates…": "Nach Updates suchen…"
  }
 }
