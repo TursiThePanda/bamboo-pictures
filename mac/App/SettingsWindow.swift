@@ -59,9 +59,9 @@ private final class Tabs: NSTabViewController {
         guard let window = view.window, heights.indices.contains(selectedTabViewItemIndex) else { return }
         let inside = window.contentLayoutRect.height, old = window.frame, height = old.height - inside + heights[selectedTabViewItemIndex]
         let new = CGRect(x: old.minX, y: old.maxY - height, width: SettingsWindow.width, height: height)
-        guard animated, window.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { window.setFrame(new, display: true); return }
+        guard animated, window.isVisible, !Motion.none else { window.setFrame(new, display: true); return }
         NSAnimationContext.runAnimationGroup { c in
-            c.duration = 0.25
+            c.duration = Motion.time(0.25)
             c.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
             window.animator().setFrame(new, display: true)
         }
@@ -151,7 +151,7 @@ private struct ViewSettings: View {
                     Text(tr("Next or previous picture")).tag("step")
                     Text(tr("Zoom")).tag("zoom")
                 }
-                Toggle(tr("Slide to the next picture"), isOn: Binding(get: { library.settings.slides }, set: { library.setSlides($0) }))
+                Toggle(tr("Animations"), isOn: Binding(get: { library.settings.slides }, set: { library.setSlides($0) }))
             } footer: {
                 Text(tr("Fit shows the whole picture and never enlarges it, so a small one stays sharp. Fill enlarges small ones to the window. At actual size a large picture reaches over the edges and is moved by dragging. A pinch on the trackpad, or ⌃ or ⌘ and the mouse wheel, always zooms."))
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)

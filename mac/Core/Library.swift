@@ -13,7 +13,7 @@ final class Library: ObservableObject {
         var viewerFilm = false      // small pictures under the open one
         var pictureSize = "fit"     // of an open one: fit, fill or actual
         var autoLook = true         // for new pictures
-        var slides = true           // the next picture comes from the side
+        var slides = true           // all animations; the name is from the time when only the next picture moved
         var panelWidth = 232.0      // of the left panel
         var hiddenSections: [String] = []   // of the left panel: albums, folders, and single ones as album:3 or folder:/path
         var subfolders = true       // a folder shows also what is in its subfolders

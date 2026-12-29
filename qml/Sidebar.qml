@@ -15,7 +15,6 @@ Rectangle {
     readonly property bool typing: search.activeFocus || filters.visible || naming !== null
     // The name being typed: { parent, rename } where rename is the album's id or 0
     property var naming: null
-    color: Theme.panel
 
     readonly property bool noAlbums: library.hiddenSections.includes("albums")
     readonly property bool noFolders: library.hiddenSections.includes("folders")

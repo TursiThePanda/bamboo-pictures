@@ -10,7 +10,18 @@ ApplicationWindow {
     minimumWidth: 760; minimumHeight: 480
     visible: true
     title: qsTr("Bamboo Pictures")
-    color: Theme.back
+    // Windows only: the bar of the window is ours there, and the system's material lies behind it and the panel.
+    property var frame: null
+    readonly property bool glass: frame !== null && frame.glass
+    color: glass ? "transparent" : Theme.panel
+    header: Loader { active: app.frame !== null; visible: active; sourceComponent: TitleBar { frame: app.frame; window: app } }
+    Binding { target: Theme; property: "motion"; value: app.library.slides }
+    Connections { target: Theme; enabled: app.frame !== null; function onDarkChanged() { app.frame.dark(Theme.dark) } }
+    Component.onCompleted: if (frame) frame.dark(Theme.dark)
+    Rectangle { // under the pictures
+        x: app.panel * (1 - viewer.grow); width: parent.width - x; height: parent.height; color: Theme.back
+        topLeftRadius: app.frame ? 8 * (1 - viewer.grow) : 0
+    }
 
     Binding { target: Theme; property: "mode"; value: app.library.theme }
     // Never so wide that the pictures have no room; the wish stays for a larger window.
@@ -77,6 +88,7 @@ ApplicationWindow {
 
     Sidebar {
         id: sidebar
+        color: app.glass ? "transparent" : Theme.panel
         library: app.library
         width: app.panel; height: parent.height
         x: -width * viewer.grow
@@ -176,7 +188,7 @@ ApplicationWindow {
         width: noteText.implicitWidth + 32 + (undo ? undoButton.width + 6 : 0); height: 38; radius: 19; color: Theme.popup; border { width: 1; color: Theme.line }
         Text { id: noteText; x: 16; anchors.verticalCenter: parent.verticalCenter; color: Theme.ink; font.pixelSize: 13; textFormat: Text.PlainText }
         TextButton { id: undoButton; visible: note.undo; x: noteText.x + noteText.width + 10; y: 5; implicitHeight: 28; text: qsTr("Undo"); onClicked: { note.opacity = 0; app.library.undo() } }
-        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Behavior on opacity { NumberAnimation { duration: Theme.ms(150) } }
         Timer { id: fade; interval: 1800; onTriggered: note.opacity = 0 }
     }
 

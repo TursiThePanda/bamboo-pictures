@@ -69,6 +69,7 @@ TestCase {
         lib.pictureSize = size0; view.goHome(); wait(300)
         key(Qt.Key_F); wait(900); shot("viewer-film")
         const row = named(app.contentItem, "viewerStrip"), at = view.index; check(lib.viewerFilm && view.tall === app.height - 96 && row.count === lib.count, "F shows the film strip under the picture")
+        { const from = row.contentX; mouseWheel(app.contentItem, 700, app.height - 48, 0, -120); wait(350); check(row.contentX - from > row.width / 4 && view.index === at, "the wheel moves the strip and not the picture: " + (row.contentX - from)); mouseWheel(app.contentItem, 700, app.height - 48, 0, 120); wait(350) }
         const other = row.itemAtIndex(at + 1); mouseClick(other, other.width / 2, 30); wait(400); check(view.index === at + 1 && row.currentIndex === at + 1, "a click in it opens that picture"); key(Qt.Key_Left)
         key(Qt.Key_F); wait(400); check(view.tall === app.height, "and F hides it")
         key(Qt.Key_Escape); check(view.active, "Escape closes the details first")
@@ -123,6 +124,25 @@ TestCase {
         wait(750); const fine0 = pane.contentY; for (let n = 0; n < 24; ++n) { mouseWheel(app.contentItem, 700, 400, 0, -15); wait(25) } wait(250); check(Math.abs((pane.contentY - fine0) / pane.height - 1) < 0.35, "a wheel with fine steps goes as far: " + (pane.contentY - fine0) / pane.height)
         wait(750); mouseWheel(app.contentItem, 700, 400, 0, 120); wait(250); check(app.gallery.wheel.boost === 1, "turning back starts slowly"); pane.contentHeight = Qt.binding(() => Math.max(pane.height, lib.length)); pane.contentY = 0; wait(100)
         lib.mode = "tiles"; wait(200)
+        // Ctrl and the wheel in the middle of the list: only the size changes, and the picture under the pointer stays there.
+        lib.tileSize = 2; wait(300); pane.contentY = Math.round((pane.contentHeight - pane.height) / 2); wait(100)
+        {
+            const px = 700 - app.panel, under = () => { const y = pane.contentY + 400; let i = lib.firstVisible(y, y); for (let k = i; k <= lib.lastVisible(y, y); ++k) if (px >= lib.rect(k).x) i = k; return i }
+            const size = lib.tileSize, at = pane.contentY, i = under(), r = lib.rect(i), part = (at + 400 - r.y) / r.height
+            mouseWheel(app.contentItem, 700, 400, 0, -120, Qt.NoButton, Qt.ControlModifier); wait(300)
+            const n = lib.rect(i), want = Math.max(0, Math.min(Math.max(0, lib.length - pane.height), n.y + n.height * Math.max(0, Math.min(1, part)) - 400))
+            check(at > 100 && lib.tileSize < size && near(pane.contentY, want), "Ctrl and the wheel change the size and do not scroll: " + lib.tileSize.toFixed(2) + ", " + pane.contentY + " of " + want)
+        }
+        lib.tileSize = 1; pane.contentY = 0; wait(200)
+        lib.mode = "film"; app.gallery.current = 0; wait(400)
+        {
+            const film = named(app.gallery, "strip"), low = app.height - 60, from = film.contentX
+            mouseWheel(app.contentItem, 700, low, 0, -120); wait(350)
+            check(near(film.contentX - from, film.width / 3), "the wheel moves the film strip: " + (film.contentX - from) + " of " + film.width)
+            mouseWheel(app.contentItem, 700, 300, 0, -120); wait(300); check(app.gallery.current === 1, "over the large picture it goes to the next one: " + app.gallery.current)
+            mouseWheel(app.contentItem, 700, 300, 0, 120); wait(300); check(app.gallery.current === 0, "and back")
+        }
+        lib.mode = "tiles"; wait(300)
         lib.scope = "folder:" + lib.roots[0]; wait(200); const deep = lib.count, order = named(app.sidebar, "order"), rowCount = lib.folderRows[0].count
         mouseClick(order, 16, 16); wait(300); shot("order"); pick("Include subfolders")
         check(!lib.subfolders && lib.count < deep && lib.folderRows[0].count === lib.count, "a folder without its subfolders: " + deep + " " + lib.count); shot("no-subfolders")

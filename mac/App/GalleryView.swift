@@ -320,6 +320,7 @@ final class GalleryView: NSView {
         big.contentsGravity = .resizeAspectFill
         bigHolder.layer!.addSublayer(big)
         [pane, bigHolder, strip].forEach(addSubview)
+        bigHolder.onWheel = { [weak self] e in self?.wheelOverBig(e) }
         library.layoutChanged.sink { [weak self] in self?.laidOut() }.store(in: &bag)
         library.scopeChanged.sink { [weak self] in self?.toStart() }.store(in: &bag)
         library.$selection.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.refresh() }.store(in: &bag)
@@ -364,8 +365,8 @@ final class GalleryView: NSView {
     }
     private func scrollStrip(to x: Double, animated: Bool) {
         let p = CGPoint(x: max(0, min(x, stripCanvas.frame.width - strip.contentView.bounds.width)), y: 0)
-        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.18; strip.contentView.animator().setBoundsOrigin(p) }
+        if animated && !Motion.none {
+            NSAnimationContext.runAnimationGroup { $0.duration = Motion.time(0.18); strip.contentView.animator().setBoundsOrigin(p) }
         } else { strip.contentView.scroll(to: p) }
         strip.reflectScrolledClipView(strip.contentView)
     }
@@ -484,6 +485,21 @@ final class GalleryView: NSView {
     }
     override func magnify(with e: NSEvent) { resizeTiles(1 + e.magnification, at: convert(e.locationInWindow, from: nil)) }
 
+    /// Over the large picture of the film strip the wheel goes to the next one, as in the viewer.
+    private var turned = 0.0
+    private func wheelOverBig(_ e: NSEvent) {
+        guard film, library.count > 0, e.modifierFlags.isDisjoint(with: [.command, .control]), e.momentumPhase == [] else { return }
+        let across = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY), d = across ? e.scrollingDeltaX : e.scrollingDeltaY
+        if e.phase == .began || d * turned < 0 { turned = 0 }
+        guard d != 0 else { return }
+        turned += e.hasPreciseScrollingDeltas ? d / 60 : (d < 0 ? -1 : 1)
+        let steps = Int(turned)
+        guard steps != 0 else { return }
+        turned -= Double(steps)
+        current = max(0, min(library.count - 1, current - steps))
+        reveal(current, centre: true)
+        refresh()
+    }
     func move(_ dx: Int, _ dy: Int, select: Bool) {
         if !film, !library.cards.isEmpty, moveCards(dx, dy) { return }
         guard library.count > 0 else { return }
@@ -560,6 +576,8 @@ extension TileCanvas: NSMenuItemValidation {
 }
 
 final class Holder: NSView {
+    var onWheel: ((NSEvent) -> Void)?
+    override func scrollWheel(with e: NSEvent) { if let onWheel { onWheel(e) } else { super.scrollWheel(with: e) } }
 #if TESTING
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 #endif

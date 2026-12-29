@@ -6,6 +6,8 @@ import QtQuick
 QtObject {
     id: root
     property string mode: "system" // system, light, dark
+    property bool motion: true // Settings > View > Animations
+    function ms(time) { return motion ? time * 1.25 : 0 }
     readonly property SystemPalette sys: SystemPalette {}
     function light(c) { return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b }
     function mix(a, b, t) { return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1) }

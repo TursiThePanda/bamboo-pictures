@@ -21,7 +21,7 @@ AbstractButton {
             anchors { right: parent.right; rightMargin: root.inset; verticalCenter: parent.verticalCenter }
             width: 34; height: 20; radius: 10; color: root.on ? Theme.accent : Theme.veil(Theme.ink, 0.25)
             border { width: root.visualFocus ? 2 : 0; color: Theme.ink }
-            Rectangle { x: root.on ? 16 : 2; y: 2; width: 16; height: 16; radius: 8; color: root.on ? Theme.accentInk : "white"; Behavior on x { NumberAnimation { duration: 120 } } }
+            Rectangle { x: root.on ? 16 : 2; y: 2; width: 16; height: 16; radius: 8; color: root.on ? Theme.accentInk : "white"; Behavior on x { NumberAnimation { duration: Theme.ms(120) } } }
         }
     }
 }

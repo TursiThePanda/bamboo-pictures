@@ -31,12 +31,12 @@ FocusScope {
     // The details come in from the right and the picture moves over.
     readonly property bool aside: details && !bare && active && !leaving
     property real slide: aside ? 1 : 0
-    Behavior on slide { NumberAnimation { duration: 280; easing { type: Easing.Bezier; bezierCurve: [0.2, 0.8, 0.2, 1, 1, 1] } } }
+    Behavior on slide { NumberAnimation { duration: Theme.ms(280); easing { type: Easing.Bezier; bezierCurve: [0.2, 0.8, 0.2, 1, 1, 1] } } }
     readonly property real room: width - 290 * slide
     // A row of small pictures under the open one.
     readonly property bool film: library.viewerFilm && !bare && active && !leaving
     property real rise: film ? 1 : 0
-    Behavior on rise { NumberAnimation { duration: 280; easing { type: Easing.Bezier; bezierCurve: [0.2, 0.8, 0.2, 1, 1, 1] } } }
+    Behavior on rise { NumberAnimation { duration: Theme.ms(280); easing { type: Easing.Bezier; bezierCurve: [0.2, 0.8, 0.2, 1, 1, 1] } } }
     readonly property real tall: height - 96 * rise
     readonly property size fit: fitOf(aspect)
     function fitOf(a) { const h = Math.min(tall, room / a); return Qt.size(h * a, h) }
@@ -82,7 +82,7 @@ FocusScope {
     property point leftShift: Qt.point(0, 0)
     property real lastStep: 0
     readonly property real pitch: room + 24
-    NumberAnimation { id: glide; target: root; property: "pull"; to: 0; duration: 280; easing { type: Easing.Bezier; bezierCurve: [0.2, 0.8, 0.2, 1, 1, 1] } }
+    NumberAnimation { id: glide; target: root; property: "pull"; to: 0; duration: Theme.ms(280); easing { type: Easing.Bezier; bezierCurve: [0.2, 0.8, 0.2, 1, 1, 1] } }
     function go(i, moves) {
         const n = i - index, s = Math.sign(n), at = pull
         glide.stop(); former = index; leftZoom = zoom; leftShift = shift; side = s
@@ -184,7 +184,7 @@ FocusScope {
 
     NumberAnimation {
         id: motion
-        target: root; property: "grow"; duration: 280
+        target: root; property: "grow"; duration: Theme.ms(280)
         easing { type: Easing.Bezier; bezierCurve: [0.2, 0.8, 0.2, 1, 1, 1] }
         onFinished: if (to === 0) { root.index = -1; root.leaving = false; root.closed() }
     }
@@ -315,7 +315,7 @@ FocusScope {
             orientation: ListView.Horizontal; spacing: 6; clip: true; cacheBuffer: 300; boundsBehavior: Flickable.StopAtBounds
             model: root.rise > 0 ? root.library.count : 0
             currentIndex: root.index
-            highlightRangeMode: ListView.ApplyRange; preferredHighlightBegin: width / 2 - 60; preferredHighlightEnd: width / 2 + 60; highlightMoveDuration: 200; highlightMoveVelocity: -1
+            highlightRangeMode: ListView.ApplyRange; preferredHighlightBegin: width / 2 - 60; preferredHighlightEnd: width / 2 + 60; highlightMoveDuration: Theme.ms(200); highlightMoveVelocity: -1
             onModelChanged: positionViewAtIndex(root.index, ListView.Center)
             delegate: Item {
                 id: small
@@ -330,7 +330,8 @@ FocusScope {
                 Accessible.name: pic.name ?? ""
                 TapHandler { onTapped: { root.step(small.index - root.index); root.forceActiveFocus() } }
             }
-            WheelHandler { acceptedDevices: PointerDevice.Mouse; onWheel: event => strip.contentX = Math.max(strip.originX, Math.min(strip.originX + Math.max(0, strip.contentWidth - strip.width), strip.contentX - event.angleDelta.y)) }
+            WheelGlide { id: stripGlide; view: strip; across: true }
+            onCurrentIndexChanged: stripGlide.stop()
         }
     }
 
@@ -338,7 +339,7 @@ FocusScope {
         color: "#c7101414"; radius: 24; height: 48
         opacity: root.controls ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 200 } }
+        Behavior on opacity { NumberAnimation { duration: Theme.ms(200) } }
         MouseArea { anchors.fill: parent }
     }
     component Round: IconButton { ink: "white"; implicitWidth: 38; implicitHeight: 38; corner: 19; glyphSize: 18 }

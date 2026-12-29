@@ -50,7 +50,7 @@ class Library : public QObject
     Q_PROPERTY(double panelWidth READ panelWidth WRITE setPanelWidth NOTIFY panelWidthChanged) // of the left panel
     Q_PROPERTY(QStringList hiddenSections READ hiddenSections NOTIFY hiddenSectionsChanged) // of the left panel: albums, folders, and single ones as album:3 or folder:/path
     Q_PROPERTY(QVariantList hiddenRows READ hiddenRows NOTIFY treesChanged)
-    Q_PROPERTY(bool slides READ slides WRITE setSlides NOTIFY slidesChanged)                // the next picture comes from the side
+    Q_PROPERTY(bool slides READ slides WRITE setSlides NOTIFY slidesChanged)                // all animations; the name is from the time when only the next picture moved
     Q_PROPERTY(bool viewerFilm READ viewerFilm WRITE setViewerFilm NOTIFY viewerFilmChanged) // small pictures under the open one
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
 

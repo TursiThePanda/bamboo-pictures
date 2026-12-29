@@ -32,7 +32,7 @@ FocusScope {
         else openPicture(i)
     }
     function reveal(i, centre) {
-        glide.stop()
+        glide.stop(); stripGlide.stop()
         const r = library.rect(i)
         if (film) {
             const x = Math.max(0, Math.min(strip.contentWidth - strip.width, r.x + r.width / 2 - strip.width / 2))
@@ -183,6 +183,15 @@ FocusScope {
         clip: true
         ScrollBar.vertical: ScrollBar { width: 14; padding: 3; policy: ScrollBar.AsNeeded; minimumSize: 0.06; onPressedChanged: if (pressed) glide.stop() }
         WheelGlide { id: glide; view: pane }
+        // It has to be here: outside, the list takes the wheel first and scrolls, and only at its ends the size would change.
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            acceptedModifiers: Qt.ControlModifier
+            onWheel: event => { // told in the coordinates of the long list, not of what is seen of it
+                const p = pane.contentItem.mapToItem(root, event.x, event.y)
+                root.resizeTiles(Math.exp((event.angleDelta.y || event.pixelDelta.y) * 0.0012), p.x, p.y)
+            }
+        }
         Repeater {
             model: root.film ? 0 : Math.min(root.library.headingCount, 40)
             Row {
@@ -226,10 +235,6 @@ FocusScope {
             width: line ? r.width : 3; height: line ? 3 : r.height
         }
     }
-    WheelHandler {
-        acceptedModifiers: Qt.ControlModifier
-        onWheel: event => root.resizeTiles(Math.exp((event.angleDelta.y || event.pixelDelta.y) * 0.0012), event.x, event.y)
-    }
     PinchHandler { target: null; onScaleChanged: delta => root.resizeTiles(delta, centroid.position.x, centroid.position.y) }
 
     Item {
@@ -237,11 +242,26 @@ FocusScope {
         visible: root.film && root.library.count > 0
         Item {
             id: big
+            objectName: "big"
             x: root.margin; y: root.margin
             parent: root; visible: root.film && root.library.count > 0
             width: root.width - 2 * root.margin
             height: root.height - 2 * root.margin - 116 - (root.library.grouped ? 20 : 0)
             readonly property var pic: root.library.info(root.current, root.library.revision)
+            // Over the large picture the wheel goes to the next one, as in the viewer.
+            WheelHandler {
+                property real sum: 0
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                acceptedModifiers: Qt.NoModifier
+                onWheel: event => {
+                    if (event.angleDelta.y * sum < 0) sum = 0
+                    sum += event.angleDelta.y
+                    const steps = Math.trunc(sum / 120)
+                    if (!steps) return
+                    sum -= steps * 120
+                    root.current = Math.max(0, Math.min(root.library.count - 1, root.current - steps)); root.reveal(root.current, true)
+                }
+            }
             Picture {
                 id: bigArt
                 aspect: parent.pic.aspect ?? 1
@@ -258,11 +278,12 @@ FocusScope {
         }
         Flickable {
             id: strip
+            objectName: "strip"
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             height: root.library.grouped ? 116 : 96
             contentWidth: root.library.length; contentHeight: height; acceptedButtons: Qt.NoButton
             boundsBehavior: Flickable.StopAtBounds; clip: true
-            Behavior on contentX { enabled: !strip.moving && !stripBar.pressed; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on contentX { enabled: !strip.moving && !stripBar.pressed && !stripGlide.fingers; NumberAnimation { duration: Theme.ms(180); easing.type: Easing.OutCubic } }
             ScrollBar.horizontal: ScrollBar { id: stripBar; height: 8; policy: ScrollBar.AsNeeded; minimumSize: 0.04 }
             Repeater {
                 model: root.film ? Math.min(root.library.headingCount, 80) : 0
@@ -278,7 +299,7 @@ FocusScope {
                 }
             }
             Item { y: 4; Pool { from: strip.contentX; window: root.film ? strip.width : 0; strip: true } }
-            WheelGlide { view: strip; across: true }
+            WheelGlide { id: stripGlide; view: strip; across: true }
         }
     }
 

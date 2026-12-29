@@ -100,8 +100,8 @@ final class ViewerFilm: Plate {
     private func centre(animated: Bool) {
         guard places.rects.indices.contains(current) else { return }
         let clip = scroll.contentView, p = CGPoint(x: max(0, min(places.rects[current].midX - clip.bounds.width / 2, canvas.frame.width - clip.bounds.width)), y: 0)
-        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.18; clip.animator().setBoundsOrigin(p) }
+        if animated && !Motion.none {
+            NSAnimationContext.runAnimationGroup { $0.duration = Motion.time(0.18); clip.animator().setBoundsOrigin(p) }
         } else { clip.scroll(to: p) }
         scroll.reflectScrolledClipView(clip)
     }

@@ -301,7 +301,7 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
 - Animation (David, 2026-12-28): the clicked picture grows from its place to the whole area while the
   left panel slides out at the edge; going back plays it in reverse and ends on the tile of the picture
   shown last. Edit slides the edit panel in from the right and the picture shrinks beside it; Done
-  reverses it. 0.28 s (approved by David), never blocks the next click, plays from the thumbnail until the
+  reverses it. 0.35 s (David, 2026-12-29: 0.28 was a little too fast), never blocks the next click, plays from the thumbnail until the
   full picture is decoded, and is off when the system asks for reduced motion.
 - A click on the open picture hides the floating controls, the next click brings them back (David,
   2026-12-28). They stay hidden while going to other pictures with the arrow keys. In the editor a
@@ -309,7 +309,7 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
 - Details slide in from the right as a side panel, 290 wide, and the picture moves beside it (David, 2026-12-28).
 - The pictures of the viewer lie beside each other on a reel (David, 2026-12-29: "more fluid, like going through pictures on
   a phone"). Two fingers on a touchpad pull it directly; on release it goes on or comes back, by speed or by half the way.
-  Keys, buttons and the wheel move it by one in 0.28 s. Steps less than 0.15 s apart change without moving. Neighbours are
+  Keys, buttons and the wheel move it by one in 0.35 s. Steps less than 0.15 s apart change without moving. Neighbours are
   decoded beforehand and the former picture stays until the new one is ready, so nothing flickers. Settings can turn it off.
 - Scrolling an open picture goes to the next or previous one; Settings can change it to zoom, on all three
   systems (David, 2026-12-28). One picture for a notch of the wheel or for one movement of the fingers.
@@ -356,10 +356,14 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
 - On the full screen of the Mac the window is solid, dark or light as the interface, and an open picture lies on black with
   dark controls (David, 2026-12-28). Nothing is behind the window there, so glass showed only its own blue grey tint.
 - When the viewer closes, the other pictures are there the whole time (David, 2026-12-28); only the open one moves.
-- Windows and Linux have a solid background so far. To be tried (David asked, 2026-12-28): Mica or Acrylic on Windows 11
-  22H2 and newer, the blur of the compositor on Linux (`ext-background-effect-v1`: Plasma 6.7, GNOME 51). Where the
+- Linux has a solid background so far. To be tried (David asked, 2026-12-28): the blur of the compositor on Linux (`ext-background-effect-v1`: Plasma 6.7, GNOME 51). Where the
   system does not offer it, the background stays solid.
-- Windows and Linux: normal window header (David, 2026-12-28).
+- Linux: normal window header (David, 2026-12-28).
+- Windows (David, 2026-12-29: "it should feel native"): a title bar of 48 px as in Explorer and Settings, not the 32 px of the plain
+  frame. The app draws it, the system still moves, snaps and resizes the window. Mica lies behind the bar and the left panel, the
+  pictures are on a plain sheet with a rounded corner. Mica needs Windows 11 22H2; without it, over remote desktop and with
+  transparency turned off, the system or the app shows a solid colour.
+- One switch in Settings > View turns all animations off (David, 2026-12-29).
 - The window buttons on the Mac are placed by macOS, never by hand (David, 2026-12-29: "as the Apple guidelines say"). An empty
   toolbar of the unified style makes it put them 19 points from both edges, as in windows of Apple with a sidebar. The bar of the
   viewer is in one line with them: only a small round button to go back stands beside them, and the name with its folder is

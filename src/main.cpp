@@ -23,6 +23,7 @@
 // KDE gives its own folder dialog only to a QApplication; a QGuiApplication gets the plain one of Qt.
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include "WinFrame.h"
 #endif
 #ifdef Q_OS_LINUX
 #include <QApplication>
@@ -195,7 +196,15 @@ int main(int argc, char *argv[])
     engine.setInitialProperties({{"library", QVariant::fromValue(&library)}, {"script", args.isSet(script) ? QUrl::fromLocalFile(QFileInfo(args.value(script)).absoluteFilePath()) : QUrl()}});
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     QObject::connect(&library, &Library::languageChanged, &engine, &QQmlApplicationEngine::retranslate);
+#ifdef Q_OS_WIN
+    WinFrame frame;
+    const bool bare = args.isSet(script) && !qEnvironmentVariableIsSet("BAMBOO_FRAME"); // most tests count from the top of the window
+    if (!bare) engine.setInitialProperties({{"library", QVariant::fromValue(&library)}, {"script", args.isSet(script) ? QUrl::fromLocalFile(QFileInfo(args.value(script)).absoluteFilePath()) : QUrl()}, {"frame", QVariant::fromValue(&frame)}, {"visible", false}});
+#endif
     engine.loadFromModule("BambooPictures", "Main");
+#ifdef Q_OS_WIN
+    if (auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0)); w && !bare) { frame.take(w); w->show(); }
+#endif
     QObject::connect(&door, &Door::asked, &library, [&](const QStringList &files) {
         if (auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0))) {
             if (w->visibility() == QWindow::Minimized) w->showNormal();

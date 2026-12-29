@@ -105,6 +105,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         library.layoutChanged.sink { [weak self] in self?.root.needsLayout = true }.store(in: &bag)
         library.$scanning.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
         state.$note.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
+        library.$settings.map(\.slides).removeDuplicates().sink { Motion.on = $0 }.store(in: &bag)
         library.$settings.map(\.glass).removeDuplicates().sink { [weak self] in self?.setGlass($0) }.store(in: &bag)
         library.$settings.map(\.theme).removeDuplicates().sink { NSApp.appearance = $0 == "light" ? NSAppearance(named: .aqua) : $0 == "dark" ? NSAppearance(named: .darkAqua) : nil }.store(in: &bag)
     }

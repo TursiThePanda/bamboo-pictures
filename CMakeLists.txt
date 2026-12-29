@@ -37,7 +37,7 @@ qt_add_qml_module(bamboo-pictures
   SOURCES src/Library.h src/Library.cpp src/Glyphs.h src/Glyphs.cpp src/Help.h src/Help.cpp
   QML_FILES qml/Main.qml qml/Sidebar.qml qml/NavRow.qml qml/SectionHeader.qml qml/Gallery.qml qml/Tile.qml
             qml/Viewer.qml
-            qml/WheelGlide.qml qml/Glyph.qml qml/IconButton.qml qml/TextButton.qml qml/Picture.qml
+            qml/WheelGlide.qml qml/TitleBar.qml qml/Glyph.qml qml/IconButton.qml qml/TextButton.qml qml/Picture.qml
             qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/Theme.qml qml/ActionMenu.qml qml/MenuRow.qml qml/OrderMenu.qml qml/FilterPopup.qml qml/Toggle.qml
             qml/CardTile.qml qml/PlaceMenu.qml qml/Picker.qml qml/HelpWindow.qml)
 qt_add_shaders(bamboo-pictures "shaders" PREFIX "/" FILES shaders/picture.frag)
@@ -61,7 +61,8 @@ add_test(NAME core COMMAND core-tests)
 # Windows and Linux have the bare bamboo frame, only macOS its rounded tile.
 if(WIN32)
   enable_language(RC)
-  target_sources(bamboo-pictures PRIVATE assets/bamboo-pictures.rc)
+  target_sources(bamboo-pictures PRIVATE assets/bamboo-pictures.rc src/WinFrame.h src/WinFrame.cpp)
+  target_link_libraries(bamboo-pictures PRIVATE dwmapi)
 elseif(UNIX AND NOT APPLE)
   include(GNUInstallDirs)
   install(TARGETS bamboo-pictures RUNTIME)

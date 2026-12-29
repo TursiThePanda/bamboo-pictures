@@ -14,12 +14,21 @@ WheelHandler {
     property real last: 0
     readonly property real page: across ? view.width : view.height
     readonly property real end: Math.max(0, (across ? view.contentWidth : view.contentHeight) - page)
+    readonly property real start: across ? view.originX : view.originY
     readonly property real most: Math.max(6, Math.min(40, end / Math.max(1, page) / 30))
-    property NumberAnimation move: NumberAnimation { target: root.view; property: root.across ? "contentX" : "contentY"; duration: 170; easing.type: Easing.OutCubic }
+    property NumberAnimation move: NumberAnimation { target: root.view; property: root.across ? "contentX" : "contentY"; duration: Theme.motion ? 170 : 0; easing.type: Easing.OutCubic }
     function stop() { move.stop() }
-    acceptedDevices: PointerDevice.Mouse
+    property bool fingers: false // the view is moved by a touchpad right now, without the animation
+    // A long list follows the fingers by itself. A strip would not: they go up and down over it, and it lies across.
+    acceptedDevices: across ? PointerDevice.Mouse | PointerDevice.TouchPad : PointerDevice.Mouse
     acceptedModifiers: Qt.NoModifier
     onWheel: event => {
+        if (across && event.device?.type === PointerDevice.TouchPad) {
+            move.stop(); fingers = true
+            view.contentX = Math.max(start, Math.min(start + end, view.contentX + (event.pixelDelta.y || event.angleDelta.y * 0.8) * -1))
+            fingers = false
+            return
+        }
         const turns = event.angleDelta.y / 120, size = Math.abs(turns)
         if (!size) return
         const now = Date.now(), pause = now - last, same = Math.sign(turns) === way && pause < 700
@@ -31,7 +40,7 @@ WheelHandler {
         last = now; way = Math.sign(turns)
         const at = across ? view.contentX : view.contentY, from = move.running && (move.to - at) * turns < 0 ? move.to : at
         move.stop()
-        move.to = Math.max(0, Math.min(end, from - turns * page / 3 * boost))
+        move.to = Math.max(start, Math.min(start + end, from - turns * page / 3 * boost))
         move.start()
     }
 }

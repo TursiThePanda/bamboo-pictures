@@ -103,7 +103,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
 #endif
     override var mouseDownCanMoveWindow: Bool { false }
     var active: Bool { index != nil }
-    private var duration: Double { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.01 : 0.28 }
+    private var duration: Double { Motion.time(0.28) }
 
     // MARK: Where the picture is
 
@@ -451,7 +451,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         if active { glide() }
         let on = controls
         NSAnimationContext.runAnimationGroup { c in
-            c.duration = 0.2
+            c.duration = Motion.time(0.2)
             for b in bars { b.animator().alphaValue = on ? 1 : 0 }
         }
         if active && !leaving { host?.viewerControls(shown: !bare) }

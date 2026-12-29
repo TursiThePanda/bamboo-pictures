@@ -2,7 +2,7 @@
 
 A click opens a picture. Another click hides the controls and leaves only the picture; one more brings them back.
 
-- The mouse wheel or the arrows go to the next and the previous picture. In Settings the wheel can zoom instead. The next picture slides in from the side; Settings can turn that off.
+- The mouse wheel or the arrows go to the next and the previous picture. In Settings the wheel can zoom instead. The next picture slides in from the side. Animations in Settings turns this and all other movement off.
 - A pinch, or Ctrl and the wheel, zooms. A zoomed picture is moved by dragging.
 - **Details** shows the date, size, camera and folder in a panel on the right.
 - **Film strip** shows the neighbouring pictures below.

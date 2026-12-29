@@ -335,14 +335,14 @@ struct Panel: View {
                     Section {
                         if state.hiddenOpen {
                             ForEach(library.hiddenRows, id: \.key) { s in
-                                Button { withAnimation(.easeOut(duration: 0.15)) { library.hideSection(s.key, false) } } label: {
+                                Button { withAnimation(Motion.quick) { library.hideSection(s.key, false) } } label: {
                                     HStack { Label { Text(verbatim: s.name).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName: s.smart ? "sparkles.rectangle.stack" : s.key.hasPrefix("album") ? "rectangle.stack" : "folder") }; Spacer(); Image(systemName: "eye").foregroundStyle(.secondary).frame(width: 18) }.contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain).help(tr("Show Again"))
                             }
                         }
                     } header: {
-                        Button { withAnimation(.easeOut(duration: 0.15)) { state.hiddenOpen.toggle() } } label: {
+                        Button { withAnimation(Motion.quick) { state.hiddenOpen.toggle() } } label: {
                             HStack { Text(tr("Hidden")); Spacer(); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(state.hiddenOpen ? 90 : 0)).frame(width: 18, height: 18) }.contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).accessibilityValue(state.hiddenOpen ? tr("Unfolded") : tr("Folded")).foregroundStyle(.secondary).frame(height: 26).padding(.trailing, 8)
@@ -382,11 +382,11 @@ struct Panel: View {
                 Button { library.scope = go } label: { HStack { Text(name); Spacer() }.frame(height: 18).contentShape(Rectangle()) }
                     .buttonStyle(.plain).help(tr("Show All Albums")).accessibilityLabel(tr("Show All Albums")).accessibilityAddTraits(library.scope == go ? .isSelected : [])
             }
-            Button { withAnimation(.easeOut(duration: 0.15)) { open.wrappedValue.toggle() } } label: {
+            Button { withAnimation(Motion.quick) { open.wrappedValue.toggle() } } label: {
                 HStack { if go == nil { Text(name); Spacer() }; Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open.wrappedValue ? 90 : 0)).frame(width: 18, height: 18) }.contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityLabel(name).accessibilityValue(open.wrappedValue ? tr("Unfolded") : tr("Folded"))
-            Button { withAnimation(.easeOut(duration: 0.15)) { library.hideSection(section, true); state.hiddenOpen = true } } label: { Image(systemName: "eye.slash").font(.system(size: 10.5)).frame(width: 18, height: 18).contentShape(Rectangle()) }
+            Button { withAnimation(Motion.quick) { library.hideSection(section, true); state.hiddenOpen = true } } label: { Image(systemName: "eye.slash").font(.system(size: 10.5)).frame(width: 18, height: 18).contentShape(Rectangle()) }
                 .buttonStyle(.plain).help(tr("Hide")).accessibilityLabel(tr("Hide")).accessibilityHint(name)
             Button { open.wrappedValue = true; add() } label: { Image(systemName: "plus").frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help(help).accessibilityLabel(help)
         }
@@ -439,7 +439,7 @@ struct NoteView: View {
             if state.noteUndo { Button(tr("Undo")) { state.note = ""; state.undo() }.buttonStyle(.plain).font(.system(size: 13, weight: .semibold)).foregroundStyle(.tint) }
         }
         .padding(.horizontal, 16).frame(height: 36).fixedSize()
-            .glassEffect(.regular, in: Capsule()).opacity(state.note.isEmpty ? 0 : 1).animation(.easeOut(duration: 0.15), value: state.note.isEmpty)
+            .glassEffect(.regular, in: Capsule()).opacity(state.note.isEmpty ? 0 : 1).animation(Motion.quick, value: state.note.isEmpty)
             .onChange(of: state.note) { if !state.note.isEmpty { last = state.note } }
     }
 }
