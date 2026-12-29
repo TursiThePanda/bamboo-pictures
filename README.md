@@ -2,7 +2,7 @@
 
 A photo library for the Mac that leaves your pictures in their own folders and edits them without touching the originals. Versions for Linux and Windows are being made.
 
-David designs, decides and tests Bamboo Pictures. The code is written by an AI (Claude).
+I design Bamboo Pictures, decide what goes into it and test it. The code is written by an AI (Claude).
 
 ![All pictures in groups by month, with albums and folders in the left panel](docs/screenshots/months.webp)
 
