@@ -902,39 +902,59 @@ final class Library: ObservableObject {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines), old = (path as NSString).lastPathComponent
         guard !n.isEmpty, renaming == nil, !n.utf8.elementsEqual(old.utf8), roots.contains(where: { $0 == path || isUnder(path, $0) }) else { return }
         guard path != "/", Self.goodName(n) else { onNews?(.failed(tr("A folder cannot be named “%1”", n))); return }
-        guard !moving else { onNews?(.failed(tr("Files are being moved. Try again in a moment."))); return }
         let up = (path as NSString).deletingLastPathComponent
-        renaming = (path, up.hasSuffix("/") ? up + n : up + "/" + n)
+        beginMove(path, up.hasSuffix("/") ? up + n : up + "/" + n, elsewhere: false)
+    }
+    /// A folder of the library that is somewhere else now, as on a disk with another name. Nothing on the disk is touched.
+    func relocateFolder(_ path: String, _ url: URL) {
+        let to = url.standardizedFileURL.path
+        var dir: ObjCBool = false
+        guard roots.contains(path), renaming == nil, to != path, FileManager.default.fileExists(atPath: to, isDirectory: &dir), dir.boolValue else { return }
+        guard !isUnder(to, path), !isUnder(path, to) else { onNews?(.failed(tr("The new place cannot be inside the old one or around it"))); return }
+        beginMove(path, to, elsewhere: true)
+    }
+    private var elsewhere = false       // the folder was moved by somebody else, only the library follows
+    private func beginMove(_ from: String, _ to: String, elsewhere: Bool) {
+        guard !moving else { onNews?(.failed(tr("Files are being moved. Try again in a moment."))); return }
+        renaming = (from, to)
+        self.elsewhere = elsewhere
         // What a scan already found comes with the old paths, so the scan ends first.
         if let scan { again = again || whole; scan.stop = true } else { startRename() }
     }
     private func startRename() {
         guard let (from, to) = renaming else { return }
         stopCopies()
-        guard write({ try $0.startMove(from, to) }) else { renaming = nil; if again { again = false; rescan() }; return }
+        let elsewhere = elsewhere
+        guard elsewhere || write({ try $0.startMove(from, to) }) else { renaming = nil; if again { again = false; rescan() }; return }
         soon?.cancel(); soon = nil
         if guest == from || isUnder(guest, from) { guestTurn += 1 }
         let files = all.filter { isUnder($0.path, from) }.map { Moved(was: $0, path: to + $0.path.dropFirst(from.count)) }, tell = onMoved
         Thread.detachNewThread { [weak self] in
-            let problem = Self.moveOnDisk(from, to)
+            // One picture of the same size at its place tells the right folder from a wrong one.
+            let known = !elsewhere || files.isEmpty || files.contains { var s = stat(); return stat($0.path, &s) == 0 && s.st_mode & S_IFMT == S_IFREG && Int(s.st_size) == $0.was.bytes }
+            let problem = elsewhere ? (known ? nil : "other") : Self.moveOnDisk(from, to)
             if problem == nil { tell?(files) }
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.finishRename(from, to, problem) } }
         }
     }
     private func finishRename(_ from: String, _ to: String, _ problem: String?) {
         renaming = nil
+        let elsewhere = elsewhere
+        self.elsewhere = false
         let name = (to as NSString).lastPathComponent
         var done = false
-        if let problem {
+        if elsewhere, problem != nil {
+            onNews?(.failed(tr("None of the pictures of “%1” are in that folder", (from as NSString).lastPathComponent)))
+        } else if let problem {
             try? store?.forgetMove(from)
             onNews?(.failed(problem == "there" ? tr("“%1” is already there", name) : tr("The folder could not be renamed") + ": " + problem))
         } else if !write({ try $0.moveFolder(from, to) }) {
-            if Self.moveOnDisk(to, from) == nil { try? store?.forgetMove(from) }     // else the next start puts it right
+            if !elsewhere, Self.moveOnDisk(to, from) == nil { try? store?.forgetMove(from) }     // else the next start puts it right
         } else {
             done = true
             followRename(from, to)
             reload { isUnder($0, from) ? to + $0.dropFirst(from.count) : $0 }
-            onNews?(.renamed(name))
+            onNews?(elsewhere ? .relocated(to) : .renamed(name))
         }
         if again { again = false; rescan() } else { start([done ? to : from], whole: false, quiet: true) }
     }
@@ -1072,7 +1092,7 @@ final class Library: ObservableObject {
     // MARK: A picture opened from the system
 
     /// What the window has to tell or to show.
-    enum News: Equatable { case opened(Int), trashed(Int, Bool), cannotTrash(Int, String), deleted(Int), restored(Int?, Int), failed(String), renamed(String), scanned(String, Int, Bool) }
+    enum News: Equatable { case opened(Int), trashed(Int, Bool), cannotTrash(Int, String), deleted(Int), restored(Int?, Int), failed(String), renamed(String), relocated(String), scanned(String, Int, Bool) }
     var onNews: ((News) -> Void)?
 
     /// A folder opened from the system: its pictures can be seen, but they are not in the library. They have negative ids.

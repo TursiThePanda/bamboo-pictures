@@ -613,6 +613,40 @@ do {
     check(fm.fileExists(atPath: left + "/e.png") && !fm.fileExists(atPath: top.path + "/Fotky 4"), "back"); same(l.total, 5)
     sql(data, ["DROP TRIGGER t"])
 }
+// The library folder is somewhere else now, and only the library has to follow.
+do {
+    let top = folder("elsewhere/pics").standardizedFileURL.path, data = folder("elsewhere/data"), was = top + "/Old", now = top + "/New", copy = top + "/Copy"
+    for n in ["Old/a.png", "Old/Trip/b.png", "Old/Trip/Day/c.png", "Wrong/x.png"] { picture(URL(fileURLWithPath: top + "/" + n)) }
+    var album = 0, smart = 0, b = 0
+    do {
+        let l = Library(data: data, reader: LocalReader()); l.addFolder(URL(fileURLWithPath: was)); quiet(l); same(l.total, 3)
+        album = l.createAlbum("One", parent: 0); b = l.picture(find(l, "b.png"))!.id; l.star(find(l, "b.png")); l.addToAlbum(album, find(l, "b.png"))
+        l.starPlace("folder:\(was)/Trip"); l.setStart("folder:\(was)/Trip"); smart = l.createSmartAlbum("Smart", Rule(within: "folder:\(was)/Trip/Day")); l.stop(); l.saveSettings()
+    }
+    try! fm.moveItem(atPath: was, toPath: now)
+    do {
+        let l = Library(data: data, reader: LocalReader()); quiet(l)
+        var relocated = 0, failed = 0; l.onNews = { if case .relocated = $0 { relocated += 1 }; if case .failed = $0 { failed += 1 } }
+        l.relocateFolder(was, URL(fileURLWithPath: top)); same(failed, 1)       // around it
+        l.relocateFolder(was, URL(fileURLWithPath: top + "/Wrong")); until { failed == 2 && !l.scanning }
+        l.relocateFolder(was, URL(fileURLWithPath: top + "/None")); l.relocateFolder(was + "/Trip", URL(fileURLWithPath: now + "/Trip")); same(l.roots, [was])
+        check(fm.fileExists(atPath: now + "/a.png") && fm.fileExists(atPath: top + "/Wrong/x.png"), "nothing on the disk changes")
+        l.relocateFolder(was, URL(fileURLWithPath: now)); until { relocated == 1 && !l.scanning }
+        same(failed, 2); same(l.roots, [now]); same(l.total, 3); same(l.settings.start, "folder:\(now)/Trip"); l.stop(); l.saveSettings()
+    }
+    for here in [now, copy] {
+        let l = Library(data: data, reader: LocalReader()); quiet(l)
+        same(l.roots, [here]); same(l.total, 3); same(l.starredCount, 1); l.scope = "all"; same(l.picture(find(l, "b.png"))?.id, b); check(l.isStarred("folder:\(here)/Trip"), "the star of a folder")
+        l.scope = "album:\(album)"; same(l.count, 1); l.scope = "album:\(smart)"; same(l.count, 1)
+        if here == now {        // A copy that is in the library already: the two become one, and the old files stay.
+            try! fm.copyItem(atPath: now, toPath: copy); l.addFolder(URL(fileURLWithPath: copy)); quiet(l); same(l.total, 6)
+            var relocated = 0; l.onNews = { if case .relocated = $0 { relocated += 1 } }
+            l.relocateFolder(now, URL(fileURLWithPath: copy)); until { relocated == 1 && !l.scanning }
+            same(l.total, 3); check(fm.fileExists(atPath: now + "/Trip/b.png"), "the old files stay")
+        }
+        l.stop(); l.saveSettings()
+    }
+}
 // Moved and renamed by other programs
 do {
     // The temporary folder is reached through a link, and the system tells the real path.

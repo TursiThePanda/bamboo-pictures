@@ -25,7 +25,7 @@ Nach einer Suche weist auch der Ordner über seinen Bildern auf Duplikate hin. *
 
 ## Einen Ordner umbenennen
 
-Einen Ordner benennen Sie per Rechtsklick und **Umbenennen…** um. Auch der Ordner auf der Festplatte bekommt den neuen Namen. Sterne und Alben bleiben, und nichts mit demselben Namen wird überschrieben. Wenn Sie Bilder in einem anderen Programm umbenennen oder verschieben, findet die App sie anhand von Größe und Zeit wieder.
+Einen Ordner benennen Sie per Rechtsklick und **Umbenennen…** um. Auch der Ordner auf der Festplatte bekommt den neuen Namen. Sterne und Alben bleiben, und nichts mit demselben Namen wird überschrieben. Wenn Sie Bilder in einem anderen Programm umbenennen oder verschieben, findet die App sie anhand von Größe und Zeit wieder. Liegt der ganze Ordner jetzt woanders, zum Beispiel auf einem Laufwerk mit anderem Buchstaben, wählen Sie in seinem Menü **Speicherort ändern…** und zeigen Sie, wo er ist. Sterne und Alben bleiben, auf dem Datenträger ändert sich nichts.
 
 ## Einen Ordner entfernen
 

@@ -25,7 +25,7 @@ Después de una búsqueda, la carpeta también avisa de sus duplicados encima de
 
 ## Cambiar el nombre de una carpeta
 
-Para cambiar el nombre de una carpeta, haga clic derecho y elija **Cambiar nombre…**. La carpeta del disco también cambia de nombre. Las estrellas y los álbumes se conservan y no se sobrescribe nada que ya tenga ese nombre. Si cambia el nombre de las imágenes o las mueve en otro programa, la aplicación las vuelve a encontrar por su tamaño y su hora.
+Para cambiar el nombre de una carpeta, haga clic derecho y elija **Cambiar nombre…**. La carpeta del disco también cambia de nombre. Las estrellas y los álbumes se conservan y no se sobrescribe nada que ya tenga ese nombre. Si cambia el nombre de las imágenes o las mueve en otro programa, la aplicación las vuelve a encontrar por su tamaño y su hora. Si toda la carpeta está ahora en otro lugar, por ejemplo en un disco con otra letra, elija **Cambiar ubicación…** en su menú e indique dónde está. Las estrellas y los álbumes se quedan y en el disco no cambia nada.
 
 ## Quitar una carpeta
 

@@ -225,7 +225,8 @@ bool Store::movePictures(const std::vector<std::pair<int, Picture>> &moved)
 
 bool Store::moveFolder(const QString &from, const QString &to)
 {
-    const QString in = from + u'/', out = to + u'/';
+    const auto open = [](const QString &p) { return p.endsWith(u'/') ? p : p + u'/'; }; // a whole disk is "E:/"
+    const QString in = open(from), out = open(to);
     return change([&] {
         // Rows that are left at the new place, as when the folder had that name before: they are the same pictures.
         bool ok = clearTwins()
@@ -241,7 +242,7 @@ bool Store::moveFolder(const QString &from, const QString &to)
             const QString within = a.rule->value("within").toString(), folder = within.mid(7);
             if (!within.startsWith(u"folder:") || (folder != from && !folder.startsWith(in))) continue;
             QVariantMap rule = *a.rule;
-            rule["within"] = QString(u"folder:" + to + folder.mid(from.size()));
+            rule["within"] = QString(u"folder:" + (folder == from ? to : out + folder.mid(in.size())));
             ok = ok && setRule(a.id, rule);
         }
         return ok && forgetMove(from);

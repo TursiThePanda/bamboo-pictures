@@ -25,7 +25,7 @@ Po hledání na duplicity upozorní i samotná složka nad svými obrázky. **Sk
 
 ## Přejmenování složky
 
-Složku přejmenujete přes pravé tlačítko a **Přejmenovat…**. Nové jméno dostane i složka na disku. Hvězdičky a alba zůstanou a nic, co už se tak jmenuje, se nepřepíše. Když obrázky přejmenujete nebo přesunete v jiném programu, aplikace je najde znovu podle velikosti a času.
+Složku přejmenujete přes pravé tlačítko a **Přejmenovat…**. Nové jméno dostane i složka na disku. Hvězdičky a alba zůstanou a nic, co už se tak jmenuje, se nepřepíše. Když obrázky přejmenujete nebo přesunete v jiném programu, aplikace je najde znovu podle velikosti a času. Když je celá složka jinde, třeba na disku s jiným písmenem, zvolte v její nabídce **Změnit umístění…** a ukažte aplikaci, kde teď je. Hvězdičky a alba zůstanou a na disku se nic nezmění.
 
 ## Odebrání složky
 

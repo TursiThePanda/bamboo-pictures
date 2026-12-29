@@ -25,7 +25,7 @@ Po wyszukiwaniu folder też informuje o duplikatach nad zdjęciami. **Ukryj dla 
 
 ## Zmiana nazwy folderu
 
-Aby zmienić nazwę folderu, kliknij go prawym przyciskiem i wybierz **Zmień nazwę…**. Folder na dysku też dostaje nową nazwę. Gwiazdki i albumy zostają, a nic, co już ma tę nazwę, nie zostanie nadpisane. Jeśli zmienisz nazwę obrazów lub przeniesiesz je w innym programie, aplikacja znajdzie je po rozmiarze i czasie.
+Aby zmienić nazwę folderu, kliknij go prawym przyciskiem i wybierz **Zmień nazwę…**. Folder na dysku też dostaje nową nazwę. Gwiazdki i albumy zostają, a nic, co już ma tę nazwę, nie zostanie nadpisane. Jeśli zmienisz nazwę obrazów lub przeniesiesz je w innym programie, aplikacja znajdzie je po rozmiarze i czasie. Jeśli cały folder jest teraz gdzie indziej, na przykład na dysku z inną literą, wybierz w jego menu **Zmień lokalizację…** i wskaż, gdzie jest. Gwiazdki i albumy zostaną, a na dysku nic się nie zmieni.
 
 ## Usuwanie folderu
 

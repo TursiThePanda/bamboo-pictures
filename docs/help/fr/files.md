@@ -25,7 +25,7 @@ Après une recherche, le dossier signale aussi ses doublons au-dessus des images
 
 ## Renommer un dossier
 
-Pour renommer un dossier, faites un clic droit et choisissez **Renommer…**. Le dossier sur le disque change de nom aussi. Les étoiles et les albums restent, et rien de ce qui porte déjà ce nom n’est remplacé. Si vous renommez ou déplacez des images dans un autre programme, l’application les retrouve d’après leur taille et leur date.
+Pour renommer un dossier, faites un clic droit et choisissez **Renommer…**. Le dossier sur le disque change de nom aussi. Les étoiles et les albums restent, et rien de ce qui porte déjà ce nom n’est remplacé. Si vous renommez ou déplacez des images dans un autre programme, l’application les retrouve d’après leur taille et leur date. Si tout le dossier se trouve ailleurs, par exemple sur un disque avec une autre lettre, choisissez **Changer l’emplacement…** dans son menu et indiquez où il est. Les étoiles et les albums restent, rien ne change sur le disque.
 
 ## Retirer un dossier
 

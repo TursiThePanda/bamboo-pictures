@@ -258,6 +258,8 @@ public:
     Q_INVOKABLE void renameAlbum(int id, const QString &name);
     // The folder itself on the disk. Never over something that is there; stars, albums and small pictures stay.
     Q_INVOKABLE void renameFolder(const QString &path, const QString &name);
+    // A folder of the library that is somewhere else now, as on a disk with another letter. Nothing on the disk is touched.
+    Q_INVOKABLE void relocateFolder(const QString &path, const QUrl &url);
     Q_INVOKABLE void unfoldFolder(const QString &path);
     struct Moved { QString from, to; qint64 modified; };
     std::function<void(const std::vector<Moved> &)> onMoved; // for the small pictures, called outside of the main thread
@@ -307,6 +309,7 @@ signals:
     void fileOpened(int index);
     void trashed(int count, bool canUndo);
     void folderRenamed(const QString &name);
+    void folderRelocated(const QString &path);
     void cannotTrash(int count, const QString &name);
     void deleted(int count);
     void restored(int index, int count); // index of the first one, -1 = not shown here
@@ -359,9 +362,11 @@ private:
     std::vector<int> wholeOrder();
     void reload(const std::function<QString(QString)> &moved);
     void load();                  // everything from the index, not the guests
+    void beginMove(const QString &from, const QString &to, bool elsewhere);
     void startRename();
     void finishRename(const QString &from, const QString &to, const QString &problem);
     void followRename(const QString &from, const QString &to);
+    bool m_elsewhere = false; // the folder of m_rename was moved by somebody else, only the library follows
     std::pair<QString, QString> m_rename; // from and to; the first is empty when nothing is renamed
     QFuture<void> m_renamer;
     QString m_told;               // the last error of a scan

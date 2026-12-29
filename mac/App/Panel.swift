@@ -19,6 +19,7 @@ final class WindowState: ObservableObject {
     enum Waiting: Equatable { case nothing, selection, picture(id: Int) }
     var waiting = Waiting.nothing
     var addFolder: () -> Void = {}
+    var relocate: (String) -> Void = { _ in }
     var askDelete: (TreeRow) -> Void = { _ in }
     var setGap: (Double) -> Void = { _ in }
     var setTileSize: (Double) -> Void = { _ in }
@@ -100,7 +101,7 @@ enum PlaceMenu {
             out.append(Item(title: tr("Scan Folder"), symbol: "arrow.clockwise") { library.scanFolder(path) })
             out.append(Item(title: tr("Find Duplicates"), symbol: "square.on.square") { library.findCopies(path) })
             out.append(Item(title: tr("Show in Finder"), symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) })
-            if library.roots.contains(path) { out += [nil, Item(title: tr("Remove from Library"), symbol: "minus.circle") { library.removeFolder(path) }] }
+            if library.roots.contains(path) { out += [nil, Item(title: tr("Change Location…"), symbol: "externaldrive") { state.relocate(path) }, Item(title: tr("Remove from Library"), symbol: "minus.circle") { library.removeFolder(path) }] }
             return out
         }
         guard let id = Int(key.dropFirst(6)), let a = library.album(id) else { return [] }
@@ -199,7 +200,7 @@ struct FilterForm: View {
             range(tr("Resolution"), $library.filter.minMp, $library.filter.maxMp, tr("MP"), wrong.contains("minMp"), wrong.contains("maxMp"))
             pick(tr("Kind"), $library.filter.kind, kinds) { $0.uppercased() }
             pick(tr("Camera"), $library.filter.camera, cameras) { $0 }
-            pick(tr("Shape"), $library.filter.shape, ["landscape", "portrait", "square"]) { tr($0) }
+            pick(tr("Shape"), $library.filter.shape, ["landscape", "portrait", "square"]) { tr($0.capitalized) }
             GridRow {
                 Text(tr("Starred only")).foregroundStyle(.secondary)
                 Toggle(tr("Starred only"), isOn: $library.filter.starred).toggleStyle(.switch).controlSize(.mini).labelsHidden().frame(maxWidth: .infinity, alignment: .trailing)

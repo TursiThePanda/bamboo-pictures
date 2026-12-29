@@ -61,6 +61,14 @@ static bool under(const QString &path, const QString &folder)
     return path.size() > folder.size() && path.startsWith(folder) && (folder.endsWith(u'/') || path[folder.size()] == u'/');
 }
 
+// The path that something in from has once from is called to. Everything else stays.
+static QString placed(const QString &path, const QString &from, const QString &to)
+{
+    if (path == from) return to;
+    if (!under(path, from)) return path;
+    return (to.endsWith(u'/') ? to : to + u'/') + path.mid(from.endsWith(u'/') ? from.size() : from.size() + 1);
+}
+
 static const QSet<QString> &never()
 {
     static const QSet<QString> names = {"@eaDir", "#recycle", "$RECYCLE.BIN", "System Volume Information"};
@@ -1445,8 +1453,22 @@ void Library::renameFolder(const QString &path, const QString &name)
     if (n.isEmpty() || !m_rename.first.isEmpty() || path.section(u'/', -1) == n) return;
     if (std::none_of(m_roots.begin(), m_roots.end(), [&](const QString &r) { return r == path || under(path, r); })) return;
     if (up == path || path.section(u'/', -1).isEmpty() || !goodName(n)) { emit failed(tr("A folder cannot be named “%1”").arg(n)); return; }
+    beginMove(path, up.endsWith(u'/') ? up + n : up + u'/' + n, false);
+}
+
+void Library::relocateFolder(const QString &path, const QUrl &url)
+{
+    const QString to = QDir(url.isLocalFile() ? url.toLocalFile() : url.toString()).absolutePath();
+    if (!m_roots.contains(path) || !m_rename.first.isEmpty() || to == path || !QFileInfo(to).isDir()) return;
+    if (under(to, path) || under(path, to)) { emit failed(tr("The new place cannot be inside the old one or around it")); return; }
+    beginMove(path, to, true);
+}
+
+void Library::beginMove(const QString &from, const QString &to, bool elsewhere)
+{
     if (m_moving) { emit failed(tr("Files are being moved. Try again in a moment.")); return; }
-    m_rename = {path, up.endsWith(u'/') ? up + n : up + u'/' + n};
+    m_rename = {from, to};
+    m_elsewhere = elsewhere;
     // What a scan already found comes with the old paths, so the scan ends first.
     if (m_scanning) { m_again = m_again || m_scan->whole; m_scan->stop = true; } else startRename();
 }
@@ -1454,16 +1476,23 @@ void Library::renameFolder(const QString &path, const QString &name)
 void Library::startRename()
 {
     const auto [from, to] = m_rename;
-    if (!saved(m_store.startMove(from, to))) { m_rename = {}; if (std::exchange(m_again, false)) rescan(); return; }
+    if (!m_elsewhere && !saved(m_store.startMove(from, to))) { m_rename = {}; if (std::exchange(m_again, false)) rescan(); return; }
     m_soon.stop();
     stopCopies(); // Windows does not rename a folder with an open file in it
     if (m_guestStop && (m_guest == from || under(m_guest, from))) *m_guestStop = true;
     unwatch(from);
     std::vector<Moved> files;
-    for (const Picture &p : m_all) if (under(p.path, from)) files.push_back({p.path, to + p.path.mid(from.size()), p.modified});
-    m_renamer = QtConcurrent::run([this, from, to, files = std::move(files), copies = m_copyWork]() mutable {
+    std::vector<qint64> sizes;
+    for (const Picture &p : m_all) if (under(p.path, from)) { files.push_back({p.path, placed(p.path, from, to), p.modified}); sizes.push_back(p.bytes); }
+    m_renamer = QtConcurrent::run([this, from, to, elsewhere = m_elsewhere, files = std::move(files), sizes = std::move(sizes), copies = m_copyWork]() mutable {
         copies.waitForFinished();
-        const QString problem = moveOnDisk(from, to);
+        QString problem;
+        if (!elsewhere) problem = moveOnDisk(from, to);
+        else { // one picture of the same size at its place tells the right folder from a wrong one
+            bool known = files.empty();
+            for (size_t i = 0; i < files.size() && !known; ++i) { const QFileInfo f(files[i].to); known = f.isFile() && f.size() == sizes[i]; }
+            if (!known) problem = QStringLiteral("other");
+        }
         if (problem.isEmpty() && onMoved) onMoved(files);
         QMetaObject::invokeMethod(this, [this, from, to, problem] { finishRename(from, to, problem); }, Qt::QueuedConnection);
     });
@@ -1472,19 +1501,21 @@ void Library::startRename()
 void Library::finishRename(const QString &from, const QString &to, const QString &problem)
 {
     m_rename = {};
+    const bool elsewhere = std::exchange(m_elsewhere, false);
     const QString name = to.section(u'/', -1);
     bool done = false;
-    if (!problem.isEmpty()) {
+    if (elsewhere && !problem.isEmpty()) emit failed(tr("None of the pictures of “%1” are in that folder").arg(QDir(from).isRoot() ? from : from.section(u'/', -1)));
+    else if (!problem.isEmpty()) {
         m_store.forgetMove(from);
         m_store.takeError();
         emit failed(problem == u"there" ? tr("“%1” is already there").arg(name) : tr("The folder could not be renamed") + QStringLiteral(": ") + problem);
     } else if (!m_store.moveFolder(from, to)) {
         saved(false);
-        if (moveOnDisk(to, from).isEmpty()) m_store.forgetMove(from); // else the next start puts it right
+        if (!elsewhere && moveOnDisk(to, from).isEmpty()) m_store.forgetMove(from); // else the next start puts it right
         m_store.takeError();
     } else {
         done = true;
-        reload([&](QString p) { return under(p, from) ? to + p.mid(from.size()) : p; });
+        reload([&](QString p) { return placed(p, from, to); });
         const bool shown = m_scope == u"folder:" + from || under(m_scope, u"folder:" + from);
         followRename(from, to);
         refresh();
@@ -1494,7 +1525,7 @@ void Library::finishRename(const QString &from, const QString &to, const QString
         emit startChanged();
         emit hiddenSectionsChanged();
         if (shown) emit scopeChanged();
-        emit folderRenamed(name);
+        if (elsewhere) emit folderRelocated(to); else emit folderRenamed(name);
     }
     if (std::exchange(m_again, false)) rescan();
     else startScan({done ? to : from}, false, true); // watches the folders again
@@ -1503,7 +1534,7 @@ void Library::finishRename(const QString &from, const QString &to, const QString
 // What is remembered beside the index
 void Library::followRename(const QString &from, const QString &to)
 {
-    const auto moved = [&](const QString &p) { return p == from || under(p, from) ? to + p.mid(from.size()) : p; };
+    const auto moved = [&](const QString &p) { return placed(p, from, to); };
     const auto place = [&](const QString &k) { return k.startsWith(u"folder:") ? QStringLiteral("folder:") + moved(k.mid(7)) : k.startsWith(u"duplicates:") ? QStringLiteral("duplicates:") + moved(k.mid(11)) : k; };
     QSet<QString> flipped, away;
     for (const QString &k : std::as_const(m_flipped)) flipped << place(k);

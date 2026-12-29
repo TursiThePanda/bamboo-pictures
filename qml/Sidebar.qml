@@ -5,6 +5,7 @@ Rectangle {
     id: root
     required property Library library
     signal askFolder()
+    signal relocate(string path)
     signal askSettings()
     signal askHelp()
     signal made(int id)
@@ -80,6 +81,7 @@ Rectangle {
         onNewAlbum: parent => root.newAlbum(parent)
         onRename: (id, name) => { root.openAlbums(); root.library.unfold(id); root.naming = { parent: -1, rename: id, text: name } }
         onRenameFolder: (path, name) => root.renameFolder(path, name)
+        onRelocate: path => root.relocate(path)
         onHide: key => root.hide(key)
         onChangeRule: id => root.editRule(id)
         onRemove: place => remove.ask(place)

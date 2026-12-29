@@ -9,6 +9,7 @@ ActionMenu {
     signal newAlbum(int parent)
     signal rename(int id, string name)
     signal renameFolder(string path, string name)
+    signal relocate(string path)
     signal changeRule(int id)
     signal remove(var place)
     signal hide(string key)
@@ -26,5 +27,6 @@ ActionMenu {
     MenuRow { glyph: "folder"; text: qsTr("Show in Folder"); visible: root.folder; onTriggered: root.library.showFolder(root.place.path) }
     MenuRow { glyph: "copy"; text: qsTr("Find Duplicates"); visible: root.folder; onTriggered: root.library.findCopies(root.place.path) }
     MenuRow { glyph: "scan"; text: qsTr("Scan Folder"); visible: root.folder; onTriggered: root.library.scanFolder(root.place.path) }
+    MenuRow { glyph: "disk"; text: qsTr("Change Location…"); visible: root.place.root === true; onTriggered: root.relocate(root.place.path) }
     MenuRow { glyph: "minus"; text: qsTr("Remove from Library"); visible: root.place.root === true; onTriggered: root.library.removeFolder(root.place.path) }
 }

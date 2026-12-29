@@ -25,7 +25,7 @@ After a search, a folder with duplicates tells about them above its pictures. **
 
 ## Renaming a folder
 
-To rename a folder, right-click it and choose **Rename…**. The folder on the disk gets the new name too. Stars and albums stay, and nothing that already has that name is written over. If you rename or move pictures in another program, the app finds them again by their size and time.
+To rename a folder, right-click it and choose **Rename…**. The folder on the disk gets the new name too. Stars and albums stay, and nothing that already has that name is written over. If you rename or move pictures in another program, the app finds them again by their size and time. If the whole folder is somewhere else now, for example on a disk with another letter, choose **Change Location…** in its menu and show the app where it is. Stars and albums stay, and nothing on the disk changes.
 
 ## Removing a folder
 

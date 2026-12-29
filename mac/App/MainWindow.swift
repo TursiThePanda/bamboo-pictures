@@ -87,6 +87,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
 
         state.onAlbumsOpen = { [weak self] in self?.library.hideSection("albums", false) }
         state.addFolder = { [weak self] in self?.addFolder(nil) }
+        state.relocate = { [weak self] in self?.relocate($0) }
         state.askDelete = { [weak self] in self?.askDelete($0) }
         state.setGap = { [weak self] in self?.gallery.setGap($0) }
         state.setTileSize = { [weak self] s in if let self { self.gallery.keepingPlace { self.library.setTileSize(s) } } }
@@ -247,6 +248,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
             if viewer.active, let i { viewer.show(i) }
             state.say(n == 1 ? tr("Brought back from the Trash") : trn("%n pictures brought back from the Trash", n))
         case .failed(let text): state.say(text)
+        case .relocated(let path): state.say(tr("Now in %1", path))
         case .renamed(let name): state.say(tr("Renamed to %1", name))
         case .scanned(let name, let n, let readable):
             state.say(!readable ? tr("%1 cannot be read now", name) : n == 0 ? tr("No new pictures in %1", name) : n == 1 ? tr("1 new picture in %1", name) : trn("%n new pictures in %1", n, name))
@@ -333,6 +335,13 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         p.message = tr("Choose folders with pictures. The pictures stay where they are.")
         p.prompt = tr("Add")
         p.beginSheetModal(for: settings.window.isKeyWindow ? settings.window : window) { [weak self] r in if r == .OK { p.urls.forEach { self?.library.addFolder($0) } } }
+    }
+    func relocate(_ path: String) {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true; p.canChooseFiles = false
+        p.message = tr("Where is “%1” now?", (path as NSString).lastPathComponent)
+        p.prompt = tr("Choose")
+        p.beginSheetModal(for: window) { [weak self] r in if r == .OK, let u = p.url { self?.library.relocateFolder(path, u) } }
     }
     func askDelete(_ row: TreeRow) {
         let a = NSAlert(), inside = library.albumsInside(row.album)

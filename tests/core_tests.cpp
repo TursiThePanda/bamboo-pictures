@@ -1135,6 +1135,103 @@ private slots:
         }
     }
 
+    // The library folder is somewhere else now, and only the library has to follow.
+    void folderElsewhere()
+    {
+        QTemporaryDir pics, data;
+        const QString top = QDir(pics.path()).canonicalPath(), was = top + "/Old", now = top + "/New";
+        for (const char *n : {"a.png", "Trip/b.png", "Trip/Day/c.png"}) picture(was + "/" + n);
+        QVERIFY(QDir().mkpath(top + "/Wrong"));
+        picture(top + "/Wrong/x.png");
+        int album = 0, smart = 0, a = 0;
+        {
+            Library l(data.path());
+            l.addFolder(QUrl::fromLocalFile(was));
+            settle(l);
+            QCOMPARE(l.total(), 3);
+            album = l.createAlbum("One", 0);
+            a = l.info(find(l, "b.png"))["id"].toInt();
+            l.star(find(l, "b.png"));
+            l.addToAlbum(album, find(l, "b.png"));
+            l.starPlace("folder:" + was + "/Trip");
+            l.setStart("folder:" + was + "/Trip");
+            smart = l.createSmartAlbum("Smart", {{"within", "folder:" + was + "/Trip/Day"}});
+        }
+        QVERIFY(QDir().rename(was, now));
+        {
+            Library l(data.path());
+            settle(l);
+            QSignalSpy relocated(&l, &Library::folderRelocated), failed(&l, &Library::failed);
+            l.relocateFolder(was, QUrl::fromLocalFile(top)); // around it
+            QTRY_COMPARE(failed.size(), 1);
+            l.relocateFolder(was, QUrl::fromLocalFile(top + "/Wrong"));
+            QTRY_COMPARE(failed.size(), 2);
+            settle(l);
+            l.relocateFolder(was, QUrl::fromLocalFile(top + "/None")); // no such folder
+            l.relocateFolder(was + "/Trip", QUrl::fromLocalFile(now + "/Trip")); // not one of the library
+            QCOMPARE(l.roots(), QStringList{was});
+            QVERIFY(QFile::exists(now + "/a.png") && QFile::exists(top + "/Wrong/x.png"));
+            l.relocateFolder(was, QUrl::fromLocalFile(now));
+            QTRY_COMPARE(relocated.size(), 1);
+            settle(l);
+            QCOMPARE(failed.size(), 2);
+            QCOMPARE(l.roots(), QStringList{now});
+            QCOMPARE(l.total(), 3);
+            QCOMPARE(l.start(), "folder:" + now + "/Trip");
+        }
+        for (int round = 0; round < 2; ++round) {
+            Library l(data.path());
+            settle(l);
+            const QString here = round ? top + "/Copy" : now;
+            QCOMPARE(l.roots(), QStringList{here});
+            QCOMPARE(l.total(), 3);
+            QCOMPARE(l.starredCount(), 1);
+            l.setScope("all");
+            QCOMPARE(l.info(find(l, "b.png"))["id"].toInt(), a);
+            QVERIFY(l.place("folder:" + here + "/Trip")["starred"].toBool());
+            l.setScope(QString("album:%1").arg(album));
+            QCOMPARE(l.count(), 1);
+            l.setScope(QString("album:%1").arg(smart));
+            QCOMPARE(l.count(), 1);
+            if (round) break;
+            // A copy that is in the library already: the two become one, and the old files stay.
+            for (const char *n : {"a.png", "Trip/b.png", "Trip/Day/c.png"}) { QVERIFY(QDir().mkpath(QFileInfo(top + "/Copy/" + n).path())); QVERIFY(QFile::copy(now + "/" + n, top + "/Copy/" + n)); }
+            l.addFolder(QUrl::fromLocalFile(top + "/Copy"));
+            settle(l);
+            QCOMPARE(l.total(), 6);
+            QSignalSpy relocated(&l, &Library::folderRelocated);
+            l.relocateFolder(now, QUrl::fromLocalFile(top + "/Copy"));
+            QTRY_COMPARE(relocated.size(), 1);
+            settle(l);
+            QCOMPARE(l.total(), 3);
+            QVERIFY(QFile::exists(now + "/Trip/b.png"));
+        }
+    }
+
+    // A whole disk ends with a slash, "E:/".
+    void diskWithAnotherLetter()
+    {
+        QTemporaryDir data;
+        QString problem;
+        {
+            Store s;
+            QVERIFY(s.open(data.path(), &problem));
+            QVERIFY(s.setRoot("E:/", true) && s.setFolderStarred("E:/Trip", true));
+        }
+        sql(data.path(), {"INSERT INTO pictures(path) VALUES('E:/Trip/a.png')"});
+        Store s;
+        QVERIFY(s.open(data.path(), &problem));
+        const auto at = [&] { const auto all = s.pictures(); return all.size() == 1 ? all[0].path : QString(); };
+        QVERIFY(s.moveFolder("E:/", "F:/"));
+        QCOMPARE(at(), QString("F:/Trip/a.png"));
+        QCOMPARE(s.roots(), QStringList{"F:/"});
+        QVERIFY(s.moveFolder("F:/", "G:/Photos"));
+        QCOMPARE(at(), QString("G:/Photos/Trip/a.png"));
+        QVERIFY(s.moveFolder("G:/Photos", "E:/"));
+        QCOMPARE(at(), QString("E:/Trip/a.png"));
+        QCOMPARE(s.starredFolders(), QSet<QString>{"E:/Trip"});
+    }
+
     void smallPicturesMoveAlong()
     {
         QTemporaryDir pics, cache;

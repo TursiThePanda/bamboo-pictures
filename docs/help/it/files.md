@@ -25,7 +25,7 @@ Dopo una ricerca, anche la cartella segnala i duplicati sopra le immagini. **Nas
 
 ## Rinominare una cartella
 
-Per rinominare una cartella, fai clic destro e scegli **Rinomina…**. Anche la cartella sul disco cambia nome. Stelle e album restano e nulla che abbia già quel nome viene sovrascritto. Se rinomini o sposti le immagini in un altro programma, l’app le ritrova in base a dimensione e ora.
+Per rinominare una cartella, fai clic destro e scegli **Rinomina…**. Anche la cartella sul disco cambia nome. Stelle e album restano e nulla che abbia già quel nome viene sovrascritto. Se rinomini o sposti le immagini in un altro programma, l’app le ritrova in base a dimensione e ora. Se l’intera cartella ora è altrove, per esempio su un disco con un’altra lettera, scegli **Cambia posizione…** nel suo menu e indica dove si trova. Stelle e album restano e sul disco non cambia nulla.
 
 ## Rimuovere una cartella
 
