@@ -30,6 +30,15 @@ while [ -n "$todo" ]; do
   done
   todo=$new
 done
+# The licences of all those libraries, by the package each one comes from.
+mkdir "$app/licences"
+for f in $(find "$app" -name '*.dll' -exec basename {} \; | sort -u); do find /ucrt64/bin $qt -name "$f"; done | xargs pacman -Qqo 2>/dev/null | sort -u > "$pack/packages"
+while read -r p; do
+  n=${p#mingw-w64-ucrt-x86_64-}; LC_ALL=C pacman -Qi "$p" | sed -n '/^\(Version\|URL\|Licenses\) /p' > "$app/licences/$n.txt"
+  for d in /ucrt64/share/licenses/$n; do [ -d "$d" ] && mkdir -p "$app/licences/$n" && cp -r "$d"/. "$app/licences/$n/"; done
+done < "$pack/packages"
+mkdir "$app/licences/icu"; cp /ucrt64/share/icu/*/LICENSE "$app/licences/icu/"      # its package keeps it elsewhere
+rm "$pack/packages"
 cd "$pack"
 /c/Windows/System32/tar.exe -a -cf BambooPictures.zip BambooPictures
 # Smaller, but takes about two minutes: scripts/pack-windows.sh <folder> 7z

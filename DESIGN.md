@@ -13,7 +13,7 @@ of Bamboo Files, not a replacement for its picture viewer.
 
 - Name: Bamboo Pictures.
 - The Mac version is native, in Swift, as Bamboo Files. The Qt version is for Windows and Linux.
-- Technology there: Qt 6 with C++, built on Mothership, Windows in the Windows VM on carrier. Not in Rust as a whole;
+- Technology there: Qt 6 with C++, built on Linux, Windows in a virtual machine. Not in Rust as a whole;
   the separate decoding process in Rust stays a later option.
 - The code lives only on the home Forgejo for now, not on GitHub. The working copy is on the NAS, so every
   machine and the Windows VM reach it.
@@ -140,7 +140,7 @@ A destination is one of three kinds. Each picture shows its state for each desti
 - A queue that survives a restart, pause, retry, and a list of what failed and why.
 - Later: SFTP, S3.
 
-### Immich (checked against the API definition of 3.4.2, the version on David's server)
+### Immich (checked against the API definition of 3.4.2, the version David runs)
 
 Two roles that must not be mixed: a destination for backup, and a library to browse and manage.
 
@@ -497,8 +497,10 @@ The Mac version (folder `mac/`, started 2026-12-28 after David said "start with 
 
 ## Publishing
 
-Not before David says so. The lists need a public repository, so the rule "only on Forgejo" has to be lifted
-first. Lists where Bamboo Files is or was sent:
+David wants it public (2026-12-29): GitHub with a README and screenshots, and a page from the template of Bamboo Files.
+All of it is ready and waits for his yes: README.md, the packages in dist/, and the page on the branch
+`bamboo-pictures` of the portfolio (red-panda.cz/bamboo-pictures/, English and Czech). Order: repository, release
+with the DMG and the ZIP, then the page, because its links and the build of the portfolio need the release. Lists where Bamboo Files is or was sent:
 
 - Homebrew: the own tap (needs a Mac build).
 - awesome-mac.

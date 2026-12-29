@@ -1,12 +1,14 @@
 #!/bin/sh
 # Builds "Bamboo Pictures.app" for Apple silicon, macOS 26 or newer. Needs Xcode, nothing else.
-#   mac/build.sh [--test] [folder]     default folder: ~/.local/share/ailurus/bamboo-pictures-mac
+#   mac/build.sh [--test | --dmg] [folder]     default folder: ~/.local/share/ailurus/bamboo-pictures-mac
 # --test builds and runs the tests of the core and makes "Bamboo Pictures Test.app", which holds the test of the window
 # and has an id, settings and a library of its own.
+# --dmg also makes the disk image of a release, "Bamboo-Pictures-<version>.dmg".
 set -eu
 SRC=$(cd "$(dirname "$0")" && pwd)
-TEST=0
+TEST=0 DMG=0
 [ "${1:-}" = --test ] && { TEST=1; shift; }
+[ "${1:-}" = --dmg ] && { DMG=1; shift; }
 OUT=${1:-$HOME/.local/share/ailurus/bamboo-pictures-mac}
 VERSION=0.2.0
 ID=cz.red-panda.bamboo-pictures NAME="Bamboo Pictures" FLAGS=
@@ -46,3 +48,8 @@ codesign --force --sign - --options runtime --entitlements "$S/Decoder/Decoder.e
 codesign --force --sign - --options runtime -r="designated => identifier \"$ID\"" "$APP"
 codesign --verify --strict --deep "$APP"
 du -sh "$APP"
+if [ $DMG = 1 ]; then
+    rm -rf "$W/dmg"; mkdir "$W/dmg"; cp -R "$APP" "$W/dmg/"; ln -s /Applications "$W/dmg/Applications"
+    hdiutil create -quiet -ov -srcfolder "$W/dmg" -volname "$NAME" -fs APFS -format ULFO "$OUT/Bamboo-Pictures-$VERSION.dmg"
+    ls -lh "$OUT/Bamboo-Pictures-$VERSION.dmg"
+fi

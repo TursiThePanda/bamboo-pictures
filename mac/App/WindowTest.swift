@@ -51,6 +51,7 @@ final class WindowTest {
     private func run() async {
         let g = m.gallery, v = m.viewer, c = g.canvas!
         await until("pictures are read", 60) { !l.scanning && l.total > 0 }
+        if ProcessInfo.processInfo.environment["BAMBOO_SHOTS"] != nil { await shots(); return }
         if Words.shared.language != "en" { await language(); return }
         let probe = out.appendingPathComponent("probe.txt")
         try? "x".write(to: probe, atomically: true, encoding: .utf8)
@@ -338,6 +339,44 @@ final class WindowTest {
         key("\u{1b}", 53); await until("and closes") { !v.active }
         await outside()
         await copies()
+    }
+
+    /// With BAMBOO_SHOTS=1: the pictures for the README and the web, of the demo library. The window is in front meanwhile,
+    /// about half a minute, because only then the glass shows what is behind it. Each scene is saved with its shape beside it.
+    private func shots() async {
+        guard CGPreflightScreenCaptureAccess() else { check(false, "the screen may be recorded"); return }
+        let v = m.viewer, screen = NSScreen.screens[0].visibleFrame
+        let size = CGSize(width: min(1360, screen.width - 60), height: min(850, screen.height - 40))
+        m.window.setFrame(CGRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2, width: size.width, height: size.height), display: true)
+        let behind = NSWindow(contentRect: m.window.frame.insetBy(dx: -24, dy: -16), styleMask: .borderless, backing: .buffered, defer: false)
+        behind.isReleasedWhenClosed = false
+        func find(_ name: String) -> Int { (0..<l.count).first { l.picture($0)!.name == name + ".jpg" } ?? 0 }
+        func ids(_ names: [String]) -> Set<Int> { Set(names.map { l.picture(find($0))!.id }) }
+        let scene = NSImageView(); scene.image = NSImage(contentsOfFile: l.picture(find("Lake in the fog"))!.path); scene.imageScaling = .scaleAxesIndependently; behind.contentView = scene
+        TileCanvas.still = true; m.gallery.takeKeys()
+        l.setTheme("dark"); l.scope = "all"
+        for (name, all) in [("Best of 2026", ["Red panda", "Golden Gate", "Sunset on the peak", "Bridge at sunset", "Lonely tree", "Deer"]), ("Trips", ["Sea stacks", "Town in the bay"]), ("Snow", ["Sun over the peaks", "Red cabin", "White plain", "Arctic foxes"]), ("Wallpapers", ["Lake in the morning", "Midday dunes", "Under the stars"])] {
+            let id = l.createAlbum(name, parent: 0); l.addToAlbum(id, ids: ids(all))
+            if name == "Trips" { let a = l.createAlbum("By the sea", parent: id); l.addToAlbum(a, ids: ids(["Sea stacks", "Beach umbrellas", "Evening shore"])); let b = l.createAlbum("Mountains", parent: id); l.addToAlbum(b, ids: ids(["Dawn in the clouds", "Meadows at noon"])) }
+        }
+        l.createSmartAlbum("Portraits", { var r = Rule(); r.filter.shape = "portrait"; return r }())
+        for n in ["Red panda", "Golden Gate", "Lonely tree", "Town in the bay"] { l.star(find(n)) }
+        m.window.alphaValue = 1; behind.level = .floating; m.window.level = .floating; behind.orderFrontRegardless(); m.window.orderFrontRegardless()
+        NSApp.activate(); m.window.makeKeyAndOrderFront(nil)       // the buttons of the window have their colours only then
+        l.unfoldFolder(l.roots[0] + "/Animals")
+        func take(_ name: String, _ after: Double = 0.9) async { await wait(after); await front(name); await shot(name + "-shape", 0) }
+        await wait(2)
+        l.setGroup(.month); await take("months")
+        l.setGap(0); l.setGroup(.none); await take("no-gaps"); l.setGap(6)
+        l.setMode(.squares); await take("squares"); l.setMode(.list); await take("list")
+        l.setMode(.film); m.gallery.show(find("Deer")); await take("film", 1.5); l.setMode(.tiles)
+        l.scope = "albums"; await take("albums")
+        l.scope = "all"; v.open(find("Red panda")); await take("viewer-portrait", 1.5); v.close(); await wait(0.6)
+        v.open(find("Sunset on the peak")); await wait(1.2); v.toggleDetails(); v.toggleFilm(); await take("viewer", 1.5); v.toggleDetails(); v.toggleFilm(); v.close(); await wait(0.6)
+        l.addFolder(URL(fileURLWithPath: "/Volumes/Phone")); await until("the phone is read") { !l.scanning && l.folderRows.count > 8 }; l.findCopies(); await until("the copies are found") { !l.copySearch && l.count > 0 }; await take("duplicates")
+        l.removeFolder("/Volumes/Phone"); l.scope = "all"; l.setTheme("light"); l.setGroup(.month); await take("light"); l.setTheme("dark")
+        l.filter.shape = "landscape"; l.filter.from = "2026-08"; m.state.filtering = true; await take("filters", 1.2); m.state.filtering = false
+        behind.close(); m.window.alphaValue = 0
     }
 
     /// With --language: only pictures, to see that the texts fit.

@@ -214,7 +214,8 @@ final class TileCanvas: NSView {
 
     func index(at p: CGPoint) -> Int? { !strip && gallery.covered(p) ? nil : lib.layout.index(at: strip ? CGPoint(x: p.x, y: p.y - 4) : p) }
     func card(at p: CGPoint) -> Card? { strip ? nil : lib.cardLayout.index(at: p).flatMap { lib.cards.indices.contains($0) ? lib.cards[$0] : nil } }
-    private func setHot(_ i: Int?, _ c: Card? = nil) { if hot != i || hotCard != c?.key { hot = i; hotCard = c?.key; refresh() } }
+    static var still = false        // the pictures for the web are taken without the light under the mouse
+    private func setHot(_ i: Int?, _ c: Card? = nil) { if Self.still { return }; if hot != i || hotCard != c?.key { hot = i; hotCard = c?.key; refresh() } }
     func findHot() {
         guard let window, window.isKeyWindow, active else { return }
         let p = convert(window.mouseLocationOutsideOfEventStream, from: nil)
