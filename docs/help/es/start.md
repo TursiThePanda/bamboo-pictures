@@ -11,6 +11,8 @@ La app solo recuerda dónde están las imágenes. No las copia, ni las mueve, ni
 - **Álbumes** son sus propias colecciones. Un clic en la palabra Álbumes los muestra todos.
 - **Carpetas** son las que añadió. La flecha muestra las que hay dentro.
 
+Arrastre el borde derecho del panel para hacerlo más ancho o más estrecho. Un doble clic en el borde devuelve el ancho habitual.
+
 Un clic derecho en un álbum o una carpeta abre su menú.
 
 ## Imágenes nuevas

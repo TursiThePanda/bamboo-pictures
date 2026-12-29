@@ -78,6 +78,7 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     m_pictureSize = m_settings->value("pictureSize", "fit").toString();
     m_autoLook = m_settings->value("autoLook", true).toBool();
     m_slides = m_settings->value("slides", true).toBool();
+    m_panelWidth = std::clamp(m_settings->value("panelWidth", 232).toDouble(), 180.0, 480.0);
     m_in.gap = std::clamp(m_settings->value("gap", 6).toDouble(), 0.0, 24.0);
     m_in.row = std::clamp(m_settings->value("rowSize", 1).toDouble(), 0.7, 5.0);
     m_in.size = std::clamp(m_settings->value("tileSize", 1).toDouble(), 0.4, 2.4);
@@ -140,6 +141,7 @@ void Library::saveSettings()
     m_settings->setValue("pictureSize", m_pictureSize);
     m_settings->setValue("autoLook", m_autoLook);
     m_settings->setValue("slides", m_slides);
+    m_settings->setValue("panelWidth", m_panelWidth);
     m_settings->setValue("gap", m_in.gap);
     m_settings->setValue("tileSize", m_in.size);
     m_settings->setValue("rowSize", m_in.row);
@@ -323,7 +325,10 @@ qint64 Library::moment(const Picture &p) const
     return m_sort == u"created" ? Grouping::wallClock(p.created) : m_sort == u"modified" ? Grouping::wallClock(p.modified) : p.taken;
 }
 
-// Groups go by date, newest first unless the dates themselves ascend. Inside a group the chosen order holds.
+static QStringView folderOf(const QString &path) { return QStringView(path).left(std::max<qsizetype>(0, path.lastIndexOf(u'/'))); }
+static QStringView lastPart(QStringView path) { return path.mid(path.lastIndexOf(u'/') + 1); }
+
+// Groups go by date, newest first unless the dates themselves ascend, or by folder from A to Z. Inside a group the chosen order holds.
 void Library::order()
 {
     if (ownOrder()) {
@@ -339,7 +344,7 @@ void Library::order()
     }
     struct Item { qint64 group, key; int name, at; };
     const Group g = Grouping::fromName(m_group);
-    const bool dates = m_sort == u"taken" || m_sort == u"created" || m_sort == u"modified", kinds = m_sort == u"kind", up = m_ascending, groupsUp = dates && up;
+    const bool dates = m_sort == u"taken" || m_sort == u"created" || m_sort == u"modified", kinds = m_sort == u"kind", up = m_ascending, folders = g == Group::Folder, groupsUp = folders || (dates && up);
     std::vector<int> name; // place in m_all to place in the order of names
     if (kinds || m_sort == u"name") {
         for (size_t i = m_names.size(); i < m_all.size(); ++i) m_names.push_back(m_collator.sortKey(m_all[i].name()));
@@ -355,6 +360,21 @@ void Library::order()
         int n = 0;
         for (int &v : suffix) v = n++;
     }
+    QHash<QStringView, int> folder; // its place among the shown ones
+    m_twins.clear();
+    if (folders) {
+        for (int i : m_shown) folder.insert(folderOf(m_all[i].path), 0);
+        struct F { QCollatorSortKey name; QStringView path; };
+        std::vector<F> all;
+        for (auto it = folder.keyBegin(); it != folder.keyEnd(); ++it) all.push_back({m_collator.sortKey(lastPart(*it).toString()), *it});
+        std::sort(all.begin(), all.end(), [](const F &a, const F &b) { const int c = a.name.compare(b.name); return c ? c < 0 : a.path < b.path; });
+        QSet<QString> seen;
+        for (size_t i = 0; i < all.size(); ++i) {
+            folder[all[i].path] = int(i);
+            const QString n = lastPart(all[i].path).toString();
+            if (seen.contains(n)) m_twins.insert(n); else seen.insert(n);
+        }
+    }
     std::vector<Item> items;
     items.reserve(m_shown.size());
     for (int i : m_shown) {
@@ -362,7 +382,7 @@ void Library::order()
         const qint64 when = moment(p);
         const qint64 key = dates ? when : m_sort == u"added" ? p.id : m_sort == u"size" ? p.bytes : m_sort == u"dimensions" ? qint64(p.width) * p.height
                          : kinds ? suffix.value(p.kind()) : name[i];
-        items.push_back({Grouping::key(when, g), key, kinds ? name[i] : 0, i});
+        items.push_back({folders ? folder.value(folderOf(p.path)) : Grouping::key(when, g), key, kinds ? name[i] : 0, i});
     }
     std::sort(items.begin(), items.end(), [&](const Item &a, const Item &b) {
         if (a.group != b.group) return groupsUp ? a.group < b.group : a.group > b.group;
@@ -386,7 +406,15 @@ void Library::relayout()
     const Group g = ownOrder() ? Group::None : Grouping::fromName(m_group); // dates would tear an own order apart
     std::vector<TileLayout::Item> items;
     items.reserve(m_shown.size());
-    for (int i : m_shown) items.push_back({m_all[i].aspect(), Grouping::key(moment(m_all[i]), g)});
+    QStringView folder;
+    qint64 n = 0;
+    for (int i : m_shown) {
+        if (g == Group::Folder) { // they already stand together
+            const QStringView f = folderOf(m_all[i].path);
+            if (f != folder) { folder = f; ++n; }
+        }
+        items.push_back({m_all[i].aspect(), g == Group::Folder ? n : Grouping::key(moment(m_all[i]), g)});
+    }
     m_in.grouped = g != Group::None;
     m_cards.build(film() ? 0 : int(m_cardRows.size()), m_in.width, m_in.size);
     m_in.top = m_cards.bottom > 0 ? m_cards.bottom + 22 - margin() : 0;
@@ -537,6 +565,15 @@ void Library::setViewerFilm(bool on)
     m_save.start();
 }
 
+void Library::setPanelWidth(double w)
+{
+    w = std::clamp(std::round(w), 180.0, 480.0);
+    if (w == m_panelWidth) return;
+    m_panelWidth = w;
+    emit panelWidthChanged();
+    m_save.start();
+}
+
 void Library::setSlides(bool on)
 {
     if (on == m_slides) return;
@@ -552,7 +589,13 @@ QVariantMap Library::heading(int i, int) const
     if (i < 0 || i >= headingCount()) return {};
     const auto &h = m_layout.headings()[i];
     const Picture *p = at(h.first);
-    return {{"title", p ? Grouping::title(moment(*p), Grouping::fromName(m_group)) : QString()}, {"pos", h.pos}, {"count", h.count}};
+    QString title;
+    if (p && m_group == u"folder") {
+        const QStringView f = folderOf(p->path);
+        title = lastPart(f).toString();
+        if (m_twins.contains(title)) title = lastPart(f.left(std::max<qsizetype>(0, f.lastIndexOf(u'/')))).toString() + QStringLiteral(" / ") + title; // which of them
+    } else if (p) title = Grouping::title(moment(*p), Grouping::fromName(m_group));
+    return {{"title", title}, {"pos", h.pos}, {"count", h.count}};
 }
 
 QVariantMap Library::info(int i, int) const

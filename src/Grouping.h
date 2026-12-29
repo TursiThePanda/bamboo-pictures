@@ -1,7 +1,7 @@
 #pragma once
 #include <QString>
 
-enum class Group { None, Hour, Day, Week, Month, Year };
+enum class Group { None, Hour, Day, Week, Month, Year, Folder }; // Folder has no key and title here, the library knows them
 
 namespace Grouping {
 Group fromName(const QString &name);

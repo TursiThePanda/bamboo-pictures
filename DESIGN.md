@@ -29,7 +29,7 @@ of Bamboo Files, not a replacement for its picture viewer.
   the bottom. The rest of the window is pictures. No header, no footer on the Mac. Windows and Linux
   have a normal window header with the name and the window buttons.
 - Several pictures at once: rotate, and resize by percent.
-- Grouping by date: hour, day, week, month, year.
+- Grouping by date (hour, day, week, month, year) or by folder.
 - Default view: tiles laid out by each picture's shape, with a thin gap. Other views can be chosen.
 - Icon: a picture in a bamboo frame. On Windows and Linux only the frame on a transparent background; the rounded
   tile behind it is for macOS alone.
@@ -267,6 +267,10 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
 - Left panel, top to bottom: search, view switch with the order button, All Pictures and Starred, Albums,
   Favourites, Storage (network and clouds), Immich, Devices, Settings. Sections fold, Settings stays in
   sight. The same on all systems; on the Mac the window buttons are at its top.
+- The right edge of the left panel can be dragged, 180 to 480 px, usual 232; a double click brings that back. The pictures
+  always keep 480 px (David, 2026-12-29).
+- Groups by folder (David, 2026-12-29) go from A to Z by the name of the folder, whatever the sorting inside them. Two folders
+  with the same name also show the folder they are in: "Trip / Raw".
 - Views: Tiles (default), Squares, List, Film strip (David, 2026-12-28). The panel can be hidden.
 - Film strip: one large picture, below it a strip of thumbnails. Left and Right move the choice, a click
   on the large picture opens it. With grouping on, the strip carries the date headings.

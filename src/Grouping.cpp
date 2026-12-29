@@ -18,6 +18,7 @@ Group Grouping::fromName(const QString &n)
     if (n == u"week") return Group::Week;
     if (n == u"month") return Group::Month;
     if (n == u"year") return Group::Year;
+    if (n == u"folder") return Group::Folder;
     return Group::None;
 }
 

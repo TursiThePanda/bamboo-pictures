@@ -68,7 +68,17 @@ final class WindowTest {
         await picture("tiles")
         await l.setGroupForTest(.month); await picture("tiles-month")
         for mode in [TileLayout.Mode.squares, .list, .film] { l.setMode(mode); await picture("\(mode.rawValue)") }
-        l.setMode(.tiles); l.setGroup(.none)
+        l.setMode(.tiles); l.setGroup(.folder); check(l.layout.headings.count > 1, "groups by folder"); await picture("tiles-folder"); l.setGroup(.none)
+        do {    // the edge of the panel
+            let e = m.edge
+            func mouse(_ t: NSEvent.EventType, _ x: Double, _ n: Int = 1) -> NSEvent { NSEvent.mouseEvent(with: t, location: CGPoint(x: x, y: 300), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: m.window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1)! }
+            func pull(_ by: Double) async { let x = m.panelWidth; e.mouseDown(with: mouse(.leftMouseDown, x)); e.mouseDragged(with: mouse(.leftMouseDragged, x + by)); e.mouseUp(with: mouse(.leftMouseUp, x + by)); await wait(0.15) }
+            check(m.window.contentView!.hitTest(CGPoint(x: 232, y: 300)) === e, "the edge can be taken")
+            await pull(100); check(m.panelWidth == 332 && m.gallery.frame.minX == 332 && l.selection.isEmpty, "it makes the panel wider: \(m.panelWidth) \(m.gallery.frame.minX)"); await picture("panel-wide")
+            await pull(900); check(m.panelWidth == 480, "but not too wide"); m.window.setContentSize(CGSize(width: 800, height: 800)); await wait(0.2); check(m.panelWidth == 320, "a small window keeps room for the pictures: \(m.panelWidth)")
+            m.window.setContentSize(CGSize(width: 1280, height: 800)); await wait(0.2); check(m.panelWidth == 480, "the width comes back"); await pull(-470); check(m.panelWidth == 180, "nor too narrow"); await picture("panel-narrow")
+            e.mouseDown(with: mouse(.leftMouseDown, 180, 2)); await wait(0.15); check(m.panelWidth == 232 && m.gallery.frame.minX == 232, "a double click brings the usual width back")
+        }
         g.setGap(0); await picture("no-gaps"); check(l.margin == 0, "gap 0 goes to the edge")
         g.setGap(6)
 

@@ -12,6 +12,16 @@ final class DragStrip: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: e) } }
 }
+/// The edge of the left panel: dragging it changes the width, a double click brings the usual one back.
+final class Edge: NSView {
+    var width: () -> Double = { 0 }, change: (Double) -> Void = { _ in }
+    private var from = 0.0, grab = 0.0
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { change(232) }; from = width(); grab = e.locationInWindow.x }
+    override func mouseDragged(with e: NSEvent) { change(from + e.locationInWindow.x - grab) }
+}
 /// Nothing in it reacts to the mouse unless it offers Undo.
 final class QuietHost: NSHostingView<NoteView> {
     override func hitTest(_ point: NSPoint) -> NSView? { rootView.state.noteUndo && !rootView.state.note.isEmpty ? super.hitTest(point) : nil }
@@ -21,7 +31,9 @@ final class QuietHost: NSHostingView<NoteView> {
 
 @MainActor
 final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSMenuItemValidation {
-    static let panelWidth = 232.0
+    /// Never so wide that the pictures have no room; the wish stays for a larger window.
+    var panelWidth: Double { min(library.settings.panelWidth, root.bounds.width - 480) }
+    let edge = Edge()
     let library: Library, thumbs: Thumbs, state = WindowState()
     let window: NSWindow
     private(set) lazy var settings = SettingsWindow(library: library, state: state)
@@ -61,10 +73,12 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         side.addSubview(panel)
         panel.autoresizingMask = [.width, .height]
         side.addSubview(panelStrip)
-        [back, black, gallery, topStrip, empty, bar, side, viewer, note].forEach(root.addSubview)
+        [back, black, gallery, topStrip, empty, bar, side, edge, viewer, note].forEach(root.addSubview)
         black.wantsLayer = true
         black.layer?.backgroundColor = .black
         black.alphaValue = 0
+        edge.width = { [weak self] in self?.panelWidth ?? 232 }
+        edge.change = { [weak self] w in if let self { self.library.setPanelWidth(min(w, self.root.bounds.width - 480)); self.root.needsLayout = true } }
         root.onLayout = { [weak self] in self?.place() }
 
         state.addFolder = { [weak self] in self?.addFolder(nil) }
@@ -108,13 +122,15 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     var onBlack: Bool { full && black.alphaValue == 1 }
 
     private func place() {
-        let w = Self.panelWidth, b = root.bounds
+        let w = panelWidth, b = root.bounds
         back.frame = b
         black.frame = b
         side.frame = CGRect(x: panelHidden ? -w : 0, y: 0, width: w, height: b.height)
         panel.frame = side.bounds
         panelStrip.frame = CGRect(x: 0, y: b.height - 40, width: w, height: 40)     // the panel counts from the bottom
         topStrip.frame = CGRect(x: w, y: 0, width: b.width - w, height: max(6, library.margin))
+        edge.frame = CGRect(x: w - 3, y: 0, width: 7, height: b.height)
+        edge.isHidden = viewer.active || panelHidden
         gallery.frame = CGRect(x: w, y: 0, width: b.width - w, height: b.height)
         viewer.frame = b
         let s = bar.fittingSize, n = note.fittingSize, e = empty.fittingSize, middle = w + (b.width - w) / 2
@@ -135,13 +151,14 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     }
     func viewerMoves(open: Bool, duration: Double, timing: CAMediaTimingFunction) {
         panelHidden = open
+        edge.isHidden = open
         gallery.busy = open
         bar.isHidden = open || library.selection.isEmpty
         if !open { side.isHidden = false; gallery.isHidden = false }
         NSAnimationContext.runAnimationGroup { c in
             c.duration = duration
             c.timingFunction = timing
-            side.animator().setFrameOrigin(CGPoint(x: open ? -Self.panelWidth : 0, y: 0))
+            side.animator().setFrameOrigin(CGPoint(x: open ? -panelWidth : 0, y: 0))
             gallery.animator().alphaValue = open ? 0 : 1
             black.animator().alphaValue = open && full ? 1 : 0
         } completionHandler: { MainActor.assumeIsolated { [weak self] in

@@ -13,6 +13,8 @@ ApplicationWindow {
     color: Theme.back
 
     Binding { target: Theme; property: "mode"; value: app.library.theme }
+    // Never so wide that the pictures have no room; the wish stays for a larger window.
+    readonly property real panel: Math.min(library.panelWidth, width - 480)
     readonly property alias gallery: gallery
     readonly property alias viewer: viewer
     readonly property alias sidebar: sidebar
@@ -74,7 +76,7 @@ ApplicationWindow {
     Sidebar {
         id: sidebar
         library: app.library
-        width: 232; height: parent.height
+        width: app.panel; height: parent.height
         x: -width * viewer.grow
         visible: viewer.grow < 1
         enabled: !viewer.active
@@ -89,7 +91,7 @@ ApplicationWindow {
     Gallery {
         id: gallery
         library: app.library
-        x: 232; width: parent.width - 232; height: parent.height
+        x: app.panel; width: parent.width - app.panel; height: parent.height
         opacity: 1 - viewer.grow
         visible: viewer.grow < 1
         enabled: !viewer.active
@@ -103,10 +105,23 @@ ApplicationWindow {
         held: app.held; onAdded: (count, name) => app.added(count, name)
         onPlaceMenu: key => sidebar.placeMenu(key); onNewAlbum: sidebar.newAlbum(0)
     }
+    // The edge of the panel: drag it to make the panel wider, a double click brings the usual width back.
+    MouseArea {
+        id: edge
+        objectName: "edge"
+        property real grab: 0
+        x: app.panel - 3; width: 7; height: parent.height
+        visible: !viewer.active && viewer.grow === 0
+        cursorShape: Qt.SplitHCursor
+        preventStealing: true
+        onPressed: mouse => grab = mouse.x + x - app.panel
+        onPositionChanged: mouse => { if (pressed) app.library.panelWidth = Math.min(mouse.x + x - grab, app.width - 480) }
+        onDoubleClicked: app.library.panelWidth = 232
+    }
     SelectionBar {
         library: app.library
         visible: !viewer.active && app.library.selected > 0
-        x: 232 + (parent.width - 232 - width) / 2
+        x: app.panel + (parent.width - app.panel - width) / 2
         anchors { bottom: parent.bottom; bottomMargin: gallery.film ? 122 : 26 }
         onTrash: app.trash(-1)
         onAskAlbum: { albumMenu.index = -1; albumMenu.popup(app.contentItem, x + width / 2 - 110, y - albumMenu.tall - 8) }

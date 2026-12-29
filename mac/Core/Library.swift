@@ -14,6 +14,7 @@ final class Library: ObservableObject {
         var pictureSize = "fit"     // of an open one: fit, fill or actual
         var autoLook = true         // for new pictures
         var slides = true           // the next picture comes from the side
+        var panelWidth = 232.0      // of the left panel
         var subfolders = true       // a folder shows also what is in its subfolders
         var flipped: Set<String> = []
         var start = "all"         // shown after the start: all, last, albums, starred, album:3 or folder:/path
@@ -117,7 +118,16 @@ final class Library: ObservableObject {
     func picture(_ i: Int) -> Picture? { shown.indices.contains(i) ? all[shown[i]] : nil }
     func index(of id: Int) -> Int? { place[id] }
     func isSelected(_ i: Int) -> Bool { picture(i).map { selection.contains($0.id) } ?? false }
-    func headingTitle(_ h: TileLayout.Heading) -> String { picture(h.first).map { shownGroup.title(moment($0)) } ?? "" }
+    func headingTitle(_ h: TileLayout.Heading) -> String {
+        guard let p = picture(h.first) else { return "" }
+        guard shownGroup == .folder else { return shownGroup.title(moment(p)) }
+        let f = Self.folder(p.path), name = String(Self.last(f))
+        return twins.contains(name) ? "\(Self.last(Self.folder(f))) / \(name)" : name     // which of them
+    }
+    private var twins: Set<String> = []     // names that more than one of the shown folders has
+    private static func folder(_ path: String) -> Substring { folder(path[...]) }
+    private static func folder(_ path: Substring) -> Substring { path.utf8.lastIndex(of: 47).map { path[..<$0] } ?? "" }
+    private static func last(_ path: Substring) -> Substring { path.utf8.lastIndex(of: 47).map { path[path.utf8.index(after: $0)...] } ?? path }
 
     // MARK: What is shown
 
@@ -226,7 +236,7 @@ final class Library: ObservableObject {
         for n in 1..<max(1, out.count) { nameRank[out[n]] = nameRank[out[n - 1]] + (before(out[n - 1], out[n]) ? 1 : 0) }    // the same name gets the same number
     }
 
-    /// Groups go by date, newest first unless the dates themselves ascend. Inside a group the chosen order holds.
+    /// Groups go by date, newest first unless the dates themselves ascend, or by folder from A to Z. Inside a group the chosen order holds.
     private func order() {
         if inOwnOrder {
             // Pictures that came later have no place yet and go to the end, the oldest first.
@@ -238,9 +248,20 @@ final class Library: ObservableObject {
             place = Dictionary(uniqueKeysWithValues: shown.enumerated().map { (all[$1].id, $0) })
             return
         }
-        let by = sorting, up = settings.ascending, groupsUp = by.isDate && up, g = group
+        let by = sorting, up = settings.ascending, g = group, groupsUp = g == .folder || by.isDate && up
         if by == .name || by == .kind { rankNames() }
         let kinds = by == .kind ? Dictionary(uniqueKeysWithValues: Set(shown.map { all[$0].kind }).sorted().enumerated().map { ($1, $0) }) : [:]
+        var folders: [Substring: Int] = [:]     // its place among the shown ones
+        twins = []
+        if g == .folder {
+            for i in shown { folders[Self.folder(all[i].path)] = 0 }
+            let names = folders.keys.map { ($0, String(Self.last($0))) }.sorted { a, b in
+                let c = a.1.localizedStandardCompare(b.1)
+                return c == .orderedSame ? a.0 < b.0 : c == .orderedAscending
+            }
+            var seen: Set<String> = []
+            for (n, f) in names.enumerated() { folders[f.0] = n; if !seen.insert(f.1).inserted { twins.insert(f.1) } }
+        }
         struct Item { var group: Int, key: Int, name: Int, at: Int }
         var items = shown.map { i -> Item in
             let p = all[i], when = moment(p)
@@ -252,7 +273,7 @@ final class Library: ObservableObject {
             case .kind: kinds[p.kind] ?? 0
             case .dimensions: p.width * p.height
             }
-            return Item(group: g.key(when), key: key, name: by == .kind ? nameRank[i] : 0, at: i)
+            return Item(group: g == .folder ? folders[Self.folder(p.path)] ?? 0 : g.key(when), key: key, name: by == .kind ? nameRank[i] : 0, at: i)
         }
         items.sort { a, b in
             if a.group != b.group { return groupsUp ? a.group < b.group : a.group > b.group }
@@ -269,7 +290,14 @@ final class Library: ObservableObject {
         input.grouped = g != .none
         cardLayout = film ? CardLayout() : CardLayout(cards.count, width: input.width, size: input.size)
         input.top = cardLayout.bottom > 0 ? cardLayout.bottom + 22 - margin : 0
-        layout = TileLayout(shown.map { .init(aspect: all[$0].aspect, group: g.key(moment(all[$0]))) }, input)
+        var folder: Substring = "", n = 0
+        layout = TileLayout(shown.map { i in
+            let p = all[i]
+            guard g == .folder else { return .init(aspect: p.aspect, group: g.key(moment(p))) }
+            let f = Self.folder(p.path)
+            if f != folder { folder = f; n += 1 }       // they already stand together
+            return .init(aspect: p.aspect, group: n)
+        }, input)
         layoutChanged.send()
     }
 
@@ -321,6 +349,7 @@ final class Library: ObservableObject {
         watchFolders()
         if on { rescan() } else { rescanning?.cancel(); regular?.cancel() }
     }
+    func setPanelWidth(_ w: Double) { set { $0.panelWidth = min(480, max(180, w.rounded())) } }
     func setSlides(_ on: Bool) { set { $0.slides = on } }
     func setViewerFilm(_ on: Bool) { set { $0.viewerFilm = on } }
     func setGlass(_ g: Double) { let v = min(1, max(0, (g * 100).rounded() / 100)); set { $0.glass = abs(v - 0.6) < 0.025 ? 0.6 : v } }
@@ -939,7 +968,7 @@ extension Library.Settings {
         func read<T: Decodable>(_ key: CodingKeys, _ to: inout T) { if let v = try? c.decode(T.self, forKey: key) { to = v } }
         read(.mode, &mode); read(.group, &group); read(.theme, &theme); read(.sort, &sort); read(.ascending, &ascending)
         read(.gap, &gap); read(.tileSize, &tileSize); read(.rowSize, &rowSize)
-        read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.pictureSize, &pictureSize); read(.autoLook, &autoLook); read(.slides, &slides); read(.flipped, &flipped)
+        read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.pictureSize, &pictureSize); read(.autoLook, &autoLook); read(.slides, &slides); read(.panelWidth, &panelWidth); read(.flipped, &flipped)
         read(.start, &start); read(.last, &last)
     }
 }

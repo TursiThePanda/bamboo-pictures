@@ -6,7 +6,7 @@ Los cuatro botones bajo el campo de búsqueda cambian entre mosaico, cuadrados, 
 
 ## Orden y grupos
 
-El botón de las flechas ordena por fecha de captura, de creación o de modificación, por la fecha en que se añadió a la biblioteca, por nombre, tamaño, tipo o dimensiones. También agrupa las imágenes por hora, día, semana, mes o año.
+El botón de las flechas ordena por fecha de captura, de creación o de modificación, por la fecha en que se añadió a la biblioteca, por nombre, tamaño, tipo o dimensiones. También agrupa las imágenes por hora, día, semana, mes, año o carpeta.
 
 **Incluir subcarpetas** decide si una carpeta muestra también lo que hay en las de dentro.
 

@@ -119,8 +119,16 @@ TestCase {
         pick("Name"); check(lib.sort === "name" && lib.ascending && lib.info(0).name < lib.info(lib.count - 1).name, "sorted by name: " + lib.info(0).name + " to " + lib.info(lib.count - 1).name)
         pick("Descending"); check(!lib.ascending && lib.info(0).name > lib.info(lib.count - 1).name, "and the other way")
         pick("Size"); wait(100); shot("order-size"); pick("Date taken"); check(lib.sort === "taken" && !lib.ascending, "back to the date taken")
-        pick("Group by"); wait(300); shot("order-groups"); pick("Month"); check(lib.group === "month" && lib.headingCount > 0, "grouped from the menu inside: " + lib.group); lib.group = "none"
-        mouseClick(app.contentItem, app.width - 20, app.height - 20); wait(200); lib.clearSelection(); check(!app.viewer.active, "a click beside the menu only closes it")
+        pick("Group by"); wait(300); shot("order-groups"); pick("Month"); check(lib.group === "month" && lib.headingCount > 0, "grouped from the menu inside: " + lib.group)
+        pick("Folder"); wait(100); check(lib.group === "folder" && lib.headingCount > 1 && lib.info(0).path.split("/").slice(-2)[0] === lib.heading(0).title.split(" / ").pop(), "and by folder: " + lib.heading(0).title)
+        const grouped = () => { shot("folders"); lib.group = "none" }
+        mouseClick(app.contentItem, app.width - 20, app.height - 20); wait(200); lib.clearSelection(); check(!app.viewer.active, "a click beside the menu only closes it"); grouped()
+        // The edge of the panel
+        const pull = (from, by) => { mousePress(app.contentItem, from, 500); for (let n = 1; n <= 5; ++n) mouseMove(app.contentItem, from + by * n / 5, 500, 10, Qt.LeftButton); mouseRelease(app.contentItem, from + by, 500); wait(150) }
+        pull(app.panel, 100); check(app.panel === 332 && app.sidebar.width === 332 && app.gallery.x === 332 && lib.selected === 0, "the edge makes the panel wider: " + app.panel); shot("panel-wide")
+        pull(app.panel, 900); check(app.panel === 480, "but not too wide: " + app.panel); const whole = app.width; app.width = 800; wait(200); check(app.panel === 320, "and a small window keeps room for the pictures: " + app.panel); app.width = whole; wait(200); check(app.panel === 480, "the width comes back")
+        pull(app.panel, -470); check(app.panel === 180, "nor too narrow: " + app.panel); shot("panel-narrow"); wait(600)
+        mouseDoubleClickSequence(app.contentItem, app.panel, 500); wait(150); check(app.panel === 232, "a double click brings the usual width back: " + app.panel)
         wait(200)
         const narrow = named(app.sidebar, "filters"); mouseClick(narrow, 12, 12); wait(300); shot("filters-empty")
         for (const k of [Qt.Key_2, Qt.Key_0, Qt.Key_2]) keyClick(k)

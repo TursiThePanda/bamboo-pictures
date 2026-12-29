@@ -11,6 +11,8 @@ Aplikace si jen pamatuje, kde obrázky jsou. Nekopíruje je, nepřesouvá ani ne
 - **Alba** jsou vaše vlastní sbírky. Kliknutím na slovo Alba je zobrazíte všechna.
 - **Složky** jsou ty, které jste přidali. Šipka ukáže složky uvnitř.
 
+Tažením za pravý okraj panel rozšíříte nebo zúžíte. Dvojklik na okraj vrátí obvyklou šířku.
+
 Kliknutím pravým tlačítkem na album nebo složku otevřete nabídku.
 
 ## Nové obrázky

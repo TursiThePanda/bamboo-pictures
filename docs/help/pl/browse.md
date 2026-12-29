@@ -6,7 +6,7 @@ Cztery przyciski pod polem wyszukiwania przełączają między kafelkami, kwadra
 
 ## Kolejność i grupy
 
-Przycisk ze strzałkami sortuje według daty wykonania, utworzenia lub modyfikacji, daty dodania do biblioteki, nazwy, rozmiaru, rodzaju lub wymiarów. Może też grupować obrazy według godziny, dnia, tygodnia, miesiąca lub roku.
+Przycisk ze strzałkami sortuje według daty wykonania, utworzenia lub modyfikacji, daty dodania do biblioteki, nazwy, rozmiaru, rodzaju lub wymiarów. Może też grupować obrazy według godziny, dnia, tygodnia, miesiąca, roku lub folderu.
 
 **Z podfolderami** decyduje, czy folder pokazuje też zawartość folderów w środku.
 

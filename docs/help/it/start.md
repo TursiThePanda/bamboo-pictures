@@ -11,6 +11,8 @@ L’app ricorda soltanto dove sono le immagini. Non le copia, non le sposta e no
 - **Album** sono le tue raccolte. Un clic sulla parola Album le mostra tutte.
 - **Cartelle** sono quelle che hai aggiunto. La freccia mostra le cartelle all’interno.
 
+Trascina il bordo destro del pannello per allargarlo o restringerlo. Un doppio clic sul bordo ripristina la larghezza abituale.
+
 Un clic destro su un album o una cartella apre il suo menu.
 
 ## Nuove immagini

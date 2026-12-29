@@ -4,6 +4,7 @@ import Foundation
 /// The same keys and titles as ../src/Grouping.cpp.
 enum Grouping: String, Sendable, CaseIterable {
     case none, hour, day, week, month, year
+    case folder     // has no key and title here, the library knows them
 
     struct Day: Equatable {
         var number: Int     // days since 1 January 1970
@@ -49,7 +50,7 @@ enum Grouping: String, Sendable, CaseIterable {
         if self == .none { return 0 }
         let d = Self.day(taken)
         switch self {
-        case .none: return 0
+        case .none, .folder: return 0
         case .hour: return d.number * 24 + Self.minutes(taken) / 60
         case .day: return d.number
         case .week: return d.number - (d.weekday - 1)
@@ -61,7 +62,7 @@ enum Grouping: String, Sendable, CaseIterable {
     func title(_ taken: Int) -> String {
         let d = Self.day(taken)
         switch self {
-        case .none: return ""
+        case .none, .folder: return ""
         case .hour: return Words.fill(Words.shared.dates.hour, [d.text, String(Self.minutes(taken) / 60)])
         case .day: return d.text
         case .week:

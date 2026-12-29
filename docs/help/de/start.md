@@ -11,6 +11,8 @@ Das Programm merkt sich nur, wo die Bilder sind. Es kopiert, verschiebt und änd
 - **Alben** sind Ihre eigenen Sammlungen. Ein Klick auf das Wort Alben zeigt sie alle.
 - **Ordner** sind die hinzugefügten Ordner. Der Pfeil zeigt die Ordner darin.
 
+Ziehen Sie am rechten Rand, um die Leiste breiter oder schmaler zu machen. Ein Doppelklick auf den Rand stellt die übliche Breite wieder her.
+
 Ein Rechtsklick auf ein Album oder einen Ordner öffnet das Menü.
 
 ## Neue Bilder

@@ -45,6 +45,7 @@ ActionMenu {
         Choice { text: qsTr("Week"); chosen: root.library.group === "week"; onPicked: root.library.group = "week" }
         Choice { text: qsTr("Month"); chosen: root.library.group === "month"; onPicked: root.library.group = "month" }
         Choice { text: qsTr("Year"); chosen: root.library.group === "year"; onPicked: root.library.group = "year" }
+        Choice { text: qsTr("Folder"); chosen: root.library.group === "folder"; onPicked: root.library.group = "folder" }
     }
     Line {}
     Choice { text: qsTr("Include subfolders"); chosen: root.library.subfolders; onPicked: root.library.subfolders = !root.library.subfolders }

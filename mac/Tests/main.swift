@@ -187,6 +187,22 @@ do {
         l.setCover(top, find(l, "b.jpg")); l.scope = "albums"; same(l.cards[1].cover?.name, "b.jpg")
         l.scope = "album:\(top)"
 
+        // Groups by folder: from A to Z also when the dates go down, twins with the folder they are in
+        do {
+            let old = l.scope; l.scope = "all"; l.setGroup(.folder)
+            func titles() -> [String] { l.layout.headings.map(l.headingTitle) }
+            var folders: [String] = []; for i in 0..<l.count { let f = l.picture(i)!.folder; if folders.last != f { folders.append(f) } }
+            let t = titles(); same(folders.count, Set(folders).count); same(t, folders.map { ($0 as NSString).lastPathComponent }); same(l.layout.headings.map(\.count).reduce(0, +), l.count)
+            same(t, t.sorted { $0.localizedStandardCompare($1) == .orderedAscending }); check(t.count > 1 && t.contains("Inner"), "folders: \(t)")
+            l.setAscending(!l.settings.ascending); same(titles(), t); l.setAscending(!l.settings.ascending)
+            let f = FileManager.default, inner = (l.picture(l.layout.headings[t.firstIndex(of: "Inner")!].first)!.folder as NSString), root = (inner.deletingLastPathComponent as NSString).deletingLastPathComponent, n = l.total
+            try! f.createDirectory(atPath: root + "/Twin/Inner", withIntermediateDirectories: true); try! f.copyItem(atPath: l.picture(find(l, "a.jpg"))!.path, toPath: root + "/Twin/Inner/twin.jpg")
+            l.rescan(); until { l.total == n + 1 && l.layout.headings.count == t.count + 1 }
+            check(titles().contains("Deep / Inner") && titles().contains("Twin / Inner") && !titles().contains("Inner"), "twins: \(titles())")
+            try! f.removeItem(atPath: root + "/Twin"); l.rescan(); until { l.total == n }; l.setGroup(.none); l.scope = old
+            l.setPanelWidth(1000); same(l.settings.panelWidth, 480); l.setPanelWidth(10); same(l.settings.panelWidth, 180); l.setPanelWidth(232)
+        }
+
         // Own order, also with pictures of the inner album
         l.setGroup(.year)
         l.move([l.picture(3)!.id], to: 0, after: false)

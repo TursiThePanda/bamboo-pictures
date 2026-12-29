@@ -6,7 +6,7 @@ I quattro pulsanti sotto il campo di ricerca passano tra riquadri, quadrati, ele
 
 ## Ordine e gruppi
 
-Il pulsante con le frecce ordina per data di scatto, di creazione o di modifica, per data di aggiunta alla libreria, per nome, dimensione, tipo o misure. Può anche raggruppare le immagini per ora, giorno, settimana, mese o anno.
+Il pulsante con le frecce ordina per data di scatto, di creazione o di modifica, per data di aggiunta alla libreria, per nome, dimensione, tipo o misure. Può anche raggruppare le immagini per ora, giorno, settimana, mese, anno o cartella.
 
 **Includi sottocartelle** decide se una cartella mostra anche ciò che è nelle cartelle al suo interno.
 

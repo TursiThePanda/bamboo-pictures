@@ -6,7 +6,7 @@
 
 ## Pořadí a skupiny
 
-Tlačítko se šipkami řadí podle data pořízení, vytvoření nebo změny, podle data přidání do knihovny, názvu, velikosti, druhu nebo rozměrů. Umí obrázky i seskupit po hodinách, dnech, týdnech, měsících nebo letech.
+Tlačítko se šipkami řadí podle data pořízení, vytvoření nebo změny, podle data přidání do knihovny, názvu, velikosti, druhu nebo rozměrů. Umí obrázky i seskupit po hodinách, dnech, týdnech, měsících, letech nebo podle složek.
 
 **Včetně podsložek** určuje, jestli složka ukáže i to, co je ve složkách uvnitř.
 

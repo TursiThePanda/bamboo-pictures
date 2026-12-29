@@ -11,6 +11,8 @@ L’app retient seulement où sont les images. Elle ne les copie pas, ne les dé
 - **Albums** : vos propres collections. Un clic sur le mot Albums les montre tous.
 - **Dossiers** : les dossiers ajoutés. La flèche montre ceux qu’ils contiennent.
 
+Faites glisser le bord droit du panneau pour l’élargir ou le rétrécir. Un double-clic sur le bord rétablit la largeur habituelle.
+
 Un clic droit sur un album ou un dossier ouvre son menu.
 
 ## Nouvelles images

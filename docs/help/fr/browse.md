@@ -6,7 +6,7 @@ Les quatre boutons sous le champ de recherche passent des vignettes aux carrés,
 
 ## Ordre et groupes
 
-Le bouton aux flèches trie par date de prise de vue, de création ou de modification, par date d’ajout à la bibliothèque, par nom, taille, type ou dimensions. Il groupe aussi les images par heure, jour, semaine, mois ou année.
+Le bouton aux flèches trie par date de prise de vue, de création ou de modification, par date d’ajout à la bibliothèque, par nom, taille, type ou dimensions. Il groupe aussi les images par heure, jour, semaine, mois, année ou dossier.
 
 **Inclure les sous-dossiers** décide si un dossier montre aussi le contenu de ses sous-dossiers.
 

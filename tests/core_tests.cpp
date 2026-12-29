@@ -282,6 +282,25 @@ private slots:
             l.deleteAlbum(broken); QVERIFY(QFile::remove(root + "/broken.jpg")); l.rescan(); settle(l);
             l.setScope(QStringLiteral("album:%1").arg(top));
 
+            // Groups by folder: from A to Z also when the dates go down, twins with the folder they are in
+            {
+                const QString old = l.scope(); l.setScope("all"); l.setGroup("folder");
+                QStringList titles, folders; int n = 0;
+                for (int i = 0; i < l.headingCount(); ++i) { titles << l.heading(i, 0)["title"].toString(); n += l.heading(i, 0)["count"].toInt(); }
+                for (int i = 0; i < l.count(); ++i) { const QString f = l.info(i, 0)["path"].toString().section('/', 0, -2); if (folders.isEmpty() || folders.last() != f) folders << f; }
+                QCOMPARE(n, l.count()); QCOMPARE(folders.size(), titles.size()); QCOMPARE(QSet<QString>(folders.begin(), folders.end()).size(), folders.size());
+                for (int i = 0; i < titles.size(); ++i) QCOMPARE(titles[i].section(" / ", -1), folders[i].section('/', -1));
+                QStringList sorted = titles; std::sort(sorted.begin(), sorted.end(), [](const QString &a, const QString &b) { return a.section(" / ", -1).compare(b.section(" / ", -1), Qt::CaseInsensitive) < 0; });
+                QVERIFY(titles.size() > 1); QCOMPARE(titles, sorted); QVERIFY(titles.contains("Inner"));
+                const QStringList before = titles; l.setAscending(!l.ascending()); titles.clear(); for (int i = 0; i < l.headingCount(); ++i) titles << l.heading(i, 0)["title"].toString();
+                QCOMPARE(titles, before); l.setAscending(!l.ascending());
+                QVERIFY(QDir().mkpath(root + "/Twin/Inner")); QVERIFY(QFile::copy(root + "/a.jpg", root + "/Twin/Inner/twin.jpg")); l.rescan(); settle(l);
+                titles.clear(); for (int i = 0; i < l.headingCount(); ++i) titles << l.heading(i, 0)["title"].toString();
+                QVERIFY2(titles.contains("Deep / Inner") && titles.contains("Twin / Inner") && !titles.contains("Inner"), qPrintable(titles.join(", ")));
+                QVERIFY(QDir(root + "/Twin").removeRecursively()); l.rescan(); settle(l); l.setGroup("none"); l.setScope(old);
+                l.setPanelWidth(1000); QCOMPARE(l.panelWidth(), 480.0); l.setPanelWidth(10); QCOMPARE(l.panelWidth(), 180.0); l.setPanelWidth(232);
+            }
+
             // Own order, also with pictures of the inner album
             l.setGroup("year"); QVERIFY(l.grouped());
             l.moveTo(ids(l, {3}), 0, false);

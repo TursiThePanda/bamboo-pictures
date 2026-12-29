@@ -11,6 +11,8 @@ Aplikacja tylko pamięta, gdzie są obrazy. Nie kopiuje ich, nie przenosi ani ni
 - **Albumy** to własne zbiory. Kliknięcie słowa Albumy pokazuje je wszystkie.
 - **Foldery** to dodane foldery. Strzałka pokazuje foldery w środku.
 
+Przeciągnij prawą krawędź panelu, aby go poszerzyć lub zwęzić. Dwukrotne kliknięcie krawędzi przywraca zwykłą szerokość.
+
 Kliknięcie albumu lub folderu prawym przyciskiem otwiera menu.
 
 ## Nowe obrazy
