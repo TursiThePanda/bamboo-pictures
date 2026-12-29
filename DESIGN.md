@@ -449,21 +449,37 @@ Asked for by David on 2026-12-29: the languages of Bamboo Files, on all three sy
 - Rejected: a catalogue for each system (.strings and .ts), because the same text would be translated twice and drift apart.
 - The translations were written by an AI and have not been read by native speakers.
 
+### Reading pictures on Linux and Windows (2026-12-29)
+
+- The program starts itself once more with `--decode` (`src/Decoder.cpp`). That process gets files that are already open and gives
+  back size, date, camera or pixels. It starts with the first request and ends after 30 seconds without work, with all its memory.
+- When it crashes or needs more than 60 seconds for a file, it is started again and every file that was being read is tried once more
+  alone, so only the bad one fails. There is no way back to reading in the program itself: without the process no picture opens.
+- Linux: Landlock leaves it only the libraries of the system, seccomp takes away the network, other programs and signals. A kernel
+  without Landlock leaves only the second part.
+- Windows: low integrity and a job object. It cannot write to the files of the user or start programs, but it can still read files and
+  use the network. A restricted token, as in Chromium, would close that; it needs a second token for the start of the process.
+- The kept previews are read in the program. They are its own JPEG and PNG files.
+- The size of a HEIC picture comes from its header through libheif; the plug-in of Qt decodes the whole picture for it. The format comes
+  from the first bytes: Qt asks its plug-ins under one lock, and only one thread at a time would read from a slow disk.
+- Colours become sRGB. Qt Quick has no supported way to wide colours on Windows, and on Wayland the colour space belongs to the whole
+  window, so every colour of the interface would have to be converted too.
+
 ### State of 0.1
 
 In: folders, tiles, squares, list, film strip, grouping, gap and tile size, albums inside albums, stars, search,
 selecting, viewer with animation and zoom, light and dark look. Nothing in picture folders is changed, except by Delete.
-Measured on an RTX 5070 Ti in a hidden session, 1920 x 1200: with 50 000 pictures (200 different ones, hard
-linked) scrolling holds 60 frames a second at every speed, search takes about 70 ms. Rare longer frames come
-also when nothing moves, so they belong to the hidden session. A real screen, a trackpad pinch and
-a library of 50 000 different pictures were not tried.
+Measured on Linux, 2026-12-29, with `scripts/measure.sh`: 50 000 different JPEG pictures on a local disk are read in 4 s, search
+takes about 50 ms, 99 % of frames come within 26 ms while scrolling, and the program holds about 150 MB plus 30 MB for the
+process that reads pictures. A library of 14 500 pictures on a network share (JPEG, HEIC, CR2, DNG) is read in 3.5 minutes
+while the window stays smooth. Not measured on Windows and the Mac. A trackpad pinch on a real screen was not tried.
 Read from real files on Linux and Windows: JPEG, PNG, GIF, BMP, TIFF, WebP, HEIC, AVIF, JPEG XL. Eleven DNG
 samples were read on all three systems; other RAW files were not tried. A decoder that is missing leaves its files out without a word, so `tests/formats.qml` asks for each kind.
 Windows was tried in the VM only, with software drawing in a session without a screen.
-Windows package: 191 MB unpacked, 69 MB as .zip, 43 MB as .7z. The biggest parts are Unicode data of ICU (32 MB) and
-encoders which libheif and libavif bring along (x265 22 MB, SVT-AV1 8 MB, rav1e 3 MB) and which 0.1 never uses. Own
-builds of these libraries without encoders would save them. Conversion to HEIC or AVIF would need some of them.
-Put off for Linux and Windows: decoding in a separate process. For all: sidecar files.
+Windows package: 105 MB unpacked, 40 MB as .zip. `scripts/deps-windows.sh` builds libheif and libavif without encoders, exiv2 without
+network, and the data of ICU with sorting only; with the libraries of MSYS2 it was 192 MB. Conversion to HEIC or AVIF would
+need an encoder again.
+Put off for all: sidecar files.
 
 The Mac version (folder `mac/`, started 2026-12-28 after David said "start with the Mac") has the same functions. About 3 MB.
 
@@ -516,6 +532,16 @@ All of these but AlternativeTo are for the Mac only. Windows and Linux need list
 3. Google Photos: a prepared folder with instructions, or leave it out?
 4. When a local picture is deleted, should the app offer to delete its copy on Immich too? Proposal: no.
 
+## Opening, Trash, copying
+
+- A picture opened from the system shows in the viewer with the others of its folder. The folder is not added to the
+  library; a row in the panel with a plus adds it. A second start hands the picture over to the running app.
+- Delete moves to the Trash of the system, with Undo (also Ctrl/Cmd+Z). Star and albums come back with the picture.
+- Where a disk has no Trash (a network share on the Mac), the app asks before it deletes for good. There is no way back.
+- Copy puts the picture itself and its file on the clipboard. Dragging a picture out gives a copy, never moves the file.
+- No full screen on Windows and Linux: a maximised window is enough (David, 2026-12-28).
+- A `.dng` file is often a renamed JPEG. The content decides how it is read, not the name.
+
 ## Sources
 
 - Immich 3.4.2 API: https://raw.githubusercontent.com/immich-app/immich/v3.4.2/open-api/immich-openapi-specs.json
@@ -537,13 +563,3 @@ All of these but AlternativeTo are for the Mac only. Windows and Linux need list
 - Dropbox on Linux: https://help.dropbox.com/installs/dropbox-desktop-app-for-linux
 - OneDrive on Linux: https://github.com/abraunegg/onedrive/
 - Google Drive on Linux: https://itsfoss.com/cloud-services-linux/
-
-## Opening, Trash, copying
-
-- A picture opened from the system shows in the viewer with the others of its folder. The folder is not added to the
-  library; a row in the panel with a plus adds it. A second start hands the picture over to the running app.
-- Delete moves to the Trash of the system, with Undo (also Ctrl/Cmd+Z). Star and albums come back with the picture.
-- Where a disk has no Trash (a network share on the Mac), the app asks before it deletes for good. There is no way back.
-- Copy puts the picture itself and its file on the clipboard. Dragging a picture out gives a copy, never moves the file.
-- No full screen on Windows and Linux: a maximised window is enough (David, 2026-12-28).
-- A `.dng` file is often a renamed JPEG. The content decides how it is read, not the name.

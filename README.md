@@ -30,10 +30,15 @@ The program runs on a system with the same Qt 6 version as the container. Tests 
 
     scripts/test-window.sh <folder with pictures> <folder for results>
 
+Speed and memory with a large library (the pictures are only read):
+
+    scripts/measure.sh <folder with pictures> <folder for results>
+
 ## Build on Windows
 
 In the MSYS2 UCRT64 shell; the packages are listed in the first script.
 
+    scripts/deps-windows.sh <folder for the build>      once, smaller builds of four libraries; the package is 105 MB with them and 192 MB without
     scripts/build-windows.sh <folder for the build>
     scripts/pack-windows.sh <folder for the build>
 
