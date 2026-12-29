@@ -203,7 +203,7 @@ do {
             // Only one folder: what is new or gone elsewhere is not looked at
             var said: [Library.News] = []; let old2 = l.onNews; l.onNews = { said.append($0) }; l.setAutoLook(false)
             let a = l.picture(find(l, "a.jpg"))!.path; func has(_ n: String) -> Bool { names(l).contains(n) }
-            try! f.copyItem(atPath: a, toPath: root + "/Twin/Inner/second.jpg"); try! f.copyItem(atPath: a, toPath: root + "/Deep/other.jpg"); try! f.removeItem(atPath: root + "/Twin/Inner/twin.jpg")
+            try! f.copyItem(atPath: a, toPath: root + "/Twin/Inner/second.jpg"); try! f.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_600_000_000)], ofItemAtPath: root + "/Twin/Inner/second.jpg"); try! f.copyItem(atPath: a, toPath: root + "/Deep/other.jpg"); try! f.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_600_000_100)], ofItemAtPath: root + "/Deep/other.jpg"); try! f.removeItem(atPath: root + "/Twin/Inner/twin.jpg")
             until { !l.scanning }; l.scanFolder(root + "/Twin"); until { said.count == 1 }; same(said.last, .scanned("Twin", 1, true)); check(has("second.jpg") && !has("twin.jpg") && !has("other.jpg"), "only this folder")
             l.scanFolder(root + "/Twin"); l.scanFolder(root + "/Deep"); l.scanFolder(root + "/Deep"); until { said.count == 3 }
             same(said[1], .scanned("Twin", 0, true)); same(said[2], .scanned("Deep", 1, true)); check(has("other.jpg"), "the second one waits")
@@ -550,6 +550,114 @@ do {
     l.trash(0); until { !news.isEmpty }
     if case .failed = news[0] {} else { check(false, "\(news)") }
     same(l.total, 1); try! fm.moveItem(at: moved, to: pics)
+}
+// A new name for a folder, given in the app
+do {
+    let top = folder("rename/pics"), data = folder("rename/data"), root = URL(fileURLWithPath: top.path + "/Fotky ěšč").standardizedFileURL.path      // spelled as the library spells it
+    for n in ["Trip/a.png", "Trip/b.png", "Trip/Day/c.png", "Trip2/d.png", "e.png"] { picture(URL(fileURLWithPath: root + "/" + n)) }
+    let bytes = try! Data(contentsOf: URL(fileURLWithPath: root + "/Trip/a.png"))
+    var album = 0, smart = 0, a = 0
+    final class Box: @unchecked Sendable { var moved: [Library.Moved] = [] }
+    do {
+        let l = Library(data: data, reader: LocalReader()), box = Box()
+        var renamed = 0, failed: [String] = []
+        l.onNews = { if case .renamed = $0 { renamed += 1 }; if case .failed(let t) = $0 { failed.append(t) } }
+        l.onMoved = { box.moved = $0 }
+        func done(_ n: Int, line: Int = #line) { until(line: line) { renamed + failed.count == n && !l.scanning } }
+        l.addFolder(URL(fileURLWithPath: root)); quiet(l); same(l.total, 5)
+        album = l.createAlbum("One", parent: 0); a = l.picture(find(l, "a.png"))!.id
+        l.star(find(l, "a.png")); l.addToAlbum(album, find(l, "a.png")); l.addToAlbum(album, find(l, "c.png")); l.setCover(album, find(l, "a.png"))
+        l.starPlace("folder:\(root)/Trip"); l.starPlace("folder:\(root)/Trip/Day"); l.hideSection("folder:\(root)/Trip/Day", true); l.setStart("folder:\(root)/Trip")
+        smart = l.createSmartAlbum("Smart", Rule(within: "folder:\(root)/Trip/Day"))
+        l.scope = "folder:\(root)/Trip"; same(l.count, 3); l.toggle(find(l, "a.png"), range: false)
+
+        // Nothing is ever written over, not even an empty folder.
+        l.renameFolder(root + "/Trip", "Trip2"); done(1)
+        try! fm.createDirectory(atPath: root + "/Empty", withIntermediateDirectories: false)
+        l.renameFolder(root + "/Trip", "Empty"); done(2)
+        for bad in [".hidden", "a/b", "..", "@eaDir", "a:b", "Trip.app"] { l.renameFolder(root + "/Trip", bad) }
+        same(failed.count, 8); same(renamed, 0); same(l.count, 3)
+        check(fm.fileExists(atPath: root + "/Trip/a.png") && fm.fileExists(atPath: root + "/Trip2/d.png") && (try! fm.contentsOfDirectory(atPath: root + "/Empty")).isEmpty, "all stays")
+
+        // While a scan runs, and with a sign of another language
+        l.rescan(); l.renameFolder(root + "/Trip", " Výlet "); done(9)
+        let now = root + "/Výlet"
+        same(renamed, 1); check(!fm.fileExists(atPath: root + "/Trip"), "moved"); same(try! Data(contentsOf: URL(fileURLWithPath: now + "/a.png")), bytes)
+        same(l.scope, "folder:" + now); same(l.settings.start, "folder:" + now); same(l.count, 3); same(l.total, 5); same(l.selection, [a]); same(box.moved.count, 3)
+        same(l.picture(find(l, "a.png"))?.id, a); same(l.picture(find(l, "a.png"))?.starred, true)
+        check(l.isStarred("folder:" + now) && l.isStarred("folder:" + now + "/Day") && l.settings.hiddenSections.contains("folder:" + now + "/Day"), "folders keep what they had")
+        let text = try! String(contentsOf: data.appendingPathComponent("albums.json"), encoding: .utf8); check(text.contains("Výlet/a.png") && !text.contains("Trip/"), "the text of the albums")
+
+        // Only capitals differ
+        l.renameFolder(now, "VÝLET"); done(10); same(renamed, 2); same(l.count, 3)
+        // The folder of the library itself; the ones inside go with it
+        l.renameFolder(root, "Fotky 2"); done(11); same(renamed, 3); same(l.roots, [top.path + "/Fotky 2"]); same(l.total, 5)
+        l.stop()
+    }
+    do {
+        let l = Library(data: data, reader: LocalReader()); quiet(l)
+        same(l.total, 5); same(l.starredCount, 1); l.scope = "album:\(album)"; same(l.count, 2); same(l.album(album)?.cover, a)
+        l.scope = "album:\(smart)"; same(l.count, 1); l.stop()
+    }
+    // The app ended after the disk and before the index.
+    let was = top.path + "/Fotky 2", left = top.path + "/Fotky 3"
+    sql(data, ["INSERT INTO moves(old, new) VALUES('\(was)', '\(left)')"]); try! fm.moveItem(atPath: was, toPath: left)
+    let l = Library(data: data, reader: LocalReader()); quiet(l)
+    same(l.roots, [left]); same(l.total, 5); same(l.starredCount, 1)
+    // The index cannot be written: the folder gets its old name back.
+    var said = 0; l.onError = { _ in said += 1 }
+    sql(data, ["CREATE TRIGGER t BEFORE UPDATE OF path ON pictures BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"])
+    l.renameFolder(left, "Fotky 4"); until { said == 1 }; quiet(l)
+    check(fm.fileExists(atPath: left + "/e.png") && !fm.fileExists(atPath: top.path + "/Fotky 4"), "back"); same(l.total, 5)
+    sql(data, ["DROP TRIGGER t"])
+}
+// Moved and renamed by other programs
+do {
+    // The temporary folder is reached through a link, and the system tells the real path.
+    let root = folder("others/pics").standardizedFileURL.path, data = folder("others/data")
+    var n = 0
+    func put(_ name: String) {
+        let u = URL(fileURLWithPath: root + "/" + name); picture(u, 60 + n, 40)
+        try! fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000 + 100 * Double(n))], ofItemAtPath: u.path); n += 1
+    }
+    for f in ["Trip/a.png", "Trip/b.png", "Trip/Day/c.png", "Other/d.png", "Other/e.png", "Far/f.png"] { put(f) }
+    var album = 0, a = 0, d = 0
+    func at(_ l: Library, _ name: String) -> Picture? { l.picture(find(l, name)) }
+    do {
+        let l = Library(data: data, reader: LocalReader()); l.addFolder(URL(fileURLWithPath: root)); quiet(l)
+        same(l.roots, [root]); same(l.listed, 5)
+        a = at(l, "a.png")!.id; d = at(l, "d.png")!.id
+        for f in ["a.png", "c.png", "d.png"] { l.star(find(l, f)) }
+        album = l.createAlbum("One", parent: 0); for f in ["a.png", "c.png"] { l.addToAlbum(album, find(l, f)) }
+        l.starPlace("folder:\(root)/Trip"); l.hideSection("folder:\(root)/Trip/Day", true)
+        let wait = Date().addingTimeInterval(2); while Date() < wait { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }; quiet(l)    // events of the files made above
+        try! fm.moveItem(atPath: root + "/Trip", toPath: root + "/Journey")
+        until { !l.scanning && at(l, "a.png")?.path == root + "/Journey/a.png" }
+        same(l.listed, 3)       // the one above, the new one and Day
+        same(l.total, 6); same(l.starredCount, 3); same(at(l, "a.png")?.id, a)
+        check(l.isStarred("folder:\(root)/Journey") && l.settings.hiddenSections.contains("folder:\(root)/Journey/Day"), "the folder keeps what it had")
+        try! fm.moveItem(atPath: root + "/Other/d.png", toPath: root + "/Far/d.png"); try! fm.moveItem(atPath: root + "/Other/e.png", toPath: root + "/Other/new name.png")
+        until { !l.scanning && at(l, "new name.png") != nil && at(l, "d.png")?.path == root + "/Far/d.png" }
+        check(l.listed <= 2, "\(l.listed) folders"); same(at(l, "d.png")?.id, d); same(l.total, 6); same(l.starredCount, 3)
+        put("Far/g.png"); until { !l.scanning && l.total == 7 }; same(l.listed, 1)
+        try! fm.copyItem(atPath: root + "/Far/d.png", toPath: root + "/Far/copy.png"); try! fm.removeItem(atPath: root + "/Other")
+        until { !l.scanning && l.total == 7 && at(l, "copy.png") != nil }; same(at(l, "copy.png")?.starred, false)
+        l.stop()
+    }
+    try! fm.moveItem(atPath: root + "/Journey", toPath: root + "/Trip 2")
+    try! fm.createDirectory(atPath: root + "/Deep", withIntermediateDirectories: false); try! fm.moveItem(atPath: root + "/Far/d.png", toPath: root + "/Deep/d.png")
+    let l = Library(data: data, reader: LocalReader()); quiet(l); until { l.starredCount == 3 }
+    same(at(l, "a.png")?.path, root + "/Trip 2/a.png"); same(at(l, "d.png")?.id, d); check(l.isStarred("folder:\(root)/Trip 2"), "also when the app does not run")
+    l.scope = "album:\(album)"; same(l.count, 2)
+}
+// One picture of a series is deleted: the other ones have the same size and time, and get nothing of it
+do {
+    let pics = folder("series/pics"), l = Library(data: folder("series/data"), reader: LocalReader())
+    func put(_ n: String) { let u = pics.appendingPathComponent(n); picture(u); try! fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)], ofItemAtPath: u.path) }
+    put("1.png"); put("In/2.png"); l.addFolder(pics); quiet(l); l.star(find(l, "1.png"))
+    for n in ["In/2.png", "In/3.png"] { put(n); l.rescan(); quiet(l) }
+    same(l.total, 3); try! fm.removeItem(at: pics.appendingPathComponent("1.png")); l.rescan(); until { !l.scanning && l.total == 2 }
+    same(l.starredCount, 0)
 }
 // Every setting comes back from the disk
 do {

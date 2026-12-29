@@ -296,6 +296,11 @@
   "Week": "Woche",
   "Window": "Fenster",
   "Year": "Jahr",
-  "Zoom": "Zoom"
+  "Zoom": "Zoom",
+  "A folder cannot be named “%1”": "Ein Ordner kann nicht „%1“ heißen",
+  "Files are being moved. Try again in a moment.": "Dateien werden gerade verschoben. Versuchen Sie es gleich noch einmal.",
+  "Renamed to %1": "Umbenannt in %1",
+  "The folder could not be renamed": "Der Ordner konnte nicht umbenannt werden",
+  "“%1” is already there": "„%1“ ist dort schon vorhanden"
  }
 }

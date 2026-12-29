@@ -13,8 +13,9 @@ Rectangle {
     property var held: []        // ids of pictures that are dragged now
     signal added(int count, string name)
     readonly property bool typing: search.activeFocus || filters.visible || naming !== null
-    // The name being typed: { parent, rename } where rename is the album's id or 0
+    // The name being typed: { parent, rename } where rename is the album's id or 0, or { folder } with its path
     property var naming: null
+    property var still: [] // the folders while one gets a name: a scan would take the field away
 
     readonly property bool noAlbums: library.hiddenSections.includes("albums")
     readonly property bool noFolders: library.hiddenSections.includes("folders")
@@ -28,7 +29,8 @@ Rectangle {
         if (!n) return
         naming = null
         const ok = save && text.trim() !== ""
-        if (n.rule) { if (ok) { const id = library.createSmartAlbum(text, n.rule); if (id) show("album:" + id) } }
+        if (n.folder) { if (ok) library.renameFolder(n.folder, text) }
+        else if (n.rule) { if (ok) { const id = library.createSmartAlbum(text, n.rule); if (id) show("album:" + id) } }
         else if (n.rename) { if (ok) library.renameAlbum(n.rename, text) }
         else if (ok) made(library.createAlbum(text, n.parent))
         else dropped()
@@ -48,6 +50,11 @@ Rectangle {
         library.scope = rule.within ?? "all"; search.text = rule.search ?? ""; wait.stop(); library.search = search.text; library.filter = f
         filters.editing = id; filters.open()
     }
+    function renameFolder(path, name) {
+        library.hideSection("folders", false); folders.open = true; library.unfoldFolder(path)
+        still = Array.from(library.folderRows, r => Object.assign({}, r)) // rows of the list itself change with it
+        naming = { parent: -1, rename: 0, folder: path, text: name }
+    }
     function placeMenu(key) { places.show(key) }
 
     component NameField: Item {
@@ -56,13 +63,13 @@ Rectangle {
         width: parent ? parent.width : 0; implicitHeight: 28
         TextField {
             x: 10 + line.depth * 16; width: parent.width - x - 6; height: 26; anchors.verticalCenter: parent.verticalCenter
-            placeholderText: qsTr("Album name"); placeholderTextColor: Theme.dim; color: Theme.ink; font.pixelSize: 13
+            objectName: "nameField"; placeholderText: root.naming?.folder ? qsTr("Name") : qsTr("Album name"); placeholderTextColor: Theme.dim; color: Theme.ink; font.pixelSize: 13
             topPadding: 0; bottomPadding: 0; leftPadding: 8; verticalAlignment: Text.AlignVCenter
             background: Rectangle { radius: 6; color: Theme.field; border { width: 1; color: Theme.accent } }
             Component.onCompleted: { text = root.naming?.text ?? ""; forceActiveFocus(); selectAll() }
             Keys.onEscapePressed: root.endNaming(false, "")
             onAccepted: root.endNaming(true, text)
-            onActiveFocusChanged: if (!activeFocus && root.naming) root.endNaming(text !== "", text)
+            onActiveFocusChanged: if (!activeFocus && root.naming) root.endNaming(text !== "" && !root.naming.folder, text) // a folder on the disk only with Enter
         }
     }
 
@@ -72,6 +79,7 @@ Rectangle {
         library: root.library
         onNewAlbum: parent => root.newAlbum(parent)
         onRename: (id, name) => { root.openAlbums(); root.library.unfold(id); root.naming = { parent: -1, rename: id, text: name } }
+        onRenameFolder: (path, name) => root.renameFolder(path, name)
         onHide: key => root.hide(key)
         onChangeRule: id => root.editRule(id)
         onRemove: place => remove.ask(place)
@@ -199,13 +207,21 @@ Rectangle {
             Item { visible: !root.noAlbums; width: 1; height: 9 }
             SectionHeader { id: folders; objectName: "foldersHeader"; visible: !root.noFolders; canHide: true; onHide: root.hide("folders"); text: qsTr("Folders"); addTip: qsTr("Add a folder"); onAdd: root.askFolder() }
             Repeater {
-                model: folders.open && !root.noFolders ? root.library.folderRows : []
+                model: !folders.open || root.noFolders ? [] : root.naming?.folder ? root.still : root.library.folderRows
+                Column {
+                id: folder
+                required property var modelData
+                width: list.width
+                readonly property bool renamed: root.naming?.folder === modelData.path
+                Loader { active: folder.renamed; visible: active; width: parent.width; sourceComponent: NameField { depth: folder.modelData.depth } }
                 NavRow {
-                    required property var modelData
+                    readonly property var modelData: folder.modelData
+                    visible: !folder.renamed
                     tree: true; glyph: "folder"; text: modelData.name; count: modelData.count; depth: modelData.depth; kids: modelData.kids; open: modelData.open
                     current: root.library.scope === modelData.key
                     onGo: root.library.scope = modelData.key; onFlip: root.library.flip(modelData.key)
                     onMenu: places.show(modelData.key)
+                }
                 }
             }
             // What was put away, and the way back

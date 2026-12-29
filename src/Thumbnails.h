@@ -16,6 +16,8 @@ public:
     static constexpr int sizes[] = {320, 640, 1280}; // of the small pictures, longer side
     static QImage decode(const QString &path, int pixels, QString *error);
     // Keeps the folder under the limit, oldest files first.
+    // The small pictures of files that have another path now.
+    static void follow(const QString &folder, const QString &from, const QString &to, qint64 modified);
     static void prune(const QString &folder, qint64 limit);
 
 private:

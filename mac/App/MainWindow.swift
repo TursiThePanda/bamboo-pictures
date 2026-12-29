@@ -91,6 +91,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         state.setRowSize = { [weak self] s in if let self { self.gallery.keepingPlace { self.library.setRowSize(s) } } }
         state.openSettings = { [weak self] in self?.openSettings(nil) }
         state.onNaming = { [weak self] in self?.viewer.close() }
+        library.onMoved = { [thumbs] in thumbs.follow($0) }
         library.onError = { [weak self] text in
             guard let self else { return }
             let a = NSAlert()
@@ -227,6 +228,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
             if viewer.active, let i { viewer.show(i) }
             state.say(n == 1 ? tr("Brought back from the Trash") : trn("%n pictures brought back from the Trash", n))
         case .failed(let text): state.say(text)
+        case .renamed(let name): state.say(tr("Renamed to %1", name))
         case .scanned(let name, let n, let readable):
             state.say(!readable ? tr("%1 cannot be read now", name) : n == 0 ? tr("No new pictures in %1", name) : n == 1 ? tr("1 new picture in %1", name) : trn("%n new pictures in %1", n, name))
         case .cannotTrash(let n, let name):

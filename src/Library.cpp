@@ -2,6 +2,20 @@
 #include "Metadata.h"
 #include "Thumbnails.h"
 #include "Words.h"
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#undef near
+#undef far
+#else
+#include <cerrno>
+#include <cstdio>
+#include <fcntl.h>
+#include <sys/stat.h>
+#endif
+#include <QRegularExpression>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
@@ -30,11 +44,14 @@ struct Library::Scan {
     QHash<QString, Known> known; // by path
     std::atomic<bool> stop = false;
     bool whole = true; // all folders, not only one
+    bool quiet = false; // nobody asked for it, so its result needs no words
+    QSet<QString> had;  // folders inside that are known and need no look, when only changes are read
     bool again = false; // also tries the pictures that could not be read
     // results
     QSet<QString> seen;
     QStringList skipped; // folders that could not be read: what is inside stays as it was
     QStringList folders;
+    QSet<QString> dirs; // that are in them
     std::vector<std::pair<int, qint64>> created; // of known pictures, where it differs
 };
 
@@ -96,24 +113,23 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     connect(&m_soon, &QTimer::timeout, this, [this] { refresh(); rebuildTrees(); });
     m_rescan.setSingleShot(true);
     m_rescan.setInterval(1500);
-    connect(&m_rescan, &QTimer::timeout, this, &Library::rescan);
+    connect(&m_rescan, &QTimer::timeout, this, &Library::lookAtChanges);
     m_regular.setSingleShot(true);
     connect(&m_regular, &QTimer::timeout, this, &Library::rescan);
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_rescan.start(); });
+#ifndef Q_OS_WIN
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString &f) { m_changed << f; m_rescan.start(); });
+#endif
     m_save.setSingleShot(true);
     m_save.setInterval(500);
     connect(&m_save, &QTimer::timeout, this, &Library::saveSettings);
 
     if (!m_store.open(dataFolder, &m_problem)) return;
-    m_all = m_store.pictures();
-    for (int i = 0; i < int(m_all.size()); ++i) {
-        m_byPath.insert(m_all[i].path, i);
-        m_byId.insert(m_all[i].id, i);
+    // The program ended while a folder was being renamed. A disk that is not connected leaves it for the next time.
+    for (const auto &[from, to] : m_store.openMoves()) {
+        if (QFileInfo::exists(from)) m_store.forgetMove(from);
+        else if (QFileInfo(to).isDir() && m_store.moveFolder(from, to)) followRename(from, to);
     }
-    m_roots = m_store.roots();
-    m_albums = m_store.albums();
-    m_inAlbum = m_store.albumPictures();
-    m_starredFolders = m_store.starredFolders();
+    load();
     if (const QString e = m_store.takeError(); !e.isEmpty()) { // damaged in a part of it: half a library would look like lost albums
         m_problem = e;
         m_all.clear(); m_byPath.clear(); m_byId.clear(); m_roots.clear(); m_albums.clear(); m_inAlbum.clear(); m_starredFolders.clear();
@@ -127,8 +143,26 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     rescan();
 }
 
+void Library::load()
+{
+    m_all = m_store.pictures();
+    m_byPath.clear();
+    m_byId.clear();
+    for (int i = 0; i < int(m_all.size()); ++i) {
+        m_byPath.insert(m_all[i].path, i);
+        m_byId.insert(m_all[i].id, i);
+    }
+    m_roots = m_store.roots();
+    m_albums = m_store.albums();
+    m_inAlbum = m_store.albumPictures();
+    m_ownOrder.clear();
+    m_names.clear();
+    m_starredFolders = m_store.starredFolders();
+}
+
 Library::~Library()
 {
+    m_renamer.waitForFinished();
     if (m_scan) m_scan->stop = true;
     if (m_guestStop) *m_guestStop = true;
     m_work.waitForFinished();
@@ -516,7 +550,47 @@ void Library::setAutoLook(bool on)
     if (on) return rescan(); // watches again when it is done
     m_rescan.stop();
     m_regular.stop();
-    if (const auto old = m_watcher.directories(); !old.isEmpty()) m_watcher.removePaths(old);
+    unwatch();
+}
+
+void Library::unwatch(const QString &folder)
+{
+#ifdef Q_OS_WIN
+    std::erase_if(m_trees, [&](const auto &t) { return folder.isEmpty() || t.first == folder || under(t.first, folder); });
+#else
+    QStringList old = m_watcher.directories();
+    if (!folder.isEmpty()) old.removeIf([&](const QString &f) { return f != folder && !under(f, folder); });
+    if (!old.isEmpty()) m_watcher.removePaths(old);
+#endif
+}
+
+// After a scan: of all folders, or of some that join the ones already watched.
+void Library::watch(const QStringList &folders, bool whole)
+{
+#ifdef Q_OS_WIN
+    Q_UNUSED(folders) Q_UNUSED(whole)
+    std::erase_if(m_trees, [&](const auto &t) { return !m_roots.contains(t.first) || !t.second->alive(); });
+    if (!m_autoLook) return;
+    for (const QString &root : std::as_const(m_roots)) {
+        if (m_trees.contains(root) || !QFileInfo::exists(root)) continue;
+        m_trees[root] = std::make_unique<TreeWatch>(root, [this](const QStringList &changed) {
+            QMetaObject::invokeMethod(this, [this, changed] {
+                if (!m_autoLook) return;
+                if (changed.isEmpty()) return rescan();
+                for (const QString &f : changed) m_changed << f;
+                m_rescan.start();
+            }, Qt::QueuedConnection);
+        });
+    }
+#else
+    if (whole) unwatch();
+    const QStringList watched = m_watcher.directories();
+    const QSet<QString> have(watched.begin(), watched.end());
+    QStringList more = folders;
+    more.removeIf([&](const QString &f) { return have.contains(f); });
+    more = more.first(std::clamp<qsizetype>(4000 - watched.size(), 0, more.size()));
+    if (m_autoLook && !more.isEmpty()) m_watcher.addPaths(more);
+#endif
 }
 
 // The next look by the clock. A slow folder is looked at less often.
@@ -904,7 +978,7 @@ QVariantMap Library::place(const QString &key) const
     QVariantMap out{{"key", key}, {"hidden", m_hiddenSections.contains(key)}};
     if (key.startsWith(u"folder:")) {
         const QString f = key.mid(7);
-        out.insert({{"path", f}, {"starred", m_starredFolders.contains(f)}, {"root", m_roots.contains(f)}});
+        out.insert({{"path", f}, {"name", f.section(u'/', -1)}, {"starred", m_starredFolders.contains(f)}, {"root", m_roots.contains(f)}});
     } else if (const Album *a = album(key.mid(6).toInt())) {
         out.insert({{"id", a->id}, {"name", a->name}, {"starred", a->starred}, {"cover", a->cover}, {"smart", a->rule.has_value()}});
         if (a->rule) out.insert("rule", *a->rule);
@@ -1242,32 +1316,189 @@ void Library::removeFolder(const QString &path)
     rebuildTrees();
 }
 
+// ---- a new name for a folder
+
+static bool goodName(const QString &n)
+{
+    if (n.startsWith(u'.') || n.contains(u'/') || n.contains(QChar(0)) || never().contains(n) || n.endsWith(u".photoslibrary")) return false; // a scan leaves these out
+#ifdef Q_OS_WIN
+    static const QRegularExpression bad(QStringLiteral("[\\\\:*?\"<>|\\x01-\\x1f]|\\.$|^(con|prn|aux|nul|com\\d|lpt\\d)(\\..*)?$"), QRegularExpression::CaseInsensitiveOption);
+    if (n.contains(bad)) return false;
+#endif
+    return true;
+}
+
+// Empty when it worked. "there" when something has that name. Never writes over anything, also not over an empty folder.
+static QString moveOnDisk(const QString &from, const QString &to)
+{
+#ifdef Q_OS_WIN
+    const std::wstring a = QDir::toNativeSeparators(from).toStdWString(), b = QDir::toNativeSeparators(to).toStdWString();
+    DWORD e = 0;
+    for (int i = 0; i < 15; ++i) { // a picture that is being read holds it for a moment
+        if (MoveFileExW(a.c_str(), b.c_str(), 0)) return {};
+        e = GetLastError();
+        if (e == ERROR_ALREADY_EXISTS || e == ERROR_FILE_EXISTS) return QStringLiteral("there");
+        if (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION) break;
+        if (QFileInfo::exists(to)) return QStringLiteral("there");
+        Sleep(200);
+    }
+    return qt_error_string(int(e));
+#else
+    const QByteArray a = QFile::encodeName(from), b = QFile::encodeName(to);
+    struct stat x, y;
+    const auto same = [&] { return !lstat(a, &x) && !lstat(b, &y) && x.st_dev == y.st_dev && x.st_ino == y.st_ino; }; // only capitals differ
+#ifdef Q_OS_LINUX
+    if (!renameat2(AT_FDCWD, a, AT_FDCWD, b, RENAME_NOREPLACE)) return {};
+    if (errno == EEXIST && !same()) return QStringLiteral("there");
+    if (errno != EEXIST && errno != EINVAL && errno != ENOSYS) return qt_error_string(errno);
+#endif
+    if (!lstat(b, &y) && !same()) return QStringLiteral("there");
+    return rename(a, b) ? qt_error_string(errno) : QString();
+#endif
+}
+
+void Library::unfoldFolder(const QString &path)
+{
+    const auto hidden = m_hiddenSections.size();
+    for (const QString &r : std::as_const(m_roots)) {
+        if (path != r && !under(path, r)) continue;
+        for (QString up = path;; up = folderOf(up)) {
+            m_hiddenSections.removeAll(QStringLiteral("folder:") + up);
+            if (up != path) m_flipped.insert(QStringLiteral("folder:") + up);
+            if (up == r) break;
+        }
+    }
+    rebuildTrees();
+    if (m_hiddenSections.size() != hidden) emit hiddenSectionsChanged();
+    m_save.start();
+}
+
+void Library::renameFolder(const QString &path, const QString &name)
+{
+    const QString n = name.trimmed(), up = folderOf(path);
+    if (n.isEmpty() || !m_rename.first.isEmpty() || path.section(u'/', -1) == n) return;
+    if (std::none_of(m_roots.begin(), m_roots.end(), [&](const QString &r) { return r == path || under(path, r); })) return;
+    if (up == path || path.section(u'/', -1).isEmpty() || !goodName(n)) { emit failed(tr("A folder cannot be named “%1”").arg(n)); return; }
+    if (m_moving) { emit failed(tr("Files are being moved. Try again in a moment.")); return; }
+    m_rename = {path, up.endsWith(u'/') ? up + n : up + u'/' + n};
+    // What a scan already found comes with the old paths, so the scan ends first.
+    if (m_scanning) { m_again = m_again || m_scan->whole; m_scan->stop = true; } else startRename();
+}
+
+void Library::startRename()
+{
+    const auto [from, to] = m_rename;
+    if (!saved(m_store.startMove(from, to))) { m_rename = {}; if (std::exchange(m_again, false)) rescan(); return; }
+    m_soon.stop();
+    if (m_guestStop && (m_guest == from || under(m_guest, from))) *m_guestStop = true;
+    unwatch(from);
+    std::vector<Moved> files;
+    for (const Picture &p : m_all) if (under(p.path, from)) files.push_back({p.path, to + p.path.mid(from.size()), p.modified});
+    m_renamer = QtConcurrent::run([this, from, to, files = std::move(files)] {
+        const QString problem = moveOnDisk(from, to);
+        if (problem.isEmpty() && onMoved) onMoved(files);
+        QMetaObject::invokeMethod(this, [this, from, to, problem] { finishRename(from, to, problem); }, Qt::QueuedConnection);
+    });
+}
+
+void Library::finishRename(const QString &from, const QString &to, const QString &problem)
+{
+    m_rename = {};
+    const QString name = to.section(u'/', -1);
+    bool done = false;
+    if (!problem.isEmpty()) {
+        m_store.forgetMove(from);
+        m_store.takeError();
+        emit failed(problem == u"there" ? tr("“%1” is already there").arg(name) : tr("The folder could not be renamed") + QStringLiteral(": ") + problem);
+    } else if (!m_store.moveFolder(from, to)) {
+        saved(false);
+        if (moveOnDisk(to, from).isEmpty()) m_store.forgetMove(from); // else the next start puts it right
+        m_store.takeError();
+    } else {
+        done = true;
+        reload([&](QString p) { return under(p, from) ? to + p.mid(from.size()) : p; });
+        const bool shown = m_scope == u"folder:" + from || under(m_scope, u"folder:" + from);
+        followRename(from, to);
+        refresh();
+        rebuildTrees();
+        exportAlbums();
+        m_save.start();
+        emit startChanged();
+        emit hiddenSectionsChanged();
+        if (shown) emit scopeChanged();
+        emit folderRenamed(name);
+    }
+    if (std::exchange(m_again, false)) rescan();
+    else startScan({done ? to : from}, false, true); // watches the folders again
+}
+
+// What is remembered beside the index
+void Library::followRename(const QString &from, const QString &to)
+{
+    const auto moved = [&](const QString &p) { return p == from || under(p, from) ? to + p.mid(from.size()) : p; };
+    const auto place = [&](const QString &k) { return k.startsWith(u"folder:") ? QStringLiteral("folder:") + moved(k.mid(7)) : k; };
+    QSet<QString> flipped, away;
+    for (const QString &k : std::as_const(m_flipped)) flipped << place(k);
+    for (const QString &k : std::as_const(m_away)) away << moved(k);
+    m_flipped = flipped;
+    m_away = away;
+    for (QString &k : m_hiddenSections) k = place(k);
+    m_start = place(m_start);
+    m_last = place(m_last);
+    m_scope = place(m_scope);
+    if (!m_guest.isEmpty()) m_guest = moved(m_guest);
+    for (auto &files : m_undo) for (Gone &g : files) g.path = moved(g.path);
+    for (Gone &g : m_refused) g.path = moved(g.path);
+    m_save.start();
+}
+
 void Library::rescan()
 {
+    if (!m_rename.first.isEmpty()) { m_again = true; return; }
     if (m_scanning) {
         m_again = true;
         return;
     }
+    m_changed.clear();
     if (!m_roots.isEmpty()) startScan(m_roots, true);
+}
+
+// Only the folders that the system told of. What is inside of them is read when it was not there before.
+void Library::lookAtChanges()
+{
+    if (m_scanning || !m_rename.first.isEmpty()) return; // looked at when that is done
+    QStringList folders;
+    for (const QString &f : std::exchange(m_changed, {}))
+        if (std::any_of(m_roots.begin(), m_roots.end(), [&](const QString &r) { return r == f || under(f, r); })) folders << f;
+    if (!folders.isEmpty()) startScan(folders, false, true, true);
 }
 
 void Library::scanFolder(const QString &path)
 {
     if (std::none_of(m_roots.begin(), m_roots.end(), [&](const QString &r) { return r == path || under(path, r); })) return;
+    if (!m_rename.first.isEmpty()) return; // all are read after it
     if (!m_scanning) return startScan({path}, false);
     if (!m_toScan.contains(path)) m_toScan << path;
 }
 
-void Library::startScan(const QStringList &folders, bool whole)
+void Library::startScan(const QStringList &folders, bool whole, bool quiet, bool changes)
 {
     auto scan = std::make_shared<Scan>();
     scan->roots = folders;
     scan->whole = whole;
-    scan->again = !whole || !std::exchange(m_triedAgain, true);
+    scan->quiet = quiet;
+    if (changes) {
+        for (const Picture &p : m_all) {
+            if (p.id < 0 || p.missing) continue;
+            for (QString f = p.folder(); !scan->had.contains(f); f = folderOf(f)) scan->had.insert(f); // ends at the top, which is its own folder
+        }
+    }
+    scan->again = whole ? !std::exchange(m_triedAgain, true) : !changes;
     m_fresh = 0;
     for (const Picture &p : m_all)
         if (p.id > 0) scan->known.insert(p.path, {p.id, p.modified, p.bytes, p.created, p.width > 0});
     m_scan = scan;
+    ++m_serial;
     if (whole) { // one folder says nothing about the time that all take
         m_regular.stop();
         m_scanTime.start();
@@ -1302,7 +1533,10 @@ void Library::startScan(const QStringList &folders, bool whole)
             for (const QFileInfo &e : entries) {
                 if (e.fileName().startsWith(u'.')) continue; // hidden also on Windows; and "._" files left by Macs
                 if (e.isDir()) {
-                    if (!never().contains(e.fileName()) && !e.fileName().endsWith(u".photoslibrary") && !e.isJunction()) todo << e.filePath();
+                    if (!never().contains(e.fileName()) && !e.fileName().endsWith(u".photoslibrary") && !e.isJunction()) {
+                        scan->dirs.insert(e.filePath());
+                        if (!scan->had.contains(e.filePath())) todo << e.filePath();
+                    }
                     continue;
                 }
                 if (!suffixes.contains(e.suffix().toLower())) continue;
@@ -1333,12 +1567,14 @@ void Library::take(std::vector<Picture> batch)
     m_told.clear();
     for (Picture &p : batch) {
         if (!p.id) continue;
+        p.seen = m_serial;
         const auto it = m_byPath.constFind(p.path);
         if (it != m_byPath.cend()) {
             m_all[*it] = std::move(p);
         } else {
             m_byPath.insert(p.path, int(m_all.size()));
             m_byId.insert(p.id, int(m_all.size()));
+            m_young.insert(p.id, {m_serial, QDateTime::currentMSecsSinceEpoch()});
             m_all.push_back(std::move(p));
             ++m_fresh;
         }
@@ -1352,12 +1588,23 @@ void Library::finish(const std::shared_ptr<Scan> &scan)
 {
     if (!scan->stop) {
         std::vector<int> gone, back;
+        // 1: the scan listed the folder, -1: it is not there any more, 0: nobody knows, as with a disk that is not connected.
+        const QSet<QString> listed(scan->folders.begin(), scan->folders.end());
+        QHash<QString, int> states;
+        const std::function<int(const QString &)> state = [&](const QString &f) {
+            if (listed.contains(f)) return 1;
+            if (const auto it = states.constFind(f); it != states.cend()) return *it;
+            const QString up = folderOf(f);
+            const int s = up == f || up.isEmpty() ? 0 : state(up), mine = s == 1 ? (scan->dirs.contains(f) ? 0 : -1) : s;
+            states.insert(f, mine);
+            return mine;
+        };
         for (Picture &p : m_all) {
             if (p.id < 0 || m_touched.contains(p.path)) continue;
-            const bool in = std::any_of(scan->roots.begin(), scan->roots.end(), [&](const QString &r) { return under(p.path, r); });
-            const bool unknown = std::any_of(scan->skipped.begin(), scan->skipped.end(), [&](const QString &r) { return under(p.path, r); });
-            if (!in || unknown) continue;
-            const bool missing = !scan->seen.contains(p.path);
+            const int s = state(p.folder());
+            if (!s) continue;
+            const bool missing = s < 0 || !scan->seen.contains(p.path);
+            if (!missing) p.seen = m_serial;
             if (missing == p.missing) continue;
             p.missing = missing;
             (missing ? gone : back).push_back(p.id);
@@ -1366,33 +1613,125 @@ void Library::finish(const std::shared_ptr<Scan> &scan)
         // When it cannot be written, the next scan finds the same again, so it needs no words.
         if (!gone.empty()) m_store.setMissing(gone, true);
         if (!back.empty()) m_store.setMissing(back, false);
-        QStringList watched = m_watcher.directories(), folders = scan->folders;
-        if (scan->whole) {
-            if (!watched.isEmpty()) m_watcher.removePaths(watched);
-            watched.clear();
-        } else { // the other folders stay watched
-            const QSet<QString> have(watched.begin(), watched.end());
-            folders.removeIf([&](const QString &f) { return have.contains(f); });
-        }
-        folders = folders.first(std::clamp<qsizetype>(4000 - watched.size(), 0, folders.size()));
-        if (m_autoLook && !folders.isEmpty()) m_watcher.addPaths(folders);
+        watch(scan->folders, scan->whole);
         m_fresh += int(back.size());
         if (!scan->created.empty()) m_store.setCreated(scan->created);
         m_store.takeError();
         for (const auto &[id, time] : scan->created) m_all[m_byId.value(id)].created = time;
+        m_fresh -= followMoves([&](const QString &f) { return state(f) < 0 || (!state(f) && !QFileInfo::exists(f)); });
+        m_listed = int(scan->folders.size());
         if (!gone.empty() || !back.empty() || m_scanned || !scan->created.empty()) {
             refresh();
             rebuildTrees();
         }
     }
     m_scanning = false;
-    if (!m_touched.isEmpty()) { m_touched.clear(); m_again = true; }
+    for (const QString &p : std::exchange(m_touched, {})) m_changed << folderOf(p);
     m_scan.reset();
     emit scanChanged();
-    if (!scan->whole && !scan->stop) emit folderScanned(scan->roots.first().section(u'/', -1), m_fresh, !scan->skipped.contains(scan->roots.first()));
+    if (!scan->whole && !scan->quiet && !scan->stop) emit folderScanned(scan->roots.first().section(u'/', -1), m_fresh, !scan->skipped.contains(scan->roots.first()));
+    if (!m_rename.first.isEmpty()) { m_toScan.clear(); return startRename(); }
     if (scan->whole) lookLater();
     if (!m_toScan.isEmpty()) startScan({m_toScan.takeFirst()}, false);
     else if (std::exchange(m_again, false)) rescan();
+    else if (!m_changed.isEmpty()) lookAtChanges();
+}
+
+// Files that went away and came up under another path: moved or renamed by another program. They are known by size and time.
+int Library::followMoves(const std::function<bool(const QString &)> &gone)
+{
+    using Key = std::pair<qint64, qint64>;
+    QHash<Key, std::vector<int>> lost, found; // positions in m_all
+    if (m_young.isEmpty()) return 0;
+    for (int i = 0; i < int(m_all.size()); ++i)
+        if (const Picture &p = m_all[i]; !p.missing && p.modified && p.bytes && m_young.contains(p.id)) found[{p.modified, p.bytes}].push_back(i);
+    if (found.isEmpty()) return 0;
+    for (int i = 0; i < int(m_all.size()); ++i)
+        if (const Picture &p = m_all[i]; p.id > 0 && p.missing) if (const Key k{p.modified, p.bytes}; found.contains(k)) lost[k].push_back(i);
+    std::vector<std::pair<int, int>> pairs; // lost and found
+    // Two files that were there at the same time are two pictures.
+    const auto apart = [&](int a, int b) { return m_all[a].seen < m_young[m_all[b].id].scan; };
+    for (auto it = lost.begin(); it != lost.end(); ++it) {
+        auto &a = it.value(), &b = found[it.key()];
+        // Several with the same size and time: the name decides, and when it does not, nothing is guessed.
+        const auto all = a;
+        std::erase_if(a, [&](int i) {
+            const auto named = [&](int k) { return m_all[k].name() == m_all[i].name(); };
+            const auto fits = [&](int k) { return named(k) && apart(i, k); };
+            if (std::count_if(all.begin(), all.end(), named) != 1 || std::count_if(b.begin(), b.end(), fits) != 1) return false;
+            const auto to = std::find_if(b.begin(), b.end(), fits);
+            pairs.emplace_back(i, *to);
+            b.erase(to);
+            return true;
+        });
+        if (a.size() != 1) continue;
+        // Under another name only what came just now: raw pictures of one series can have the same size and time.
+        std::erase_if(b, [&](int k) { return !apart(a[0], k) || m_young[m_all[k].id].when < QDateTime::currentMSecsSinceEpoch() - 300'000; });
+        if (b.size() == 1 && m_all[a[0]].kind() == m_all[b[0]].kind() && m_all[a[0]].taken == m_all[b[0]].taken) pairs.emplace_back(a[0], b[0]);
+    }
+    if (pairs.empty()) return 0;
+
+    // A folder that moved as a whole takes its star, its place in the panel and the rules of smart albums along.
+    QHash<QString, QSet<QString>> folders;
+    for (const auto &[a, b] : pairs) {
+        QString from = m_all[a].folder(), to = m_all[b].folder();
+        while (from != to && gone(from)) {
+            folders[from] << to;
+            const QString up = folderOf(from), there = folderOf(to);
+            if (from.section(u'/', -1) != to.section(u'/', -1) || up == from || there == to) break;
+            from = up;
+            to = there;
+        }
+    }
+    QSet<QString> old; // folders that had pictures before
+    for (const Picture &p : m_all)
+        if (p.id > 0 && !m_young.contains(p.id)) for (QString f = p.folder(); !old.contains(f); f = folderOf(f)) old.insert(f);
+    QStringList from = folders.keys();
+    std::sort(from.begin(), from.end(), [](const QString &a, const QString &b) { return a.size() < b.size(); });
+    std::vector<std::pair<QString, QString>> moved;
+    for (const QString &f : std::as_const(from)) {
+        if (std::any_of(moved.begin(), moved.end(), [&](const auto &m) { return under(f, m.first); })) continue;
+        if (folders[f].size() != 1 || old.contains(*folders[f].cbegin())) continue;
+        moved.emplace_back(f, *folders[f].cbegin());
+    }
+    std::vector<Moved> files;
+    std::vector<std::pair<int, Picture>> rows;
+    for (const auto &[a, b] : pairs) {
+        files.push_back({m_all[a].path, m_all[b].path, m_all[a].modified});
+        rows.emplace_back(m_all[a].id, m_all[b]);
+    }
+    if (!m_store.movePictures(rows)) { m_store.takeError(); return 0; } // the next scan finds the same again
+    for (const auto &[f, t] : moved) if (m_store.moveFolder(f, t)) followRename(f, t);
+    m_store.takeError();
+    if (onMoved) m_renamer = QtConcurrent::run([this, files] { onMoved(files); });
+    reload([](QString p) { return p; });
+    exportAlbums();
+    emit startChanged();
+    emit hiddenSectionsChanged();
+    emit scopeChanged();
+    return int(pairs.size());
+}
+
+// Reads the index again and keeps the guests and what is selected.
+void Library::reload(const std::function<QString(QString)> &moved)
+{
+    std::vector<Picture> guests;
+    QHash<int, int> seen;
+    for (Picture &p : m_all) if (p.id < 0) guests.push_back(std::move(p)); else if (p.seen) seen.insert(p.id, p.seen);
+    load();
+    for (Picture &p : m_all) p.seen = seen.value(p.id);
+    m_guests.clear();
+    for (Picture &p : guests) {
+        p.path = moved(p.path);
+        m_guests.insert(p.path, int(m_all.size()));
+        m_byId.insert(p.id, int(m_all.size()));
+        m_all.push_back(std::move(p));
+    }
+    QSet<int> kept; // some rows became one
+    for (int id : std::as_const(m_selection)) if (m_byId.contains(id)) kept.insert(id);
+    m_selection = kept;
+    ++m_marks;
+    emit selectionChanged();
 }
 
 // ---- a picture opened from the system
@@ -1556,6 +1895,7 @@ void Library::remove(std::vector<Gone> files, bool forGood)
 {
     std::erase_if(files, [this](const Gone &g) { return m_busy.contains(g.path); });
     if (files.empty()) return;
+    if (!m_rename.first.isEmpty()) { emit failed(tr("Files are being moved. Try again in a moment.")); return; }
     for (const Gone &g : files) m_busy.insert(g.path);
     if (m_moving) { m_queue.push_back({std::move(files), forGood}); return; }
     m_moving = true;
@@ -1604,7 +1944,7 @@ void Library::remove(std::vector<Gone> files, bool forGood)
 
 void Library::undo()
 {
-    if (m_undo.empty() || m_moving) return;
+    if (m_undo.empty() || m_moving || !m_rename.first.isEmpty()) return;
     m_moving = true;
     std::vector<Gone> files = std::move(m_undo.back());
     m_undo.pop_back();

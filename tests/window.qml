@@ -148,6 +148,18 @@ TestCase {
             for (let i = 0; i < lib.count; ++i) if (lib.info(i).starred && starred.includes(lib.info(i).path)) lib.star(i)
             g.current = 0; wait(200)
         }
+        { // a folder gets another name in the panel and its old one back
+            const shut = lib.folderRows.length === 1; if (shut) lib.flip(lib.folderRows[0].key)
+            const found = lib.folderRows.find(r => r.depth > 0 && !r.kids), row = { path: found.path, name: found.name }, was = lib.scope, total = lib.total, up = row.path.slice(0, -row.name.length)
+            const field = () => named(app.sidebar, "nameField")
+            const type = (path, name, text, key) => { app.sidebar.renameFolder(path, name); wait(300); const f = field(); check(!!f && f.text === name && f.activeFocus, "the name is in a field: " + f); if (!f) return; f.text = text; if (key === "esc") app.sidebar.endNaming(false, ""); else f.accepted(); wait(1200) }
+            type(row.path, row.name, "Not This", "esc"); check(lib.folderRows.some(r => r.path === row.path), "Escape leaves it")
+            type(row.path, row.name, "Other Name"); check(lib.folderRows.some(r => r.path === up + "Other Name") && !lib.folderRows.some(r => r.path === row.path) && lib.total === total, "the folder has its new name: " + lib.folderRows.map(r => r.path) + ", " + up + ", " + row.path + ", " + lib.total + " of " + total + ", " + app.note.text)
+            check(app.note.text.includes("Other Name"), "and it is said: " + app.note.text)
+            type(up + "Other Name", "Other Name", row.name); check(lib.folderRows.some(r => r.path === row.path) && lib.total === total, "and the old one again")
+            if (shut) lib.flip(lib.folderRows[0].key)
+            lib.scope = was; wait(200)
+        }
         lib.mode = "film"; app.gallery.current = 0; wait(400)
         {
             const film = named(app.gallery, "strip"), low = app.height - 60, from = film.contentX
@@ -169,6 +181,18 @@ TestCase {
         pick("Folder"); wait(100); check(lib.group === "folder" && lib.headingCount > 1 && lib.info(0).path.split("/").slice(-2)[0] === lib.heading(0).title.split(" / ").pop(), "and by folder: " + lib.heading(0).title)
         const grouped = () => { shot("folders"); lib.group = "none" }
         mouseClick(app.contentItem, app.width - 20, app.height - 20); wait(200); lib.clearSelection(); check(!app.viewer.active, "a click beside the menu only closes it"); grouped()
+        { // The title of a group stays at the top until the next one comes
+            const g = app.gallery, pane = named(g, "pane"), bar = named(g, "sticky"), mode = lib.mode, size = lib.tileSize
+            lib.mode = "tiles"; lib.group = "folder"; lib.tileSize = 2.4; wait(200); pane.contentY = 0; wait(50)
+            const a = lib.heading(0), b = lib.heading(1); check(!bar.visible && lib.grouped, "at the start each title is in its place")
+            pane.contentY = a.pos + 60; wait(50); check(bar.visible && bar.y === 0 && bar.title === a.title, "the title stays: " + bar.title); shot("sticky")
+            const seen = pane.contentY; mouseClick(app.contentItem, g.x + 200, 16); wait(200); check(!app.viewer.active, "a click on it does not open the picture under it")
+            mouseWheel(app.contentItem, g.x + 200, 16, 0, -120); wait(500); check(pane.contentY > seen, "the wheel scrolls over it"); 
+            pane.contentY = b.pos - 8 - 16; wait(50); check(bar.y === -16 && bar.title === a.title, "the next one pushes it: " + bar.y); shot("sticky-push")
+            pane.contentY = b.pos; wait(50); check(bar.y === 0 && bar.title === b.title, "and takes its place: " + bar.title)
+            g.current = 0; g.keys = true; g.reveal(0, false); wait(50); check(lib.rect(0).y >= pane.contentY + (bar.visible ? bar.height + bar.y : 0), "the arrow keys do not hide a picture under it"); g.keys = false
+            lib.group = "none"; pane.contentY = 200; wait(50); check(!bar.visible, "without groups there is none"); pane.contentY = 0; lib.tileSize = size; lib.mode = mode; wait(100)
+        }
         // Hiding a part of the panel
         const part = n => named(app.sidebar, n), hit = i => { mouseClick(i, i.width / 2, i.height / 2); wait(150) }
         const eye = part("albumsHeader"); check(!part("hiddenHeader").visible, "nothing is hidden"); hit(named(eye, "hide")); check(!eye.visible && part("hiddenHeader").visible && part("hidden-albums") !== null && lib.hiddenSections.join() === "albums", "the eye hides the albums")

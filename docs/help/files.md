@@ -13,6 +13,10 @@
 - **Show in Folder** (**Show in Finder** on the Mac) opens the folder with the file.
 - **Copy Path** copies where the file is, as text.
 
+## Renaming a folder
+
+To rename a folder, right-click it and choose **Rename…**. The folder on the disk gets the new name too. Stars and albums stay, and nothing that already has that name is written over. If you rename or move pictures in another program, the app finds them again by their size and time.
+
 ## Removing a folder
 
 **Remove from Library** in the menu of a folder takes it out of the app only. The files stay, and its stars and albums return when you add the folder again.

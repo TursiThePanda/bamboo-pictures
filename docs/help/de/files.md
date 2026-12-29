@@ -13,6 +13,10 @@
 - **Im Ordner zeigen** (auf dem Mac **Im Finder zeigen**) öffnet den Ordner mit der Datei.
 - **Pfad kopieren** kopiert den Ort der Datei als Text.
 
+## Einen Ordner umbenennen
+
+Einen Ordner benennen Sie per Rechtsklick und **Umbenennen…** um. Auch der Ordner auf der Festplatte bekommt den neuen Namen. Sterne und Alben bleiben, und nichts mit demselben Namen wird überschrieben. Wenn Sie Bilder in einem anderen Programm umbenennen oder verschieben, findet die App sie anhand von Größe und Zeit wieder.
+
 ## Einen Ordner entfernen
 
 **Aus Bibliothek entfernen** im Menü eines Ordners nimmt ihn nur aus dem Programm. Die Dateien bleiben; Sterne und Alben kommen zurück, wenn Sie den Ordner wieder hinzufügen.

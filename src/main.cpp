@@ -185,6 +185,7 @@ int main(int argc, char *argv[])
         }
         if (!picture.isEmpty()) library.openFile(picture);
     };
+    library.onMoved = [cache](const std::vector<Library::Moved> &files) { for (const auto &f : files) Thumbnails::follow(cache, f.from, f.to, f.modified); };
     auto pruning = QtConcurrent::run([cache] { Thumbnails::prune(cache, 2'000'000'000); });
 
     Shots shots;

@@ -8,6 +8,10 @@
 #include <QSet>
 #include <QCollator>
 #include <QFileSystemWatcher>
+#ifdef Q_OS_WIN
+#include "TreeWatch.h"
+#include <map>
+#endif
 #include <QFuture>
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
@@ -159,6 +163,7 @@ public:
     QString problem() const { return m_problem; }
     QString guest() const { return m_guest; }
     int guestCount() const { return m_guestCount; }
+    int listed() const { return m_listed; } // folders that the last scan read, for the tests
     bool canUndo() const { return !m_undo.empty(); }
 
     QVariantList cards() const { return m_cardRows; }
@@ -220,6 +225,11 @@ public:
 
     Q_INVOKABLE int createAlbum(const QString &name, int parent);
     Q_INVOKABLE void renameAlbum(int id, const QString &name);
+    // The folder itself on the disk. Never over something that is there; stars, albums and small pictures stay.
+    Q_INVOKABLE void renameFolder(const QString &path, const QString &name);
+    Q_INVOKABLE void unfoldFolder(const QString &path);
+    struct Moved { QString from, to; qint64 modified; };
+    std::function<void(const std::vector<Moved> &)> onMoved; // for the small pictures, called outside of the main thread
     Q_INVOKABLE void deleteAlbum(int id);
     Q_INVOKABLE int albumsInside(int id) const;
     Q_INVOKABLE void addToAlbum(int album, int index = -1);      // -1 = the selected pictures
@@ -264,6 +274,7 @@ signals:
     void undoChanged();
     void fileOpened(int index);
     void trashed(int count, bool canUndo);
+    void folderRenamed(const QString &name);
     void cannotTrash(int count, const QString &name);
     void deleted(int count);
     void restored(int index, int count); // index of the first one, -1 = not shown here
@@ -298,6 +309,13 @@ private:
     const std::vector<int> &ownOrderOf(int album);
     void saveOrder(int album, std::vector<int> ids);
     std::vector<int> wholeOrder();
+    void reload(const std::function<QString(QString)> &moved);
+    void load();                  // everything from the index, not the guests
+    void startRename();
+    void finishRename(const QString &from, const QString &to, const QString &problem);
+    void followRename(const QString &from, const QString &to);
+    std::pair<QString, QString> m_rename; // from and to; the first is empty when nothing is renamed
+    QFuture<void> m_renamer;
     QString m_told;               // the last error of a scan
     bool m_triedAgain = false;    // pictures that could not be read, once in a run
     QSet<QString> m_busy;         // files on their way to the Trash
@@ -345,11 +363,24 @@ private:
     QSet<QString> m_flipped;
     QSet<int> m_selection;
 
+#ifdef Q_OS_WIN
+    std::map<QString, std::unique_ptr<TreeWatch>> m_trees; // by the folder of the library
+#else
     QFileSystemWatcher m_watcher;
+#endif
+    void watch(const QStringList &folders, bool whole);
+    void unwatch(const QString &folder = {}); // with all that is inside; all when none is given
     QTimer m_soon, m_rescan, m_save, m_regular;
     QElapsedTimer m_scanTime;
     void lookLater();
-    void startScan(const QStringList &folders, bool whole);
+    void startScan(const QStringList &folders, bool whole, bool quiet = false, bool changes = false);
+    void lookAtChanges();
+    int followMoves(const std::function<bool(const QString &)> &gone);
+    int m_listed = 0;
+    QSet<QString> m_changed; // folders that the system told of
+    struct Came { int scan; qint64 when; };
+    QHash<int, Came> m_young; // pictures that came since the start
+    int m_serial = 0;         // of the scan
     QStringList m_toScan; // folders that wait for the scan that runs
     int m_fresh = 0;      // pictures that this scan brought
     QFuture<void> m_work;

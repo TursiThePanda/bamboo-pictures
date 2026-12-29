@@ -269,6 +269,20 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
   sight. The same on all systems; on the Mac the window buttons are at its top.
 - The right edge of the left panel can be dragged, 180 to 480 px, usual 232; a double click brings that back. The pictures
   always keep 480 px (David, 2026-12-29).
+- With groups on, the title of the group that is seen stays at the top of the view until the next one pushes it away (David,
+  2026-12-29). The same in the film strip. A click on it does not reach the picture under it, and the arrow keys never leave a
+  picture there. On the Mac it is frosted glass, elsewhere the colour of the background.
+- "Rename…" in the menu of a folder renames the folder on the disk (David, 2026-12-29). Never over something that has the name, also
+  not over an empty folder. The move is written down in the index before the disk is touched, so an app that ends in the middle
+  puts it right at the next start; when the index cannot be written, the folder gets its old name back. In the panel only Enter
+  renames, leaving the field does not.
+- A file moved or renamed by another program is known by size and time. Two files that were ever there at the same time are two
+  pictures: raw files of one series can agree in both. Several candidates are told apart by the name, else nothing is guessed. A
+  folder that moved as a whole takes its star and its place along.
+- What the system reports is read folder by folder. All folders are read at the start, by the clock and on request.
+- Windows watches each folder of the library with one handle for all that is inside (`src/TreeWatch.cpp`). QFileSystemWatcher opens every
+  folder, and Windows then refuses to rename the ones above, also in Explorer. The handle is closed when the disk is to be ejected.
+- Not followed: a folder of the library itself that is renamed outside the app. It looks like a disk that is not connected.
 - "Scan Folder" in the menu of a folder reads only that folder and what is inside it, at once, and says how many new pictures
   it found (David, 2026-12-29). Looking through all folders by hand stays in Settings.
 - A crossed out eye beside the plus of Albums and Folders hides that part of the panel. It moves to the very bottom under Hidden,

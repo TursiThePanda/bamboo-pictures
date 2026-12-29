@@ -13,6 +13,10 @@
 - **Pokaż w folderze** (na Macu **Pokaż w Finderze**) otwiera folder z plikiem.
 - **Kopiuj ścieżkę** kopiuje położenie pliku jako tekst.
 
+## Zmiana nazwy folderu
+
+Aby zmienić nazwę folderu, kliknij go prawym przyciskiem i wybierz **Zmień nazwę…**. Folder na dysku też dostaje nową nazwę. Gwiazdki i albumy zostają, a nic, co już ma tę nazwę, nie zostanie nadpisane. Jeśli zmienisz nazwę obrazów lub przeniesiesz je w innym programie, aplikacja znajdzie je po rozmiarze i czasie.
+
 ## Usuwanie folderu
 
 **Usuń z biblioteki** w menu folderu usuwa go tylko z aplikacji. Pliki zostają, a gwiazdki i albumy wrócą, gdy dodasz folder ponownie.

@@ -13,6 +13,7 @@ struct Picture: Sendable, Equatable {
     var takenFromFile = false   // no date in the picture, the file date is used
     var starred = false
     var missing = false
+    var seen = 0            // the last scan of this run that found the file; not kept
     var shut = false        // the file could not be read now; not kept
 
     var aspect: Double { width > 0 && height > 0 ? Double(width) / Double(height) : 1 }

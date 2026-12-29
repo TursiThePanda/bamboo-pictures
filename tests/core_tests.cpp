@@ -301,6 +301,7 @@ private slots:
                 // Only one folder: what is new or gone elsewhere is not looked at
                 QSignalSpy said(&l, &Library::folderScanned); const int had = l.count();
                 QVERIFY(QFile::copy(root + "/a.jpg", root + "/Twin/Inner/second.jpg") && QFile::copy(root + "/a.jpg", root + "/Deep/other.jpg") && QFile::remove(root + "/Twin/Inner/twin.jpg"));
+                for (const char *n : {"/Twin/Inner/second.jpg", "/Deep/other.jpg"}) { QFile f(root + n); QVERIFY(f.open(QIODevice::ReadWrite)); f.setFileTime(QDateTime::fromSecsSinceEpoch(1'600'000'000 + int(strlen(n))), QFileDevice::FileModificationTime); } // Windows copies the time too, and that would be a moved picture
                 l.setAutoLook(false); l.scanFolder(root + "/Twin"); settle(l); QTRY_COMPARE(said.size(), 1);
                 QCOMPARE(said[0], QVariantList({"Twin", 1, true})); QVERIFY(find(l, "second.jpg") >= 0 && find(l, "twin.jpg") < 0 && find(l, "other.jpg") < 0); QCOMPARE(l.count(), had);
                 l.scanFolder(root + "/Twin"); l.scanFolder(root + "/Deep"); l.scanFolder(root + "/Deep"); QTRY_COMPARE(said.size(), 3); // the second one waits
@@ -720,6 +721,258 @@ private slots:
         QCOMPARE(folderOf("/b.png"), "/");
         QCOMPARE(folderOf("E:/b.png"), "E:/");
         QCOMPARE(folderOf("E:/a/b.png"), "E:/a");
+    }
+
+    void renameAFolder()
+    {
+        QTemporaryDir pics, data;
+        const QString root = QDir(pics.path()).absolutePath() + "/Fotky ěšč";
+        for (const char *n : {"Trip/a.png", "Trip/b.png", "Trip/Day/c.png", "Trip2/d.png", "e.png"}) picture(root + '/' + n);
+        const QByteArray bytes = text(root + "/Trip/a.png");
+        int album = 0, smart = 0, a = 0;
+        {
+            Library l(data.path());
+            QSignalSpy failed(&l, &Library::failed), renamed(&l, &Library::folderRenamed);
+            std::vector<Library::Moved> moved;
+            l.onMoved = [&](const auto &m) { moved = m; };
+            const auto done = [&](int n) { QTRY_COMPARE(renamed.size() + failed.size(), n); settle(l); };
+            l.addFolder(QUrl::fromLocalFile(root));
+            settle(l);
+            QCOMPARE(l.total(), 5);
+            album = l.createAlbum("One", 0);
+            a = l.info(find(l, "a.png"))["id"].toInt();
+            l.star(find(l, "a.png"));
+            l.addToAlbum(album, find(l, "a.png"));
+            l.addToAlbum(album, find(l, "c.png"));
+            l.setCover(album, find(l, "a.png"));
+            l.starPlace("folder:" + root + "/Trip");
+            l.starPlace("folder:" + root + "/Trip/Day");
+            l.hideSection("folder:" + root + "/Trip/Day", true);
+            l.setStart("folder:" + root + "/Trip");
+            smart = l.createSmartAlbum("Smart", {{"within", "folder:" + root + "/Trip/Day"}, {"search", ""}, {"filter", QVariantMap{}}});
+            QVERIFY(smart > 0);
+            l.setScope("folder:" + root + "/Trip");
+            QCOMPARE(l.count(), 3);
+            l.toggle(find(l, "a.png"), false);
+
+            // Nothing is ever written over, not even an empty folder.
+            l.renameFolder(root + "/Trip", "Trip2");
+            done(1);
+            QVERIFY(QDir().mkdir(root + "/Empty"));
+            l.renameFolder(root + "/Trip", "Empty");
+            done(2);
+            for (const char *bad : {".hidden", "a/b", "..", "@eaDir"}) l.renameFolder(root + "/Trip", bad);
+            QCOMPARE(failed.size(), 6);
+            QVERIFY(QFile::exists(root + "/Trip/a.png") && QFile::exists(root + "/Trip2/d.png") && QDir(root + "/Empty").isEmpty());
+            QCOMPARE(renamed.size(), 0);
+            QCOMPARE(l.count(), 3);
+
+            // While a scan runs, and with a sign of another language
+            l.rescan();
+            l.renameFolder(root + "/Trip", QString::fromUtf8(" Výlet "));
+            done(7);
+            const QString now = root + QString::fromUtf8("/Výlet");
+            QCOMPARE(renamed.size(), 1);
+            QVERIFY(!QFile::exists(root + "/Trip") && text(now + "/a.png") == bytes);
+            QCOMPARE(l.scope(), "folder:" + now);
+            QCOMPARE(l.start(), "folder:" + now);
+            QCOMPARE(l.count(), 3);
+            QCOMPARE(l.total(), 5);
+            QCOMPARE(l.selected(), 1);
+            QCOMPARE(int(moved.size()), 3);
+            QCOMPARE(l.info(find(l, "a.png"))["id"].toInt(), a);
+            QVERIFY(l.info(find(l, "a.png"))["starred"].toBool());
+            QVERIFY(l.place("folder:" + now)["starred"].toBool() && l.place("folder:" + now + "/Day")["starred"].toBool());
+            QVERIFY(l.hiddenSections().contains("folder:" + now + "/Day"));
+            QVERIFY(text(data.path() + "/albums.json").contains(QString::fromUtf8("Výlet/a.png").toUtf8()) && !text(data.path() + "/albums.json").contains("Trip/"));
+
+            // Only capitals differ
+            l.renameFolder(now, QString::fromUtf8("VÝLET"));
+            done(8);
+            QCOMPARE(renamed.size(), 2);
+            QCOMPARE(l.count(), 3);
+
+            // The folder of the library itself; the one inside goes with it
+            l.renameFolder(root, "Fotky 2");
+            done(9);
+            QCOMPARE(renamed.size(), 3);
+            QCOMPARE(l.roots().size(), 1);
+            QVERIFY(l.roots()[0].endsWith("/Fotky 2"));
+            QCOMPARE(l.total(), 5);
+        }
+        {
+            Library l(data.path());
+            settle(l);
+            QCOMPARE(l.total(), 5);
+            QCOMPARE(l.starredCount(), 1);
+            l.setScope(QString("album:%1").arg(album));
+            QCOMPARE(l.count(), 2);
+            QVERIFY(l.place(QString("album:%1").arg(album))["cover"].toInt() == a);
+            l.setScope(QString("album:%1").arg(smart));
+            QCOMPARE(l.count(), 1);
+        }
+        // The program ended after the disk and before the index.
+        const QString top = QDir(pics.path()).absolutePath() + "/Fotky 2", left = QDir(pics.path()).absolutePath() + "/Fotky 3";
+        sql(data.path(), {QString("INSERT INTO moves(old, new) VALUES('%1', '%2')").arg(top, left)});
+        QVERIFY(QDir().rename(top, left));
+        {
+            Library l(data.path());
+            settle(l);
+            QCOMPARE(l.roots(), QStringList{left});
+            QCOMPARE(l.total(), 5);
+            QCOMPARE(l.starredCount(), 1);
+
+            // The index cannot be written: the folder gets its old name back.
+            QSignalSpy failed(&l, &Library::failed);
+            sql(data.path(), {"CREATE TRIGGER t BEFORE UPDATE OF path ON pictures BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"});
+            l.renameFolder(left, "Fotky 4");
+            QTRY_COMPARE(failed.size(), 1);
+            settle(l);
+            QVERIFY(QFile::exists(left + "/e.png") && !QFile::exists(QDir(pics.path()).absolutePath() + "/Fotky 4"));
+            QCOMPARE(l.total(), 5);
+            sql(data.path(), {"DROP TRIGGER t"});
+        }
+    }
+
+    void smallPicturesMoveAlong()
+    {
+        QTemporaryDir pics, cache;
+        const QString now = pics.path() + QString::fromUtf8("/žluť/a.png"), old = pics.path() + "/old/a.png";
+        picture(old, 900, 600);
+        Thumbnails t(cache.path());
+        const auto ask = [&](const QString &path) {
+            std::unique_ptr<QQuickImageResponse> r(t.requestImageResponse(Thumbnails::url(false, 320, 77, path).section(u'/', 3), {}));
+            QSignalSpy done(r.get(), &QQuickImageResponse::finished);
+            if (done.isEmpty()) done.wait(5000);
+            std::unique_ptr<QQuickTextureFactory> f(r->textureFactory());
+            return f ? f->textureSize() : QSize();
+        };
+        QCOMPARE(ask(old), QSize(320, 213));
+        QCOMPARE(ask(now), QSize()); // there is no such file
+        Thumbnails::follow(cache.path(), old, now, 77);
+        QCOMPARE(ask(now), QSize(320, 213)); // only from the disk
+    }
+
+    void movedByOthers()
+    {
+        QTemporaryDir pics, data;
+        const QString root = QDir(pics.path()).absolutePath();
+        int n = 0;
+        // Each has its own size and time, as pictures of a camera have.
+        const auto put = [&](const QString &name) {
+            picture(root + '/' + name, 60 + n, 40);
+            QFile f(root + '/' + name);
+            QVERIFY(f.open(QIODevice::Append));
+            f.setFileTime(QDateTime::fromMSecsSinceEpoch(1700000000000 + 100000 * n++), QFileDevice::FileModificationTime);
+        };
+        for (const char *f : {"Trip/a.png", "Trip/b.png", "Trip/Day/c.png", "Other/d.png", "Other/e.png", "Far/f.png"}) put(f);
+        int album = 0, a = 0, d = 0;
+        const auto id = [&](Library &l, const char *name) { return l.info(find(l, name))["id"].toInt(); };
+        {
+            Library l(data.path());
+            l.addFolder(QUrl::fromLocalFile(root));
+            settle(l);
+            QCOMPARE(l.listed(), 5);
+            a = id(l, "a.png"); d = id(l, "d.png");
+            for (const char *f : {"a.png", "c.png", "d.png"}) l.star(find(l, f));
+            album = l.createAlbum("One", 0);
+            for (const char *f : {"a.png", "c.png"}) l.addToAlbum(album, find(l, f));
+            l.starPlace("folder:" + root + "/Trip");
+            l.hideSection("folder:" + root + "/Trip/Day", true);
+
+            // The whole folder gets a new name while the program runs. It is noticed by itself, and only what changed is read.
+            QVERIFY(QDir().rename(root + "/Trip", root + "/Journey"));
+            QTRY_VERIFY_WITH_TIMEOUT(l.info(find(l, "a.png"))["path"].toString() == root + "/Journey/a.png" && !l.scanning(), 10000);
+            QCOMPARE(l.listed(), 3); // the one above, the new one and Day
+            QCOMPARE(l.total(), 6);
+            QCOMPARE(l.starredCount(), 3);
+            QCOMPARE(id(l, "a.png"), a);
+            QVERIFY(l.place("folder:" + root + "/Journey")["starred"].toBool());
+            QVERIFY(l.hiddenSections().contains("folder:" + root + "/Journey/Day"));
+
+            // One picture goes to another folder, another one gets a new name.
+            QVERIFY(QFile::rename(root + "/Other/d.png", root + "/Far/d.png"));
+            QVERIFY(QFile::rename(root + "/Other/e.png", root + "/Other/new name.png"));
+            QTRY_VERIFY_WITH_TIMEOUT(find(l, "new name.png") >= 0 && find(l, "e.png") < 0 && l.info(find(l, "d.png"))["path"].toString().contains("/Far/") && !l.scanning(), 10000);
+            QCOMPARE(l.listed(), 2);
+            QCOMPARE(id(l, "d.png"), d);
+            QCOMPARE(l.total(), 6);
+            QCOMPARE(l.starredCount(), 3);
+
+            // A new picture in one folder reads this folder only.
+            put("Far/g.png");
+            QTRY_VERIFY_WITH_TIMEOUT(l.total() == 7 && !l.scanning(), 10000);
+            QCOMPARE(l.listed(), 1);
+            // A folder that goes away takes its pictures along, and a copy is no move.
+            QVERIFY(QFile::copy(root + "/Far/d.png", root + "/Far/copy.png"));
+            QVERIFY(QDir(root + "/Other").removeRecursively());
+            QTRY_VERIFY_WITH_TIMEOUT(l.total() == 7 && find(l, "copy.png") >= 0 && !l.scanning(), 10000);
+            QVERIFY(!l.info(find(l, "copy.png"))["starred"].toBool());
+        }
+        // The same while the program does not run
+        QVERIFY(QDir().rename(root + "/Journey", root + "/Trip 2"));
+        QVERIFY(QDir().mkdir(root + "/Deep") && QFile::rename(root + "/Far/d.png", root + "/Deep/d.png"));
+        Library l(data.path());
+        settle(l);
+        QTRY_COMPARE(l.starredCount(), 3);
+        QCOMPARE(l.info(find(l, "a.png"))["path"].toString(), root + "/Trip 2/a.png");
+        QCOMPARE(id(l, "d.png"), d);
+        QVERIFY(l.place("folder:" + root + "/Trip 2")["starred"].toBool());
+        l.setScope(QString("album:%1").arg(album));
+        QCOMPARE(l.count(), 2);
+    }
+
+    void oneOfASeriesIsDeleted()
+    {
+        QTemporaryDir pics, data;
+        const QString root = QDir(pics.path()).absolutePath();
+        const QDateTime when = QDateTime::fromMSecsSinceEpoch(1700000000000);
+        const auto put = [&](const QString &name) { picture(root + '/' + name); QFile f(root + '/' + name); QVERIFY(f.open(QIODevice::Append)); f.setFileTime(when, QFileDevice::FileModificationTime); };
+        put("1.png"); put("In/2.png");
+        Library l(data.path());
+        l.addFolder(QUrl::fromLocalFile(root));
+        settle(l);
+        l.star(find(l, "1.png"));
+        for (const char *next : {"In/2.png", "In/3.png"}) { // both came with the first scan; and one that comes when the first is known to be there
+            put(next);
+            l.rescan(); settle(l);
+        }
+        QCOMPARE(l.total(), 3);
+        QVERIFY(QFile::remove(root + "/1.png"));
+        l.rescan(); settle(l);
+        QTRY_COMPARE(l.total(), 2);
+        QCOMPARE(l.starredCount(), 0);
+        QVERIFY(QFile::remove(root + "/In/2.png"));
+        QTRY_COMPARE_WITH_TIMEOUT(l.total(), 1, 10000);
+    }
+
+    void twinsAreNotGuessed()
+    {
+        QTemporaryDir pics, data;
+        const QString root = QDir(pics.path()).absolutePath();
+        const QDateTime when = QDateTime::fromMSecsSinceEpoch(1700000000000);
+        const auto put = [&](const QString &name) { picture(root + '/' + name); QFile f(root + '/' + name); QVERIFY(f.open(QIODevice::Append)); f.setFileTime(when, QFileDevice::FileModificationTime); };
+        for (const char *f : {"A/1.png", "A/2.png", "B/3.png"}) put(f);
+        {
+            Library l(data.path());
+            l.addFolder(QUrl::fromLocalFile(root));
+            settle(l);
+            l.star(find(l, "1.png"));
+        }
+        QVERIFY(QFile::rename(root + "/A/1.png", root + "/B/x.png") && QFile::rename(root + "/A/2.png", root + "/B/y.png"));
+        {
+            Library l(data.path());
+            settle(l);
+            QCOMPARE(l.total(), 3);
+            QCOMPARE(l.starredCount(), 0);
+        }
+        // The names tell them apart.
+        QVERIFY(QFile::rename(root + "/B/x.png", root + "/1.png") && QFile::rename(root + "/B/y.png", root + "/2.png"));
+        Library l(data.path());
+        settle(l);
+        QCOMPARE(l.total(), 3);
+        QTRY_COMPARE(l.starredCount(), 1);
+        QVERIFY(l.info(find(l, "1.png"))["starred"].toBool());
     }
 
     void odd()

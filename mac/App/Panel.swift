@@ -4,7 +4,7 @@ import SwiftUI
 /// What the parts of the window share besides the library.
 @MainActor
 final class WindowState: ObservableObject {
-    struct Naming: Equatable { var parent: Int; var rename = 0; var text = ""; var rule: Rule? }
+    struct Naming: Equatable { var parent: Int; var rename = 0; var text = ""; var rule: Rule?; var folder = "" }
     @Published var naming: Naming?
     @Published var searchFocus = 0
     @Published var filtering = false
@@ -63,6 +63,7 @@ final class WindowState: ObservableObject {
         let to = waiting
         waiting = .nothing
         guard save, !n.text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        if !n.folder.isEmpty { library.renameFolder(n.folder, n.text); return }
         if n.rename != 0 { library.renameAlbum(n.rename, n.text); return }
         if let rule = n.rule {
             let id = library.createSmartAlbum(n.text, rule)
@@ -90,7 +91,11 @@ enum PlaceMenu {
         let hide = library.hides(key) ? Item(title: tr("Show Again"), symbol: "eye") { library.hideSection(key, false) } : Item(title: tr("Hide"), symbol: "eye.slash") { library.hideSection(key, true); state.hiddenOpen = true }
         if key.hasPrefix("folder:") {
             let path = String(key.dropFirst(7))
-            var out: [Item?] = [star, start, hide, nil]
+            let rename = Item(title: tr("Rename…"), symbol: "pencil") {
+                library.hideSection("folders", false); state.foldersOpen = true; library.unfoldFolder(path)
+                state.naming = .init(parent: -1, rename: -1, text: (path as NSString).lastPathComponent, folder: path)
+            }
+            var out: [Item?] = [rename, nil, star, start, hide, nil]
             out.append(Item(title: tr("Scan Folder"), symbol: "arrow.clockwise") { library.scanFolder(path) })
             out.append(Item(title: tr("Show in Finder"), symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) })
             if library.roots.contains(path) { out += [nil, Item(title: tr("Remove from Library"), symbol: "minus.circle") { library.removeFolder(path) }] }
@@ -325,7 +330,9 @@ struct Panel: View {
                 Section {
                     if state.foldersOpen {
                     ForEach(library.folderRows) { f in
-                        tree(f, "folder").help(f.path).contextMenu { PlaceItems(key: f.key, library: library, state: state) }
+                        if state.naming?.folder == f.path { NameField(state: state, library: library, depth: f.depth) } else {
+                            tree(f, "folder").help(f.path).contextMenu { PlaceItems(key: f.key, library: library, state: state) }
+                        }
                     }
                     }
                 } header: { header(tr("Folders"), tr("Add Folder"), $state.foldersOpen, "folders") { state.addFolder() } }
@@ -402,11 +409,12 @@ struct NameField: View {
     let library: Library, depth: Int
     @FocusState private var focused: Bool
     var body: some View {
-        TextField(tr("Album name"), text: Binding(get: { state.naming?.text ?? "" }, set: { state.naming?.text = $0 }))
+        TextField(state.naming?.folder.isEmpty == false ? tr("Name") : tr("Album name"), text: Binding(get: { state.naming?.text ?? "" }, set: { state.naming?.text = $0 }))
             .textFieldStyle(.roundedBorder).focused($focused).padding(.leading, Double(depth) * 14 + 8)
             .onSubmit { state.endNaming(true, library) }
             .onExitCommand { state.endNaming(false, library) }
-            .onChange(of: focused) { if !focused { state.endNaming(true, library) } }
+            // A folder on the disk only with Enter
+            .onChange(of: focused) { if !focused { state.endNaming(state.naming?.folder.isEmpty ?? true, library) } }
             .onAppear { DispatchQueue.main.async { focused = true } }
     }
 }

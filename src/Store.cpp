@@ -94,7 +94,8 @@ bool Store::prepare(const QString &folder)
     if (ok) run("CREATE TABLE IF NOT EXISTS album_order(album INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,"
                 " picture INTEGER NOT NULL REFERENCES pictures(id) ON DELETE CASCADE, pos INTEGER NOT NULL, PRIMARY KEY(album, picture)) WITHOUT ROWID");
     // The number of a deleted album is never given to another one: a rule or the start of the program may still name it.
-    return ok && run("CREATE TABLE IF NOT EXISTS starred_folders(path TEXT PRIMARY KEY)") && run("CREATE TABLE IF NOT EXISTS last_ids(name TEXT PRIMARY KEY, id INTEGER NOT NULL)");
+    return ok && run("CREATE TABLE IF NOT EXISTS starred_folders(path TEXT PRIMARY KEY)") && run("CREATE TABLE IF NOT EXISTS last_ids(name TEXT PRIMARY KEY, id INTEGER NOT NULL)")
+        && run("CREATE TABLE IF NOT EXISTS moves(old TEXT PRIMARY KEY, new TEXT NOT NULL)");
 }
 
 std::vector<Picture> Store::pictures()
@@ -186,6 +187,64 @@ bool Store::setFolderStarred(const QString &path, bool on) { return run(on ? "IN
 bool Store::setOwnOrder(int album, bool on) { return run("UPDATE albums SET own_order=? WHERE id=?", {int(on), album}); }
 bool Store::setRoot(const QString &path, bool on) { return run(on ? "INSERT OR IGNORE INTO roots(path) VALUES(?)" : "DELETE FROM roots WHERE path=?", {path}); }
 bool Store::renameAlbum(int id, const QString &name) { return run("UPDATE albums SET name=? WHERE id=?", {name, id}); }
+
+bool Store::startMove(const QString &from, const QString &to) { return run("INSERT OR REPLACE INTO moves(old, new) VALUES(?, ?)", {from, to}); }
+bool Store::forgetMove(const QString &from) { return run("DELETE FROM moves WHERE old=?", {from}); }
+std::vector<std::pair<QString, QString>> Store::openMoves()
+{
+    std::vector<std::pair<QString, QString>> out;
+    QSqlQuery q("SELECT old, new FROM moves", m_db);
+    while (q.next()) out.emplace_back(q.value(0).toString(), q.value(1).toString());
+    if (q.lastError().isValid()) fail(q.lastError());
+    return out;
+}
+
+bool Store::clearTwins() { return run("CREATE TEMP TABLE IF NOT EXISTS twins(mine INTEGER, other INTEGER)") && run("DELETE FROM twins"); }
+
+// What the other row was given goes to mine, and the other one goes.
+bool Store::joinTwins()
+{
+    return run("UPDATE pictures SET starred=1 WHERE id IN (SELECT t.mine FROM twins t JOIN pictures o ON o.id = t.other WHERE o.starred)")
+        && run("INSERT OR IGNORE INTO album_pictures(album, picture) SELECT a.album, t.mine FROM album_pictures a JOIN twins t ON t.other = a.picture")
+        && run("INSERT OR IGNORE INTO album_order(album, picture, pos) SELECT a.album, t.mine, a.pos FROM album_order a JOIN twins t ON t.other = a.picture")
+        && run("UPDATE albums SET cover = (SELECT mine FROM twins WHERE other = cover) WHERE cover IN (SELECT other FROM twins)")
+        && run("DELETE FROM pictures WHERE id IN (SELECT other FROM twins)");
+}
+
+bool Store::movePictures(const std::vector<std::pair<int, Picture>> &moved)
+{
+    QList<QVariantList> twins, paths;
+    for (const auto &[id, p] : moved) {
+        twins << QVariantList{id, p.id};
+        paths << QVariantList{p.path, p.created, id};
+    }
+    return change([&] { return clearTwins() && each("INSERT INTO twins(mine, other) VALUES(?, ?)", twins) && joinTwins() && each("UPDATE pictures SET path=?, created=?, missing=0 WHERE id=?", paths); });
+}
+
+bool Store::moveFolder(const QString &from, const QString &to)
+{
+    const QString in = from + u'/', out = to + u'/';
+    return change([&] {
+        // Rows that are left at the new place, as when the folder had that name before: they are the same pictures.
+        bool ok = clearTwins()
+            && run("INSERT INTO twins SELECT p.id, o.id FROM pictures p JOIN pictures o ON o.path = ? || substr(p.path, length(?) + 1) WHERE substr(p.path, 1, length(?)) = ?", {out, in, in, in})
+            && joinTwins()
+            && run("UPDATE pictures SET path = ? || substr(path, length(?) + 1) WHERE substr(path, 1, length(?)) = ?", {out, in, in, in});
+        for (const char *table : {"roots", "starred_folders"}) {
+            const QString sql = QStringLiteral("UPDATE OR REPLACE %1 SET path = ").arg(QLatin1StringView(table));
+            ok = ok && run(sql + "? WHERE path = ?", {to, from}) && run(sql + "? || substr(path, length(?) + 1) WHERE substr(path, 1, length(?)) = ?", {out, in, in, in});
+        }
+        for (const Album &a : ok ? albums() : std::vector<Album>()) {
+            if (!a.rule) continue;
+            const QString within = a.rule->value("within").toString(), folder = within.mid(7);
+            if (!within.startsWith(u"folder:") || (folder != from && !folder.startsWith(in))) continue;
+            QVariantMap rule = *a.rule;
+            rule["within"] = QString(u"folder:" + to + folder.mid(from.size()));
+            ok = ok && setRule(a.id, rule);
+        }
+        return ok && forgetMove(from);
+    });
+}
 
 bool Store::each(const QString &sql, const QList<QVariantList> &rows)
 {

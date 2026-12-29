@@ -13,6 +13,10 @@
 - **Zobrazit ve složce** (na Macu **Zobrazit ve Finderu**) otevře složku se souborem.
 - **Kopírovat cestu** zkopíruje umístění souboru jako text.
 
+## Přejmenování složky
+
+Složku přejmenujete přes pravé tlačítko a **Přejmenovat…**. Nové jméno dostane i složka na disku. Hvězdičky a alba zůstanou a nic, co už se tak jmenuje, se nepřepíše. Když obrázky přejmenujete nebo přesunete v jiném programu, aplikace je najde znovu podle velikosti a času.
+
 ## Odebrání složky
 
 **Odebrat z knihovny** v nabídce složky ji odebere jen z aplikace. Soubory zůstanou a hvězdičky i alba se vrátí, když složku znovu přidáte.

@@ -310,6 +310,11 @@
   "Week": "Settimana",
   "Window": "Finestra",
   "Year": "Anno",
-  "Zoom": "Zoom"
+  "Zoom": "Zoom",
+  "A folder cannot be named “%1”": "Una cartella non può chiamarsi «%1»",
+  "Files are being moved. Try again in a moment.": "Sono in corso spostamenti di file. Riprova tra poco.",
+  "Renamed to %1": "Rinominata in %1",
+  "The folder could not be renamed": "Impossibile rinominare la cartella",
+  "“%1” is already there": "«%1» esiste già"
  }
 }

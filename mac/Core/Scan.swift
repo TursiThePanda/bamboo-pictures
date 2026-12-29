@@ -11,10 +11,11 @@ final class Scan: @unchecked Sendable {
     var stop: Bool { get { lock.withLock { stopped } } set { lock.withLock { stopped = newValue } } }
 
     struct Known: Sendable { var id: Int, modified: Int, bytes: Int, created: Int, read: Bool }
-    struct Result: Sendable { var seen: Set<String> = []; var skipped: [String] = []; var created: [Int: Int] = [:] }  // created: of known pictures, where it differs
+    struct Result: Sendable { var seen: Set<String> = []; var skipped: [String] = []; var created: [Int: Int] = [:]; var folders: Set<String> = [], dirs: Set<String> = [] }  // created: of known pictures, where it differs
 
+    private let had: Set<String>     // folders that are not looked into
     private let again: Bool     // also tries the pictures that could not be read
-    init(roots: [String], known: [String: Known], again: Bool, reader: ImageReading) { self.again = again; self.roots = roots; self.known = known; self.reader = reader }
+    init(roots: [String], known: [String: Known], again: Bool, had: Set<String> = [], reader: ImageReading) { self.had = had; self.again = again; self.roots = roots; self.known = known; self.reader = reader }
 
     static let never: Set<String> = ["@eaDir", "#recycle", "$RECYCLE.BIN", "System Volume Information"]
 
@@ -59,13 +60,17 @@ final class Scan: @unchecked Sendable {
                 result.skipped.append(folder)
                 continue
             }
+            result.folders.insert(folder)
             for entry in entries {
                 let name = entry.lastPathComponent
                 if name.hasPrefix(".") { continue }
                 guard let v = try? entry.resourceValues(forKeys: Self.keys), v.isSymbolicLink != true else { continue }
                 let path = folder.hasSuffix("/") ? folder + name : folder + "/" + name
                 if v.isDirectory == true {
-                    if !Self.never.contains(name) && !name.hasSuffix(".photoslibrary") && v.isPackage != true { todo.append(path) }
+                    if !Self.never.contains(name) && !name.hasSuffix(".photoslibrary") && v.isPackage != true {
+                        result.dirs.insert(path)
+                        if !had.contains(path) { todo.append(path) }
+                    }
                     continue
                 }
                 guard v.isRegularFile == true, Metadata.suffixes.contains(entry.pathExtension.lowercased()) else { continue }
@@ -87,15 +92,29 @@ final class Scan: @unchecked Sendable {
 /// Tells when something inside the folders changes.
 final class FolderWatch {
     private var stream: FSEventStreamRef?
-    private let changed: @Sendable () -> Void
+    private let changed: @Sendable ([String]?) -> Void
 
-    init(_ paths: [String], changed: @escaping @Sendable () -> Void) {
-        self.changed = changed
+    init(_ paths: [String], changed: @escaping @Sendable ([String]?) -> Void) {
+        // The system tells real paths. A folder of the library may be reached through a link.
+        let real = paths.compactMap { p -> (String, String)? in
+            guard let r = realpath(p, nil) else { return nil }
+            defer { free(r) }
+            let s = String(cString: r)
+            return s == p ? nil : (s, p)
+        }
+        self.changed = { found in
+            changed(found?.map { f in
+                guard let (r, p) = real.first(where: { f == $0.0 || isUnder(f, $0.0) }) else { return f }
+                return p + f.dropFirst(r.count)
+            })
+        }
         guard !paths.isEmpty else { return }
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
-        stream = FSEventStreamCreate(nil, { _, info, _, _, _, _ in
-            Unmanaged<FolderWatch>.fromOpaque(info!).takeUnretainedValue().changed()
-        }, &context, paths as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1, FSEventStreamCreateFlags(kFSEventStreamCreateFlagWatchRoot))
+        stream = FSEventStreamCreate(nil, { _, info, count, paths, flags, _ in
+            let all = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] ?? [], unsure = FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged | kFSEventStreamEventFlagMount | kFSEventStreamEventFlagUnmount)
+            let lost = all.count != count || (0..<count).contains { flags[$0] & unsure != 0 }
+            Unmanaged<FolderWatch>.fromOpaque(info!).takeUnretainedValue().changed(lost ? nil : all.map { $0.count > 1 && $0.hasSuffix("/") ? String($0.dropLast()) : $0 })
+        }, &context, paths as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1, FSEventStreamCreateFlags(kFSEventStreamCreateFlagWatchRoot | kFSEventStreamCreateFlagUseCFTypes))
         if let stream { FSEventStreamSetDispatchQueue(stream, .main); FSEventStreamStart(stream) }
     }
     deinit { if let stream { FSEventStreamStop(stream); FSEventStreamInvalidate(stream); FSEventStreamRelease(stream) } }

@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UniformTypeIdentifiers
 
 /// The pictures, what is shown of them and where. Same behaviour as ../src/Library.cpp.
 @MainActor
@@ -84,11 +85,12 @@ final class Library: ObservableObject {
         do {
             let store = try Store(folder: data)
             self.store = store
-            all = try store.pictures()
-            roots = try store.roots()
-            albums = try store.albums()
-            inAlbum = try store.albumPictures()
-            starredFolders = try store.starredFolders()
+            // The app ended while a folder was being renamed. A disk that is not connected leaves it for the next time.
+            for (from, to) in try store.openMoves() {
+                if FileManager.default.fileExists(atPath: from) { try store.forgetMove(from) }
+                else if FileManager.default.fileExists(atPath: to) { try store.moveFolder(from, to); followRename(from, to) }
+            }
+            try read()
         } catch {
             problem = "\(error)"
             store = nil
@@ -101,6 +103,23 @@ final class Library: ObservableObject {
             let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd-HHmmss"
             try? FileManager.default.moveItem(at: text, to: data.appendingPathComponent("albums-before-\(f.string(from: Date())).json"))
         }
+        sortRows()
+        haystack = all.map(Self.searchText)
+        rootsChanged()
+        rescan()
+    }
+
+    private func read() throws {
+        guard let store else { return }
+        all = try store.pictures()
+        roots = try store.roots()
+        albums = try store.albums()
+        inAlbum = try store.albumPictures()
+        starredFolders = try store.starredFolders()
+        ownOrder = [:]
+    }
+    private func sortRows() {
+        byId = [:]; byPath = [:]; twinRows = []
         // Two rows of one picture, whose names look the same but are written with other signs: the one that is there, else the older one.
         for (i, p) in all.enumerated() {
             byId[p.id] = i
@@ -118,9 +137,6 @@ final class Library: ObservableObject {
                 if (try? store.setInAlbum(a, [to], true)) != nil { inAlbum[a]!.insert(to); inAlbum[a]!.remove(from); try? store.setInAlbum(a, [from], false) }
             }
         }
-        haystack = all.map(Self.searchText)
-        rootsChanged()
-        rescan()
     }
 
     // MARK: Asking
@@ -749,7 +765,12 @@ final class Library: ObservableObject {
         refresh()
         rebuildTrees()
     }
-    private func watchFolders() { watch = settings.autoLook ? FolderWatch(roots) { [weak self] in Task { @MainActor in self?.rescanSoon() } } : nil }
+    private func watchFolders() { watch = settings.autoLook ? FolderWatch(roots) { [weak self] folders in Task { @MainActor in
+        guard let self else { return }
+        // nil: the system lost count, or gives a path that is not in the library, as with a folder reached through a link
+        if let folders, folders.allSatisfy({ f in self.roots.contains { $0 == f || isUnder(f, $0) } }) { self.changed.formUnion(folders) } else { self.lookAtAll = true }
+        self.rescanSoon()
+    } } : nil }
     /// Network folders do not report what other computers change, so the folders are also read by the clock. A slow one less often.
     static var lookEvery = 300.0
     private var regular: Task<Void, Never>?, scanStart = Date()
@@ -762,11 +783,13 @@ final class Library: ObservableObject {
             if !Task.isCancelled { self?.rescan() }
         }
     }
+    private var lookAtAll = false
     private func rescanSoon() {
         rescanning?.cancel()
         rescanning = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(700))
-            if !Task.isCancelled { self?.rescan() }
+            guard !Task.isCancelled, let self else { return }
+            if self.lookAtAll { self.lookAtAll = false; self.rescan() } else { self.lookAtChanges() }
         }
     }
     func addFolder(_ url: URL) {
@@ -788,25 +811,201 @@ final class Library: ObservableObject {
         if scope.hasPrefix("folder:"), folder == path || isUnder(folder, path) { scope = "all" }
     }
 
+    // MARK: A new name for a folder
+
+    /// Pictures whose files have another path now, for the small ones on the disk. Called outside of the main thread.
+    struct Moved: Sendable { let was: Picture, path: String }
+    var onMoved: (@Sendable ([Moved]) -> Void)?
+    private var renaming: (from: String, to: String)?
+
+    private static func goodName(_ n: String) -> Bool {
+        // A scan leaves these out. A name as "Trip.app" makes a package of a folder.
+        !n.hasPrefix(".") && !n.contains { "/:\0".contains($0) } && !Scan.never.contains(n) && !n.hasSuffix(".photoslibrary")
+            && !((n as NSString).pathExtension.isEmpty == false && UTType(filenameExtension: (n as NSString).pathExtension, conformingTo: .directory)?.conforms(to: .package) == true)
+    }
+    /// nil when it worked. "there" when something has that name. Never writes over anything, also not over an empty folder.
+    nonisolated private static func moveOnDisk(_ from: String, _ to: String) -> String? {
+        var x = stat(), y = stat()
+        func same() -> Bool { lstat(from, &x) == 0 && lstat(to, &y) == 0 && x.st_dev == y.st_dev && x.st_ino == y.st_ino }     // only capitals differ
+        if renamex_np(from, to, UInt32(RENAME_EXCL)) == 0 { return nil }
+        var e = errno
+        if e == EEXIST && !same() { return "there" }
+        if e != EEXIST && e != ENOTSUP && e != EINVAL { return String(cString: strerror(e)) }
+        if lstat(to, &y) == 0 && !same() { return "there" }
+        if Darwin.rename(from, to) == 0 { return nil }
+        e = errno
+        return String(cString: strerror(e))
+    }
+    /// So that the row of the folder is seen.
+    func unfoldFolder(_ path: String) {
+        guard let root = roots.first(where: { $0 == path || isUnder(path, $0) }) else { return }
+        var up = path, open: Set<String> = [], all: Set<String> = ["folder:" + path]
+        while up != root { up = (up as NSString).deletingLastPathComponent; open.insert("folder:" + up); all.insert("folder:" + up) }
+        set { $0.flipped.formUnion(open); $0.hiddenSections.removeAll { all.contains($0) } }
+        rebuildTrees()
+    }
+    /// The folder itself on the disk. Stars, albums and small pictures stay.
+    func renameFolder(_ path: String, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines), old = (path as NSString).lastPathComponent
+        guard !n.isEmpty, renaming == nil, !n.utf8.elementsEqual(old.utf8), roots.contains(where: { $0 == path || isUnder(path, $0) }) else { return }
+        guard path != "/", Self.goodName(n) else { onNews?(.failed(tr("A folder cannot be named “%1”", n))); return }
+        guard !moving else { onNews?(.failed(tr("Files are being moved. Try again in a moment."))); return }
+        let up = (path as NSString).deletingLastPathComponent
+        renaming = (path, up.hasSuffix("/") ? up + n : up + "/" + n)
+        // What a scan already found comes with the old paths, so the scan ends first.
+        if let scan { again = again || whole; scan.stop = true } else { startRename() }
+    }
+    private func startRename() {
+        guard let (from, to) = renaming else { return }
+        guard write({ try $0.startMove(from, to) }) else { renaming = nil; if again { again = false; rescan() }; return }
+        soon?.cancel(); soon = nil
+        if guest == from || isUnder(guest, from) { guestTurn += 1 }
+        let files = all.filter { isUnder($0.path, from) }.map { Moved(was: $0, path: to + $0.path.dropFirst(from.count)) }, tell = onMoved
+        Thread.detachNewThread { [weak self] in
+            let problem = Self.moveOnDisk(from, to)
+            if problem == nil { tell?(files) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.finishRename(from, to, problem) } }
+        }
+    }
+    private func finishRename(_ from: String, _ to: String, _ problem: String?) {
+        renaming = nil
+        let name = (to as NSString).lastPathComponent
+        var done = false
+        if let problem {
+            try? store?.forgetMove(from)
+            onNews?(.failed(problem == "there" ? tr("“%1” is already there", name) : tr("The folder could not be renamed") + ": " + problem))
+        } else if !write({ try $0.moveFolder(from, to) }) {
+            if Self.moveOnDisk(to, from) == nil { try? store?.forgetMove(from) }     // else the next start puts it right
+        } else {
+            done = true
+            followRename(from, to)
+            reload { isUnder($0, from) ? to + $0.dropFirst(from.count) : $0 }
+            onNews?(.renamed(name))
+        }
+        if again { again = false; rescan() } else { start([done ? to : from], whole: false, quiet: true) }
+    }
+    /// What is remembered beside the index.
+    private func followRename(_ from: String, _ to: String) {
+        func moved(_ p: String) -> String { p == from || isUnder(p, from) ? to + p.dropFirst(from.count) : p }
+        func place(_ k: String) -> String { k.hasPrefix("folder:") ? "folder:" + moved(String(k.dropFirst(7))) : k }
+        set { $0.flipped = Set($0.flipped.map(place)); $0.hiddenSections = $0.hiddenSections.map(place); $0.start = place($0.start); $0.last = place($0.last) }
+        if !guest.isEmpty { guest = moved(guest) }
+        for i in undoing.indices { for k in undoing[i].indices { undoing[i][k].path = moved(undoing[i][k].path) } }
+        for i in refused.indices { refused[i].path = moved(refused[i].path) }
+        following = place(following ?? scope)
+    }
+    private var following: String?
+    /// Reads the index again and keeps the guests and what is selected.
+    private func reload(_ moved: (String) -> String) {
+        let guests = all.filter { $0.id < 0 }, seen = Dictionary(all.filter { $0.seen != 0 }.map { ($0.id, $0.seen) }, uniquingKeysWith: { a, _ in a })
+        do { try read() } catch { onError?("\(error)"); return }
+        for i in all.indices { all[i].seen = seen[all[i].id] ?? 0 }
+        sortRows()
+        self.guests = [:]
+        for var p in guests {
+            p.path = moved(p.path)
+            self.guests[p.path] = all.count
+            byId[p.id] = all.count
+            all.append(p)
+        }
+        haystack = all.map(Self.searchText)
+        let kept = selection.filter { byId[$0] != nil }     // some rows became one
+        rootsChanged()
+        if let f = following, f != scope { scope = f }
+        if kept != selection { selection = kept }
+        following = nil
+        exportAlbums()
+    }
+
+    /// Files that went away and came up under another path: moved or renamed by another program. They are known by size and time.
+    private func followMoves(_ gone: (String) -> Bool) -> Int {
+        struct Key: Hashable { let modified: Int, bytes: Int }
+        guard !young.isEmpty else { return 0 }
+        var lost: [Key: [Int]] = [:], found: [Key: [Int]] = [:]
+        for (i, p) in all.enumerated() where !p.missing && p.modified != 0 && p.bytes != 0 && young[p.id] != nil { found[Key(modified: p.modified, bytes: p.bytes), default: []].append(i) }
+        if found.isEmpty { return 0 }
+        for (i, p) in all.enumerated() where p.id > 0 && p.missing && !twinRows.contains(i) { let k = Key(modified: p.modified, bytes: p.bytes); if found[k] != nil { lost[k, default: []].append(i) } }
+        var pairs: [(Int, Int)] = []
+        // Two files that were there at the same time are two pictures.
+        func apart(_ a: Int, _ b: Int) -> Bool { all[a].seen < young[all[b].id]!.scan }
+        for (k, a) in lost {
+            var b = found[k]!, left: [Int] = []
+            // Several with the same size and time: the name decides, and when it does not, nothing is guessed.
+            for i in a {
+                let named = b.filter { all[$0].name == all[i].name && apart(i, $0) }
+                if named.count == 1, a.count(where: { all[$0].name == all[i].name }) == 1 { pairs.append((i, named[0])); b.removeAll { $0 == named[0] } } else { left.append(i) }
+            }
+            guard left.count == 1 else { continue }
+            // Under another name only what came just now: raw pictures of one series can have the same size and time.
+            b.removeAll { !apart(left[0], $0) || young[all[$0].id]!.when.timeIntervalSinceNow < -300 }
+            if b.count == 1, all[left[0]].kind == all[b[0]].kind, all[left[0]].taken == all[b[0]].taken { pairs.append((left[0], b[0])) }
+        }
+        if pairs.isEmpty { return 0 }
+
+        // A folder that moved as a whole takes its star, its place in the panel and the rules of smart albums along.
+        func up(_ f: String) -> String { (f as NSString).deletingLastPathComponent }
+        var folders: [String: Set<String>] = [:]
+        for (a, b) in pairs {
+            var from = all[a].folder, to = all[b].folder
+            while from != to, gone(from) {
+                folders[from, default: []].insert(to)
+                if (from as NSString).lastPathComponent != (to as NSString).lastPathComponent || up(from) == from || up(to) == to { break }
+                from = up(from); to = up(to)
+            }
+        }
+        var old: Set<String> = []       // folders that had pictures before
+        for p in all where p.id > 0 && young[p.id] == nil { var f = p.folder; while old.insert(f).inserted { f = up(f) } }
+        var moved: [(String, String)] = []
+        for f in folders.keys.sorted(by: { $0.utf8.count < $1.utf8.count }) {
+            guard let to = folders[f]!.first, folders[f]!.count == 1, !old.contains(to), !moved.contains(where: { isUnder(f, $0.0) }) else { continue }
+            moved.append((f, to))
+        }
+        let files = pairs.map { Moved(was: all[$0], path: all[$1].path) }, tell = onMoved
+        do { try store?.movePictures(pairs.map { (all[$0].id, all[$1]) }) } catch { return 0 }     // the next scan finds the same again
+        for (f, t) in moved { if (try? store?.moveFolder(f, t)) != nil { followRename(f, t) } }
+        if let tell { Thread.detachNewThread { tell(files) } }
+        reload { $0 }
+        scopeChanged.send()
+        return pairs.count
+    }
+    private var young: [Int: (scan: Int, when: Date)] = [:]     // pictures that came since the start
+    private var serial = 0                   // of the scan
+    private var changed: Set<String> = []    // folders that the system told of
+    private(set) var listed = 0              // folders that the last scan read, for the tests
+    /// Only the folders that the system told of. What is inside of them is read when it was not there before.
+    private func lookAtChanges() {
+        guard scan == nil, renaming == nil else { return }      // looked at when that is done
+        let folders = changed.filter { f in roots.contains { $0 == f || isUnder(f, $0) } }
+        changed = []
+        if !folders.isEmpty { start(Array(folders), whole: false, quiet: true, changes: true) }
+    }
+
     func rescan() {
-        guard scan == nil else { again = true; return }
+        guard scan == nil, renaming == nil else { again = true; return }
+        changed = []
         if !roots.isEmpty { start(roots, whole: true) }
     }
     /// Only this folder and what is inside. Tells how many new pictures it found.
     func scanFolder(_ path: String) {
         guard roots.contains(where: { $0 == path || isUnder(path, $0) }) else { return }
+        if renaming != nil { return }     // all is read after it
         if scan == nil { start([path], whole: false) } else if !toScan.contains(path) { toScan.append(path) }
     }
     private var triedAgain = false      // pictures that could not be read, once in a run
     private var toScan: [String] = [], fresh = 0, whole = true      // folders that wait for the scan that runs; pictures that this scan brought
-    private func start(_ folders: [String], whole: Bool) {
+    private var quiet = false       // nobody asked for the scan, so its result needs no words
+    private func start(_ folders: [String], whole: Bool, quiet: Bool = false, changes: Bool = false) {
         guard store != nil else { return }
+        self.quiet = quiet
+        var had: Set<String> = []       // folders inside that are known and need no look
+        if changes { for p in all where p.id > 0 && !p.missing { var f = p.folder; while had.insert(f).inserted { f = (f as NSString).deletingLastPathComponent } } }
         self.whole = whole
         fresh = 0
         let s = Scan(roots: folders, known: Dictionary(byPath.map { (all[$1].path, Scan.Known(id: all[$1].id, modified: all[$1].modified, bytes: all[$1].bytes, created: all[$1].created, read: all[$1].readable)) }, uniquingKeysWith: { a, _ in a }),
-                     again: !whole || !triedAgain, reader: reader)
+                     again: whole ? !triedAgain : !changes, had: had, reader: reader)
         if whole { triedAgain = true }
         scan = s
+        serial += 1
         if whole { scanStart = Date() }     // one folder says nothing about the time that all take
         scanning = true
         scanned = 0
@@ -820,7 +1019,7 @@ final class Library: ObservableObject {
     // MARK: A picture opened from the system
 
     /// What the window has to tell or to show.
-    enum News: Equatable { case opened(Int), trashed(Int, Bool), cannotTrash(Int, String), deleted(Int), restored(Int?, Int), failed(String), scanned(String, Int, Bool) }
+    enum News: Equatable { case opened(Int), trashed(Int, Bool), cannotTrash(Int, String), deleted(Int), restored(Int?, Int), failed(String), renamed(String), scanned(String, Int, Bool) }
     var onNews: ((News) -> Void)?
 
     /// A folder opened from the system: its pictures can be seen, but they are not in the library. They have negative ids.
@@ -956,6 +1155,7 @@ final class Library: ObservableObject {
     private func remove(_ files: [Gone], forever: Bool) {
         let files = files.filter { !busy.contains($0.path) }
         guard !files.isEmpty else { return }
+        if renaming != nil { onNews?(.failed(tr("Files are being moved. Try again in a moment."))); return }
         busy.formUnion(files.map(\.path))
         if moving { queue.append((files, forever)); return }
         moving = true
@@ -997,7 +1197,7 @@ final class Library: ObservableObject {
     }
     /// Brings the last ones back from the Trash.
     func undo() {
-        guard !moving, let files = undoing.popLast() else { return }
+        guard !moving, renaming == nil, let files = undoing.popLast() else { return }
         moving = true
         Thread.detachNewThread { [weak self] in
             var back: [Int] = [], lost = ""
@@ -1028,7 +1228,8 @@ final class Library: ObservableObject {
         batch.removeAll { p in byPath[p.path].map { !all[$0].path.utf8.elementsEqual(p.path.utf8) } ?? false }
         if batch.isEmpty { return }
         guard writeBatch(&batch) else { scan?.stop = true; return }
-        for p in batch {
+        for var p in batch {
+            p.seen = serial
             if let i = byPath[p.path] {
                 all[i] = p
                 byId[p.id] = i
@@ -1036,6 +1237,7 @@ final class Library: ObservableObject {
             } else {
                 byPath[p.path] = all.count
                 byId[p.id] = all.count
+                young[p.id] = (serial, Date())
                 all.append(p)
                 haystack.append(Self.searchText(p))
                 inRoots.append(roots.contains { isUnder(p.path, $0) })
@@ -1064,11 +1266,22 @@ final class Library: ObservableObject {
 
     private func finish(_ s: Scan, _ result: Scan.Result) {
         if !s.stop {
-            var gone: [Int] = [], back: [Int] = []
+            var gone: [Int] = [], back: [Int] = [], states: [String: Int] = [:]
+            // 1: the scan listed the folder, -1: it is not there any more, 0: nobody knows, as with a disk that is not connected.
+            func state(_ f: String) -> Int {
+                if result.folders.contains(f) { return 1 }
+                if let s = states[f] { return s }
+                let up = (f as NSString).deletingLastPathComponent, s = up == f || up.isEmpty ? 0 : state(up), mine = s == 1 ? (result.dirs.contains(f) ? 0 : -1) : s
+                states[f] = mine
+                return mine
+            }
             for i in all.indices {
                 let p = all[i]
-                guard p.id > 0, !twinRows.contains(i), !touched.contains(p.path), s.roots.contains(where: { isUnder(p.path, $0) }), !result.skipped.contains(where: { isUnder(p.path, $0) }) else { continue }
-                let missing = !result.seen.contains(p.path)
+                guard p.id > 0, !twinRows.contains(i), !touched.contains(p.path) else { continue }
+                let there = state(p.folder)
+                if there == 0 { continue }
+                let missing = there < 0 || !result.seen.contains(p.path)
+                if !missing { all[i].seen = serial }
                 if missing == p.missing { continue }
                 all[i].missing = missing
                 if missing { gone.append(p.id) } else { back.append(p.id) }
@@ -1084,12 +1297,16 @@ final class Library: ObservableObject {
                 refresh()
                 rebuildTrees()
             }
+            fresh -= followMoves { f in let s = state(f); return s < 0 || (s == 0 && !FileManager.default.fileExists(atPath: f)) }
+            listed = result.folders.count
         }
-        if !touched.isEmpty { touched = []; again = true }
+        for p in touched { changed.insert((p as NSString).deletingLastPathComponent) }
+        touched = []
         scan = nil
         scanning = false
-        if whole { lookLater() } else if !s.stop, let f = s.roots.first { onNews?(.scanned((f as NSString).lastPathComponent, fresh, !result.skipped.contains(f))) }
-        if !toScan.isEmpty { start([toScan.removeFirst()], whole: false) } else if again { again = false; rescan() }
+        if renaming != nil { toScan = []; startRename(); return }
+        if whole { lookLater() } else if !s.stop, !quiet, let f = s.roots.first { onNews?(.scanned((f as NSString).lastPathComponent, fresh, !result.skipped.contains(f))) }
+        if !toScan.isEmpty { start([toScan.removeFirst()], whole: false) } else if again { again = false; rescan() } else if !changed.isEmpty { lookAtChanges() }
     }
 }
 

@@ -126,6 +126,21 @@ QImage Dragged::requestImage(const QString &id, QSize *size, const QSize &)
     return image;
 }
 
+void Thumbnails::follow(const QString &folder, const QString &from, const QString &to, qint64 modified)
+{
+    for (const int pixels : sizes) {
+        const auto file = [&](const QString &path) {
+            const QByteArray key = QCryptographicHash::hash(("1/" + url(false, pixels, modified, path).section(u'/', 3)).toUtf8(), QCryptographicHash::Sha1).toHex();
+            return folder + u'/' + QLatin1StringView(key.first(2)) + u'/' + QLatin1StringView(key);
+        };
+        const QString old = file(from), now = file(to);
+        if (!QFile::exists(old)) continue;
+        QDir().mkpath(QFileInfo(now).path());
+        QFile::remove(now);
+        QFile::rename(old, now);
+    }
+}
+
 void Thumbnails::prune(const QString &folder, qint64 limit)
 {
     std::vector<QFileInfo> files;

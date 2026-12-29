@@ -26,6 +26,7 @@ struct Picture {
     bool starred = false;
     bool missing = false;
     bool shut = false;     // the file did not open; not kept
+    int seen = 0;       // the last scan of this run that found the file; not kept
 
     double aspect() const { return width > 0 && height > 0 ? double(width) / height : 1.0; }
     QString name() const { return path.section(QLatin1Char('/'), -1); }

@@ -32,6 +32,25 @@ final class Thumbs: @unchecked Sendable {
 
     /// Few sizes, so that a small change of the tile size does not decode everything again.
     static func step(_ pixels: Double) -> Int { pixels <= 340 ? 320 : pixels <= 700 ? 640 : 1280 }
+    private func file(_ key: String) -> URL {
+        let name = Insecure.SHA1.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        return folder.appendingPathComponent(String(name.prefix(2))).appendingPathComponent(name)
+    }
+    /// The small pictures of files that have another path now.
+    func follow(_ moved: [Library.Moved]) {
+        let fm = FileManager.default
+        for m in moved {
+            var p = m.was
+            p.path = m.path
+            for pixels in [320, 640, 1280] {
+                let old = file(key(m.was, pixels)), now = file(key(p, pixels))
+                guard fm.fileExists(atPath: old.path) else { continue }
+                try? fm.createDirectory(at: now.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? fm.removeItem(at: now)
+                try? fm.moveItem(at: old, to: now)
+            }
+        }
+    }
     private func key(_ p: Picture, _ pixels: Int) -> String { "\(pixels)/\(p.modified)/\(p.bytes)/\(p.path)" }
 
     func cached(_ p: Picture, _ pixels: Int, large: Bool = false) -> CGImage? { (large ? big : small).object(forKey: key(p, pixels) as NSString) }
@@ -66,8 +85,7 @@ final class Thumbs: @unchecked Sendable {
 
     private func make(_ job: Job) -> CGImage? {
         if job.large { return reader.image(job.path, pixels: job.pixels, large: true) }
-        let name = Insecure.SHA1.hash(data: Data(job.key.utf8)).map { String(format: "%02x", $0) }.joined()
-        let file = folder.appendingPathComponent(String(name.prefix(2))).appendingPathComponent(name)
+        let file = file(job.key)
         // Only files this app wrote itself, so they are read here and not in the service.
         if let s = CGImageSourceCreateWithURL(file as CFURL, nil), let i = CGImageSourceCreateImageAtIndex(s, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) { return i }
         guard let image = reader.image(job.path, pixels: job.pixels, large: false) else { return nil }

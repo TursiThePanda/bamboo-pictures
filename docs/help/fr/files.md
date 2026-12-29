@@ -13,6 +13,10 @@
 - **Afficher dans le dossier** (**Afficher dans le Finder** sur le Mac) ouvre le dossier du fichier.
 - **Copier le chemin** copie l’emplacement du fichier sous forme de texte.
 
+## Renommer un dossier
+
+Pour renommer un dossier, faites un clic droit et choisissez **Renommer…**. Le dossier sur le disque change de nom aussi. Les étoiles et les albums restent, et rien de ce qui porte déjà ce nom n’est remplacé. Si vous renommez ou déplacez des images dans un autre programme, l’application les retrouve d’après leur taille et leur date.
+
 ## Retirer un dossier
 
 **Retirer de la bibliothèque** dans le menu d’un dossier le retire seulement de l’app. Les fichiers restent ; étoiles et albums reviennent si vous ajoutez de nouveau le dossier.

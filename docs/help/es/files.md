@@ -13,6 +13,10 @@
 - **Mostrar en la carpeta** (**Mostrar en el Finder** en el Mac) abre la carpeta del archivo.
 - **Copiar ruta** copia la ubicación del archivo como texto.
 
+## Cambiar el nombre de una carpeta
+
+Para cambiar el nombre de una carpeta, haga clic derecho y elija **Cambiar nombre…**. La carpeta del disco también cambia de nombre. Las estrellas y los álbumes se conservan y no se sobrescribe nada que ya tenga ese nombre. Si cambia el nombre de las imágenes o las mueve en otro programa, la aplicación las vuelve a encontrar por su tamaño y su hora.
+
 ## Quitar una carpeta
 
 **Quitar de la biblioteca** en el menú de una carpeta la quita solo de la app. Los archivos se quedan, y las estrellas y los álbumes vuelven al añadirla de nuevo.

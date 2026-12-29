@@ -82,7 +82,20 @@ final class WindowTest {
             check(bare(m.menu(for: 0)).isEmpty && bare(folder).isEmpty && folder.items.count > 8, "every item has an icon: \(bare(m.menu(for: 0)) + bare(folder))"); l.deleteAlbum(id)
         }
         await until("ready") { !l.scanning }; scanItem?.run(); await until("one folder is scanned") { m.state.note.hasPrefix("No new pictures in") }
-        l.setMode(.tiles); l.setGroup(.folder); check(l.layout.headings.count > 1, "groups by folder"); await picture("tiles-folder"); l.setGroup(.none)
+        l.setMode(.tiles); l.setGroup(.folder); check(l.layout.headings.count > 1, "groups by folder"); await picture("tiles-folder")
+        do { // the title of a group stays at the top until the next one comes
+            let g = m.gallery, size = l.input.size; l.setTileSize(2.4); await wait(0.2)
+            func scroll(_ y: Double) async { g.pane.contentView.scroll(to: CGPoint(x: 0, y: y)); await wait(0.1) }
+            func said() -> String { g.sticky.title.string as? String ?? "" }
+            await scroll(0); let h = l.layout.headings; check(g.sticky.isHidden, "at the start each title is in its place")
+            await scroll(h[0].pos + 60); check(!g.sticky.isHidden && g.sticky.frame.minY == 0 && said() == l.headingTitle(h[0]), "the title stays: \(said())"); await picture("sticky")
+            check(g.sticky.title.superlayer!.convert(g.sticky.title.frame.origin, to: g.sticky.layer!).y == (g.sticky.layer!.contentsAreFlipped() ? 8 : 4) && g.sticky.title.superlayer!.contentsAreFlipped(), "the title stands where the usual one does")
+            let under = CGPoint(x: 200, y: g.pane.contentView.bounds.minY + 16); check(g.canvas.index(at: under) == nil && l.layout.index(at: under) != nil, "a click on it does not reach the picture under it")
+            await scroll(h[1].pos - 8 - 16); check(g.sticky.frame.minY == -16 && said() == l.headingTitle(h[0]), "the next one pushes it: \(g.sticky.frame)"); await picture("sticky-push")
+            await scroll(h[1].pos); check(g.sticky.frame.minY == 0 && said() == l.headingTitle(h[1]), "and takes its place: \(said())")
+            g.reveal(0, centre: false); await wait(0.1); check(!g.canvas.isHidden && l.layout.rects[0].minY >= g.pane.contentView.bounds.minY + (g.sticky.isHidden ? 0 : g.sticky.frame.maxY), "the arrow keys do not hide a picture under it")
+            l.setGroup(.none); await scroll(200); check(g.sticky.isHidden, "without groups there is none"); await scroll(0); l.setTileSize(size)
+        }
         do {    // hiding a part of the panel
             l.hideSection("albums", true); m.state.hiddenOpen = true; check(l.settings.hiddenSections == ["albums"], "the albums are hidden"); l.hideSection("folders", true); await picture("panel-hidden")
             l.hideSection("folders", false); let k = l.folderRows[0].key; PlaceMenu.items(k, l, m.state).compactMap { $0 }.first { $0.title == "Hide" }?.run()
@@ -387,6 +400,21 @@ final class WindowTest {
         c.undo(nil); await until("Undo brings them back") { l.count == 5 }; check(l.index(of: kept).flatMap { l.picture($0) }?.starred == true, "with the star"); await wait(0.2)
         check(try! fm.contentsOfDirectory(atPath: own.path).count == 5, "the files are back too")
         l.star(l.index(of: kept))
+        do { // a folder gets a new name in the panel, only with Enter, and its small pictures move along
+            let path = l.folderRows[0].path, name = (path as NSString).lastPathComponent, up = (path as NSString).deletingLastPathComponent, total = l.total
+            func rename() { PlaceMenu.items("folder:" + l.folderRows[0].path, l, m.state).compactMap { $0 }.first { $0.title == "Rename…" }?.run() }
+            rename(); await wait(0.4); check(m.state.naming?.folder == path && m.state.naming?.text == name && m.window.firstResponder is NSTextView, "the name is in a field"); await picture("rename-folder")
+            m.state.naming?.text = "Not This"; m.window.makeFirstResponder(c); await wait(0.4); check(m.state.naming == nil && l.folderRows[0].path == path, "leaving the field changes nothing")
+            rename(); await wait(0.3); m.state.naming?.text = "Other Name"; key("\r", 36); await until("it is renamed") { l.folderRows.first?.path == up + "/Other Name" && !l.scanning }
+            do { // a small picture is found under the new path without the file
+                let p = l.picture(0)!; var q = p, got = false, asked = false; q.path = "/nowhere/" + p.name
+                _ = m.thumbs.load(p, 320) { asked = $0 != nil }; await until("a small picture") { asked }
+                m.thumbs.follow([.init(was: p, path: q.path)]); _ = m.thumbs.load(q, 320) { got = $0 != nil }; await until("it moves along") { got }
+                m.thumbs.follow([.init(was: q, path: p.path)])
+            }
+            check(l.total == total && m.state.note.contains("Other Name"), "and it is said: \(m.state.note)")
+            l.renameFolder(up + "/Other Name", name); await until("and back") { l.folderRows.first?.path == path && !l.scanning }; check(l.total == total, "with all pictures"); m.window.makeFirstResponder(c); await wait(0.3)
+        }
         do { // the menu stays with its picture when the order changes under it
             let menu = m.menu(for: 1), id = l.picture(1)!.id, item = menu.items.first { $0.title == "Add or Remove Star" }!, was = l.settings.ascending, stars = l.starredCount
             l.setAscending(!was); check(l.index(of: id) != 1, "the order changed")

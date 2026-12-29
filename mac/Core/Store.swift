@@ -42,6 +42,7 @@ final class Store {
         try run("CREATE TABLE IF NOT EXISTS starred_folders(path TEXT PRIMARY KEY)")
         // The number of a deleted album is never given to another one: a rule or the start of the app may still name it.
         try run("CREATE TABLE IF NOT EXISTS last_ids(name TEXT PRIMARY KEY, id INTEGER NOT NULL)")
+        try run("CREATE TABLE IF NOT EXISTS moves(old TEXT PRIMARY KEY, new TEXT NOT NULL)")
     }
 
     deinit { sqlite3_close_v2(db) }
@@ -160,6 +161,65 @@ final class Store {
             }
         }
         pictures = done
+    }
+
+    // MARK: Folders and pictures under another path
+
+    /// A folder that is being renamed on the disk is written down first, so that the app can end in the middle of it.
+    func startMove(_ from: String, _ to: String) throws { try run("INSERT OR REPLACE INTO moves(old, new) VALUES(?, ?)", [.text(from), .text(to)]) }
+    func forgetMove(_ from: String) throws { try run("DELETE FROM moves WHERE old=?", [.text(from)]) }
+    func openMoves() throws -> [(String, String)] {
+        var out: [(String, String)] = []
+        try rows("SELECT old, new FROM moves") { out.append(($0.text(0), $0.text(1))) }
+        return out
+    }
+
+    private func change(_ work: () throws -> Void) throws {
+        try run("BEGIN IMMEDIATE")
+        do { try work(); try run("COMMIT") } catch { try? run("ROLLBACK"); throw error }
+    }
+    private func clearTwins() throws { try run("CREATE TEMP TABLE IF NOT EXISTS twins(mine INTEGER, other INTEGER)"); try run("DELETE FROM twins") }
+    /// What the other row was given goes to mine, and the other one goes.
+    private func joinTwins() throws {
+        for sql in [
+            "UPDATE pictures SET starred=1 WHERE id IN (SELECT t.mine FROM twins t JOIN pictures o ON o.id = t.other WHERE o.starred)",
+            "INSERT OR IGNORE INTO album_pictures(album, picture) SELECT a.album, t.mine FROM album_pictures a JOIN twins t ON t.other = a.picture",
+            "INSERT OR IGNORE INTO album_order(album, picture, pos) SELECT a.album, t.mine, a.pos FROM album_order a JOIN twins t ON t.other = a.picture",
+            "UPDATE albums SET cover = (SELECT mine FROM twins WHERE other = cover) WHERE cover IN (SELECT other FROM twins)",
+            "DELETE FROM pictures WHERE id IN (SELECT other FROM twins)",
+        ] { try run(sql) }
+    }
+    /// Everything that knows the folder or something in it by its path. Ids stay, and with them stars, albums and covers.
+    func moveFolder(_ from: String, _ to: String) throws {
+        let inside = Value.text(from + "/"), out = Value.text(to + "/")
+        try change {
+            // Rows that are left at the new place, as when the folder had that name before: they are the same pictures.
+            try clearTwins()
+            try run("INSERT INTO twins SELECT p.id, o.id FROM pictures p JOIN pictures o ON o.path = ? || substr(p.path, length(?) + 1) WHERE substr(p.path, 1, length(?)) = ?", [out, inside, inside, inside])
+            try joinTwins()
+            try run("UPDATE pictures SET path = ? || substr(path, length(?) + 1) WHERE substr(path, 1, length(?)) = ?", [out, inside, inside, inside])
+            for table in ["roots", "starred_folders"] {
+                try run("UPDATE OR REPLACE \(table) SET path = ? WHERE path = ?", [.text(to), .text(from)])
+                try run("UPDATE OR REPLACE \(table) SET path = ? || substr(path, length(?) + 1) WHERE substr(path, 1, length(?)) = ?", [out, inside, inside, inside])
+            }
+            for a in try albums() {
+                guard var rule = a.rule, rule.within.hasPrefix("folder:") else { continue }
+                let folder = String(rule.within.dropFirst(7))
+                guard folder == from || folder.hasPrefix(from + "/") else { continue }
+                rule.within = "folder:" + to + folder.dropFirst(from.count)
+                try setRule(a.id, rule)
+            }
+            try forgetMove(from)
+        }
+    }
+    /// Pictures found again under another path: the id they had, and the row that a scan made for the new path.
+    func movePictures(_ moved: [(id: Int, now: Picture)]) throws {
+        try change {
+            try clearTwins()
+            for m in moved { try run("INSERT INTO twins(mine, other) VALUES(?, ?)", [.int(m.id), .int(m.now.id)]) }
+            try joinTwins()
+            for m in moved { try run("UPDATE pictures SET path=?, created=?, missing=0 WHERE id=?", [.text(m.now.path), .int(m.now.created), .int(m.id)]) }
+        }
     }
 
     private func each(_ sql: String, _ front: [Value], _ ids: some Collection<Int>) throws {

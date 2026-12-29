@@ -321,6 +321,11 @@
   "Week": "Týden",
   "Window": "Okno",
   "Year": "Rok",
-  "Zoom": "Zoom"
+  "Zoom": "Zoom",
+  "A folder cannot be named “%1”": "Složka se nemůže jmenovat „%1“",
+  "Files are being moved. Try again in a moment.": "Soubory se právě přesouvají. Zkuste to za chvíli.",
+  "Renamed to %1": "Přejmenováno na %1",
+  "The folder could not be renamed": "Složku se nepodařilo přejmenovat",
+  "“%1” is already there": "„%1“ už tam je"
  }
 }
