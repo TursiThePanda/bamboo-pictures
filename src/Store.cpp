@@ -1,11 +1,14 @@
 #include "Store.h"
+#include <algorithm>
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QFileInfo>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QUuid>
 #include <QVariant>
+#include <utility>
 
 Store::~Store()
 {
@@ -20,30 +23,56 @@ bool Store::run(const QString &sql, const QVariantList &values)
     QSqlQuery q(m_db);
     q.prepare(sql);
     for (const QVariant &v : values) q.addBindValue(v);
-    if (q.exec()) return true;
-    qWarning("index: %s", qPrintable(q.lastError().text()));
+    return q.exec() || fail(q.lastError());
+}
+
+bool Store::fail(const QSqlError &e)
+{
+    m_error = e.text().trimmed();
+    if (m_error.isEmpty()) m_error = QStringLiteral("unknown error");
+    qWarning("index: %s", qPrintable(m_error));
     return false;
 }
 
+// All of it or nothing.
+bool Store::change(const std::function<bool()> &work)
+{
+    if (!m_db.transaction()) return fail(m_db.lastError());
+    if (work() && (m_db.commit() || fail(m_db.lastError()))) return true;
+    m_db.rollback();
+    return false;
+}
+
+QString Store::takeError() { return std::exchange(m_error, QString()); }
+
+// A store that cannot be used is closed again, so that nothing is written into a damaged or newer one.
 bool Store::open(const QString &folder, QString *error)
 {
+    m_error.clear();
+    if (prepare(folder)) { m_error.clear(); return true; }
+    if (error) *error = m_error.isEmpty() ? QStringLiteral("unknown error") : m_error;
+    m_error.clear();
+    m_db.close();
+    return false;
+}
+
+bool Store::prepare(const QString &folder)
+{
     QDir().mkpath(folder);
+    m_made = !QFileInfo::exists(folder + QStringLiteral("/library.sqlite"));
     m_name = QUuid::createUuid().toString();
     m_db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_name);
     m_db.setDatabaseName(folder + QStringLiteral("/library.sqlite"));
-    if (!m_db.open()) {
-        if (error) *error = m_db.lastError().text();
-        return false;
-    }
+    if (!m_db.open()) return fail(m_db.lastError());
     run("PRAGMA journal_mode=WAL");
     run("PRAGMA synchronous=NORMAL");
     run("PRAGMA foreign_keys=ON");
     QSqlQuery v(m_db);
-    v.exec("PRAGMA user_version");
+    if (!v.exec("PRAGMA user_version")) return fail(v.lastError());
     const int version = v.next() ? v.value(0).toInt() : 0;
     v.finish();
     if (version > 1) {
-        if (error) *error = QStringLiteral("The library was made by a newer Bamboo Pictures.");
+        m_error = QStringLiteral("The library was made by a newer Bamboo Pictures.");
         return false;
     }
     const bool ok = run("CREATE TABLE IF NOT EXISTS roots(path TEXT PRIMARY KEY)")
@@ -53,7 +82,7 @@ bool Store::open(const QString &folder, QString *error)
         && run("CREATE TABLE IF NOT EXISTS albums(id INTEGER PRIMARY KEY, parent INTEGER REFERENCES albums(id) ON DELETE CASCADE, name TEXT NOT NULL)")
         && run("CREATE TABLE IF NOT EXISTS album_pictures(album INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,"
                " picture INTEGER NOT NULL REFERENCES pictures(id) ON DELETE CASCADE, PRIMARY KEY(album, picture)) WITHOUT ROWID")
-        && run("PRAGMA user_version=1");
+        && (version == 1 || run("PRAGMA user_version=1"));
     // Came later than the first tables. An older version of the program does not mind it.
     QSqlQuery c("SELECT 1 FROM pragma_table_info('pictures') WHERE name='created'", m_db);
     if (ok && !c.next()) run("ALTER TABLE pictures ADD COLUMN created INTEGER NOT NULL DEFAULT 0");
@@ -64,9 +93,8 @@ bool Store::open(const QString &folder, QString *error)
     // The order also holds pictures of the albums inside and of smart albums, so it is not a part of album_pictures.
     if (ok) run("CREATE TABLE IF NOT EXISTS album_order(album INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,"
                 " picture INTEGER NOT NULL REFERENCES pictures(id) ON DELETE CASCADE, pos INTEGER NOT NULL, PRIMARY KEY(album, picture)) WITHOUT ROWID");
-    if (ok) run("CREATE TABLE IF NOT EXISTS starred_folders(path TEXT PRIMARY KEY)");
-    if (!ok && error) *error = m_db.lastError().text();
-    return ok;
+    // The number of a deleted album is never given to another one: a rule or the start of the program may still name it.
+    return ok && run("CREATE TABLE IF NOT EXISTS starred_folders(path TEXT PRIMARY KEY)") && run("CREATE TABLE IF NOT EXISTS last_ids(name TEXT PRIMARY KEY, id INTEGER NOT NULL)");
 }
 
 std::vector<Picture> Store::pictures()
@@ -74,7 +102,7 @@ std::vector<Picture> Store::pictures()
     std::vector<Picture> out;
     QSqlQuery q(m_db);
     q.setForwardOnly(true);
-    q.exec("SELECT id, path, camera, modified, bytes, width, height, taken, from_file, starred, missing, created FROM pictures");
+    if (!q.exec("SELECT id, path, camera, modified, bytes, width, height, taken, from_file, starred, missing, created FROM pictures")) fail(q.lastError());
     while (q.next()) {
         Picture p;
         p.id = q.value(0).toInt();
@@ -91,6 +119,7 @@ std::vector<Picture> Store::pictures()
         p.created = q.value(11).toLongLong();
         out.push_back(std::move(p));
     }
+    if (q.lastError().isValid()) fail(q.lastError());
     return out;
 }
 
@@ -99,6 +128,7 @@ QStringList Store::roots()
     QStringList out;
     QSqlQuery q("SELECT path FROM roots ORDER BY path COLLATE NOCASE", m_db);
     while (q.next()) out << q.value(0).toString();
+    if (q.lastError().isValid()) fail(q.lastError());
     return out;
 }
 
@@ -115,6 +145,7 @@ std::vector<Album> Store::albums()
         }
         out.push_back(std::move(a));
     }
+    if (q.lastError().isValid()) fail(q.lastError());
     return out;
 }
 
@@ -123,6 +154,7 @@ QHash<int, QSet<int>> Store::albumPictures()
     QHash<int, QSet<int>> out;
     QSqlQuery q("SELECT album, picture FROM album_pictures", m_db);
     while (q.next()) out[q.value(0).toInt()].insert(q.value(1).toInt());
+    if (q.lastError().isValid()) fail(q.lastError());
     return out;
 }
 
@@ -134,128 +166,117 @@ std::vector<int> Store::order(int album)
     q.addBindValue(album);
     q.exec();
     while (q.next()) out.push_back(q.value(0).toInt());
+    if (q.lastError().isValid()) fail(q.lastError());
     return out;
 }
 
 QSet<QString> Store::starredFolders()
 {
     QSet<QString> out;
-    for (QSqlQuery q("SELECT path FROM starred_folders", m_db); q.next();) out << q.value(0).toString();
+    QSqlQuery q("SELECT path FROM starred_folders", m_db);
+    while (q.next()) out << q.value(0).toString();
+    if (q.lastError().isValid()) fail(q.lastError());
     return out;
 }
 
-void Store::setRule(int album, const QVariantMap &rule) { run("UPDATE albums SET rule=? WHERE id=?", {QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(rule)).toJson(QJsonDocument::Compact)), album}); }
-void Store::setCover(int album, int picture) { run("UPDATE albums SET cover=? WHERE id=?", {picture, album}); }
-void Store::setAlbumStarred(int album, bool on) { run("UPDATE albums SET starred=? WHERE id=?", {int(on), album}); }
-void Store::setFolderStarred(const QString &path, bool on) { run(on ? "INSERT OR IGNORE INTO starred_folders(path) VALUES(?)" : "DELETE FROM starred_folders WHERE path=?", {path}); }
-void Store::setOwnOrder(int album, bool on) { run("UPDATE albums SET own_order=? WHERE id=?", {int(on), album}); }
-void Store::setOrder(int album, const std::vector<int> &pictures)
+bool Store::setRule(int album, const QVariantMap &rule) { return run("UPDATE albums SET rule=? WHERE id=?", {QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(rule)).toJson(QJsonDocument::Compact)), album}); }
+bool Store::setCover(int album, int picture) { return run("UPDATE albums SET cover=? WHERE id=?", {picture, album}); }
+bool Store::setAlbumStarred(int album, bool on) { return run("UPDATE albums SET starred=? WHERE id=?", {int(on), album}); }
+bool Store::setFolderStarred(const QString &path, bool on) { return run(on ? "INSERT OR IGNORE INTO starred_folders(path) VALUES(?)" : "DELETE FROM starred_folders WHERE path=?", {path}); }
+bool Store::setOwnOrder(int album, bool on) { return run("UPDATE albums SET own_order=? WHERE id=?", {int(on), album}); }
+bool Store::setRoot(const QString &path, bool on) { return run(on ? "INSERT OR IGNORE INTO roots(path) VALUES(?)" : "DELETE FROM roots WHERE path=?", {path}); }
+bool Store::renameAlbum(int id, const QString &name) { return run("UPDATE albums SET name=? WHERE id=?", {name, id}); }
+
+bool Store::each(const QString &sql, const QList<QVariantList> &rows)
 {
-    m_db.transaction();
-    run("DELETE FROM album_order WHERE album=?", {album});
     QSqlQuery q(m_db);
-    q.prepare("INSERT INTO album_order(album, picture, pos) VALUES(?,?,?)");
-    for (int i = 0; i < int(pictures.size()); ++i) {
-        q.bindValue(0, album);
-        q.bindValue(1, pictures[i]);
-        q.bindValue(2, i);
-        if (!q.exec()) qWarning("index: %s", qPrintable(q.lastError().text()));
+    if (!q.prepare(sql)) return fail(q.lastError());
+    for (const QVariantList &row : rows) {
+        for (int i = 0; i < row.size(); ++i) q.bindValue(i, row[i]);
+        if (!q.exec()) return fail(q.lastError());
     }
-    run("UPDATE albums SET own_order=1 WHERE id=?", {album});
-    m_db.commit();
+    return true;
 }
 
-void Store::setRoot(const QString &path, bool on)
+bool Store::setOrder(int album, const std::vector<int> &pictures)
 {
-    QSqlQuery q(m_db);
-    q.prepare(on ? "INSERT OR IGNORE INTO roots(path) VALUES(?)" : "DELETE FROM roots WHERE path=?");
-    q.addBindValue(path);
-    q.exec();
+    QList<QVariantList> rows;
+    for (int i = 0; i < int(pictures.size()); ++i) rows << QVariantList{album, pictures[i], i};
+    return change([&] {
+        return run("DELETE FROM album_order WHERE album=?", {album}) && each("INSERT INTO album_order(album, picture, pos) VALUES(?,?,?)", rows)
+            && run("UPDATE albums SET own_order=1 WHERE id=?", {album});
+    });
 }
 
-void Store::save(std::vector<Picture> &pictures)
+bool Store::save(std::vector<Picture> &pictures)
 {
-    m_db.transaction();
-    QSqlQuery q(m_db);
-    // An existing row keeps its id, star and albums.
-    q.prepare("INSERT INTO pictures(path, camera, modified, bytes, width, height, taken, from_file, created) VALUES(?,?,?,?,?,?,?,?,?)"
-              " ON CONFLICT(path) DO UPDATE SET camera=excluded.camera, modified=excluded.modified, bytes=excluded.bytes,"
-              " width=excluded.width, height=excluded.height, taken=excluded.taken, from_file=excluded.from_file, created=excluded.created, missing=0"
-              " RETURNING id, starred");
-    for (Picture &p : pictures) {
-        q.bindValue(0, p.path);
-        q.bindValue(1, p.camera);
-        q.bindValue(2, p.modified);
-        q.bindValue(3, p.bytes);
-        q.bindValue(4, p.width);
-        q.bindValue(5, p.height);
-        q.bindValue(6, p.taken);
-        q.bindValue(7, p.takenFromFile);
-        q.bindValue(8, p.created);
-        if (q.exec() && q.next()) {
+    const bool ok = change([&] {
+        QSqlQuery q(m_db);
+        // An existing row keeps its id, star and albums.
+        if (!q.prepare("INSERT INTO pictures(path, camera, modified, bytes, width, height, taken, from_file, created) VALUES(?,?,?,?,?,?,?,?,?)"
+                       " ON CONFLICT(path) DO UPDATE SET camera=excluded.camera, modified=excluded.modified, bytes=excluded.bytes,"
+                       " width=excluded.width, height=excluded.height, taken=excluded.taken, from_file=excluded.from_file, created=excluded.created, missing=0"
+                       " RETURNING id, starred")) return fail(q.lastError());
+        for (Picture &p : pictures) {
+            q.bindValue(0, p.path);
+            q.bindValue(1, p.camera);
+            q.bindValue(2, p.modified);
+            q.bindValue(3, p.bytes);
+            q.bindValue(4, p.width);
+            q.bindValue(5, p.height);
+            q.bindValue(6, p.taken);
+            q.bindValue(7, p.takenFromFile);
+            q.bindValue(8, p.created);
+            if (!q.exec() || !q.next()) return fail(q.lastError());
             p.id = q.value(0).toInt();
             p.starred = q.value(1).toBool();
             p.missing = false;
-        } else {
-            qWarning("index: %s", qPrintable(q.lastError().text()));
+            q.finish();
         }
+        return true;
+    });
+    if (!ok) for (Picture &p : pictures) p.id = 0;
+    return ok;
+}
+
+static QList<QVariantList> rowsOf(const QVariantList &front, const std::vector<int> &ids)
+{
+    QList<QVariantList> out;
+    for (int id : ids) out << front + QVariantList{id};
+    return out;
+}
+
+bool Store::setMissing(const std::vector<int> &ids, bool on) { return change([&] { return each("UPDATE pictures SET missing=? WHERE id=?", rowsOf({on}, ids)); }); }
+bool Store::setStarred(const std::vector<int> &ids, bool on) { return change([&] { return each("UPDATE pictures SET starred=? WHERE id=?", rowsOf({on}, ids)); }); }
+bool Store::deleteAlbums(const std::vector<int> &ids) { return change([&] { 
+    return run("INSERT OR REPLACE INTO last_ids(name, id) SELECT 'albums', MAX(COALESCE((SELECT MAX(id) FROM albums), 0), COALESCE((SELECT id FROM last_ids WHERE name='albums'), 0))")
+        && each("DELETE FROM albums WHERE id=?", rowsOf({}, ids)); }); }
+bool Store::setInAlbums(const std::vector<int> &albums, const std::vector<int> &ids, bool in)
+{
+    return change([&] {
+        return std::all_of(albums.begin(), albums.end(), [&](int a) {
+            return each(in ? "INSERT OR IGNORE INTO album_pictures(album, picture) VALUES(?,?)" : "DELETE FROM album_pictures WHERE album=? AND picture=?", rowsOf({a}, ids));
+        });
+    });
+}
+
+bool Store::setCreated(const std::vector<std::pair<int, qint64>> &times)
+{
+    QList<QVariantList> rows;
+    for (const auto &[id, time] : times) rows << QVariantList{time, id};
+    return change([&] { return each("UPDATE pictures SET created=? WHERE id=?", rows); });
+}
+
+int Store::addAlbum(const QString &name, int parent, const QVariantMap *rule)
+{
+    int id = 0;
+    const bool ok = change([&] {
+        QSqlQuery q(m_db);
+        if (!q.exec("SELECT 1 + MAX(COALESCE((SELECT MAX(id) FROM albums), 0), COALESCE((SELECT id FROM last_ids WHERE name='albums'), 0))") || !q.next()) return fail(q.lastError());
+        id = q.value(0).toInt();
         q.finish();
-    }
-    m_db.commit();
-}
-
-static void each(QSqlDatabase &db, const char *sql, const QVariantList &front, const std::vector<int> &ids)
-{
-    db.transaction();
-    QSqlQuery q(db);
-    q.prepare(sql);
-    for (int id : ids) {
-        for (int i = 0; i < front.size(); ++i) q.bindValue(i, front[i]);
-        q.bindValue(int(front.size()), id);
-        if (!q.exec()) qWarning("index: %s", qPrintable(q.lastError().text()));
-    }
-    db.commit();
-}
-
-void Store::setMissing(const std::vector<int> &ids, bool on) { each(m_db, "UPDATE pictures SET missing=? WHERE id=?", {on}, ids); }
-void Store::setStarred(const std::vector<int> &ids, bool on) { each(m_db, "UPDATE pictures SET starred=? WHERE id=?", {on}, ids); }
-void Store::deleteAlbums(const std::vector<int> &ids) { each(m_db, "DELETE FROM albums WHERE id=?", {}, ids); }
-void Store::setInAlbum(int album, const std::vector<int> &ids, bool in)
-{
-    each(m_db, in ? "INSERT OR IGNORE INTO album_pictures(album, picture) VALUES(?,?)" : "DELETE FROM album_pictures WHERE album=? AND picture=?", {album}, ids);
-}
-
-void Store::setCreated(const std::vector<std::pair<int, qint64>> &times)
-{
-    m_db.transaction();
-    QSqlQuery q(m_db);
-    q.prepare("UPDATE pictures SET created=? WHERE id=?");
-    for (const auto &[id, time] : times) {
-        q.bindValue(0, time);
-        q.bindValue(1, id);
-        if (!q.exec()) qWarning("index: %s", qPrintable(q.lastError().text()));
-    }
-    m_db.commit();
-}
-
-int Store::addAlbum(const QString &name, int parent)
-{
-    QSqlQuery q(m_db);
-    q.prepare("INSERT INTO albums(name, parent) VALUES(?, ?)");
-    q.addBindValue(name);
-    q.addBindValue(parent ? QVariant(parent) : QVariant(QMetaType(QMetaType::Int)));
-    if (!q.exec()) {
-        qWarning("index: %s", qPrintable(q.lastError().text()));
-        return 0;
-    }
-    return q.lastInsertId().toInt();
-}
-
-void Store::renameAlbum(int id, const QString &name)
-{
-    QSqlQuery q(m_db);
-    q.prepare("UPDATE albums SET name=? WHERE id=?");
-    q.addBindValue(name);
-    q.addBindValue(id);
-    q.exec();
+        return run("INSERT INTO albums(id, name, parent) VALUES(?, ?, ?)", {id, name, parent ? QVariant(parent) : QVariant(QMetaType(QMetaType::Int))})
+            && run("INSERT OR REPLACE INTO last_ids(name, id) VALUES('albums', ?)", {id}) && (!rule || setRule(id, *rule));
+    });
+    return ok ? id : 0;
 }

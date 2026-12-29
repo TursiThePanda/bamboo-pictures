@@ -2,7 +2,7 @@
 #include <QAbstractNativeEventFilter>
 #include <QQuickWindow>
 
-// The window of a modern Windows program: a bar of 48 points instead of the 32 of the system, and Mica behind it on Windows 11.
+// The window of a modern Windows program: a bar of 40 points as in Explorer (measured) instead of the 32 of the system, and Mica behind it on Windows 11.
 // The system still moves, snaps and resizes the window; it only is told where the bar and its buttons are.
 class WinFrame : public QObject, public QAbstractNativeEventFilter
 {
@@ -14,10 +14,11 @@ class WinFrame : public QObject, public QAbstractNativeEventFilter
     Q_PROPERTY(bool over READ over NOTIFY changed)      // the mouse is on the middle button; the system asks for it because of its layouts
     Q_PROPERTY(bool down READ down NOTIFY changed)
 public:
-    static constexpr int bar = 48, button = 46;
+    static constexpr int bar = 40, button = 46;
     WinFrame();
     ~WinFrame() override;
     void take(QQuickWindow *window); // before it is shown
+    void shown();                    // and after it
     bool glass() const { return m_glass; }
     QString icons() const { return m_icons; }
     qreal inset() const { return m_inset; }

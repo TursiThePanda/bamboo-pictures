@@ -26,10 +26,11 @@
 
 struct Library::Scan {
     QStringList roots;
-    struct Known { int id; qint64 modified, bytes, created; };
+    struct Known { int id; qint64 modified, bytes, created; bool read; };
     QHash<QString, Known> known; // by path
     std::atomic<bool> stop = false;
     bool whole = true; // all folders, not only one
+    bool again = false; // also tries the pictures that could not be read
     // results
     QSet<QString> seen;
     QStringList skipped; // folders that could not be read: what is inside stays as it was
@@ -113,6 +114,14 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     m_albums = m_store.albums();
     m_inAlbum = m_store.albumPictures();
     m_starredFolders = m_store.starredFolders();
+    if (const QString e = m_store.takeError(); !e.isEmpty()) { // damaged in a part of it: half a library would look like lost albums
+        m_problem = e;
+        m_all.clear(); m_byPath.clear(); m_byId.clear(); m_roots.clear(); m_albums.clear(); m_inAlbum.clear(); m_starredFolders.clear();
+        return;
+    }
+    // A new library beside the text of an old one: the text is all that is left of its albums, so it is put aside for good.
+    if (const QString text = dataFolder + QStringLiteral("/albums.json"); m_store.made() && QFile::exists(text))
+        QFile::rename(text, dataFolder + QStringLiteral("/albums-before-%1.json").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd-HHmmss"))));
     refresh();
     rebuildTrees();
     rescan();
@@ -328,7 +337,7 @@ qint64 Library::moment(const Picture &p) const
     return m_sort == u"created" ? Grouping::wallClock(p.created) : m_sort == u"modified" ? Grouping::wallClock(p.modified) : p.taken;
 }
 
-static QStringView folderOf(const QString &path) { return QStringView(path).left(std::max<qsizetype>(0, path.lastIndexOf(u'/'))); }
+static QStringView folderPart(const QString &path) { return QStringView(path).left(std::max<qsizetype>(0, path.lastIndexOf(u'/'))); }
 static QStringView lastPart(QStringView path) { return path.mid(path.lastIndexOf(u'/') + 1); }
 
 // Groups go by date, newest first unless the dates themselves ascend, or by folder from A to Z. Inside a group the chosen order holds.
@@ -366,7 +375,7 @@ void Library::order()
     QHash<QStringView, int> folder; // its place among the shown ones
     m_twins.clear();
     if (folders) {
-        for (int i : m_shown) folder.insert(folderOf(m_all[i].path), 0);
+        for (int i : m_shown) folder.insert(folderPart(m_all[i].path), 0);
         struct F { QCollatorSortKey name; QStringView path; };
         std::vector<F> all;
         for (auto it = folder.keyBegin(); it != folder.keyEnd(); ++it) all.push_back({m_collator.sortKey(lastPart(*it).toString()), *it});
@@ -385,7 +394,7 @@ void Library::order()
         const qint64 when = moment(p);
         const qint64 key = dates ? when : m_sort == u"added" ? p.id : m_sort == u"size" ? p.bytes : m_sort == u"dimensions" ? qint64(p.width) * p.height
                          : kinds ? suffix.value(p.kind()) : name[i];
-        items.push_back({folders ? folder.value(folderOf(p.path)) : Grouping::key(when, g), key, kinds ? name[i] : 0, i});
+        items.push_back({folders ? folder.value(folderPart(p.path)) : Grouping::key(when, g), key, kinds ? name[i] : 0, i});
     }
     std::sort(items.begin(), items.end(), [&](const Item &a, const Item &b) {
         if (a.group != b.group) return groupsUp ? a.group < b.group : a.group > b.group;
@@ -413,7 +422,7 @@ void Library::relayout()
     qint64 n = 0;
     for (int i : m_shown) {
         if (g == Group::Folder) { // they already stand together
-            const QStringView f = folderOf(m_all[i].path);
+            const QStringView f = folderPart(m_all[i].path);
             if (f != folder) { folder = f; ++n; }
         }
         items.push_back({m_all[i].aspect(), g == Group::Folder ? n : Grouping::key(moment(m_all[i]), g)});
@@ -621,7 +630,7 @@ QVariantMap Library::heading(int i, int) const
     const Picture *p = at(h.first);
     QString title;
     if (p && m_group == u"folder") {
-        const QStringView f = folderOf(p->path);
+        const QStringView f = folderPart(p->path);
         title = lastPart(f).toString();
         if (m_twins.contains(title)) title = lastPart(f.left(std::max<qsizetype>(0, f.lastIndexOf(u'/')))).toString() + QStringLiteral(" / ") + title; // which of them
     } else if (p) title = Grouping::title(moment(*p), Grouping::fromName(m_group));
@@ -640,7 +649,7 @@ QVariantMap Library::info(int i, int) const
             {"size", QLocale(Words::the().language()).formattedDataSize(p->bytes, 1, QLocale::DataSizeSIFormat)}, {"width", p->width}, {"height", p->height}};
 }
 
-int Library::indexOf(int id) const { return m_place.value(id, -1); }
+int Library::indexOf(int id, int) const { return m_place.value(id, -1); }
 
 QString Library::thumb(int i, double pixels, int) const
 {
@@ -734,10 +743,10 @@ void Library::rebuildTrees()
         for (auto it = inFolder.cbegin(); it != inFolder.cend(); ++it) {
             QString f = it.key();
             if (f != root && !under(f, root)) continue;
-            for (;; f = f.section(u'/', 0, -2)) {
+            for (;; f = folderOf(f)) {
                 sum[f] += it.value();
                 if (f == root || f.isEmpty()) break;
-                kids[f.section(u'/', 0, -2)].insert(f);
+                kids[folderOf(f)].insert(f);
             }
         }
         for (const QString &f : std::as_const(m_starredFolders))
@@ -775,9 +784,23 @@ void Library::flip(const QString &key)
 
 // ---- albums, stars
 
+// Tells when something could not be written. What is seen then stays as it is on the disk.
+bool Library::saved(bool ok)
+{
+    const QString why = m_store.takeError();
+    if (!ok) emit failed(tr("The change could not be saved") + (why.isEmpty() ? QString() : QStringLiteral(": ") + why));
+    return ok;
+}
+
+void Library::readAlbums()
+{
+    auto albums = m_store.albums();
+    if (m_store.takeError().isEmpty()) m_albums = std::move(albums);
+}
+
 void Library::albumsEdited()
 {
-    m_albums = m_store.albums();
+    readAlbums();
     rebuildTrees();
     exportAlbums();
 }
@@ -787,6 +810,7 @@ int Library::createAlbum(const QString &name, int parent)
     const QString n = name.trimmed();
     if (n.isEmpty()) return 0;
     const int id = m_store.addAlbum(n, parent);
+    if (!saved(id > 0)) return 0;
     if (parent) m_flipped.remove(QStringLiteral("album:%1").arg(parent));
     albumsEdited();
     return id;
@@ -795,25 +819,27 @@ int Library::createAlbum(const QString &name, int parent)
 void Library::renameAlbum(int id, const QString &name)
 {
     if (name.trimmed().isEmpty()) return;
-    m_store.renameAlbum(id, name.trimmed());
+    if (!saved(m_store.renameAlbum(id, name.trimmed()))) return;
     albumsEdited();
 }
 
 void Library::deleteAlbum(int id)
 {
     const auto gone = albumAndInside(id);
-    m_store.deleteAlbums(gone);
+    if (!saved(m_store.deleteAlbums(gone))) return;
     for (int a : gone) { m_inAlbum.remove(a); m_ownOrder.remove(a); m_hiddenSections.removeAll(QStringLiteral("album:%1").arg(a)); }
     emit hiddenSectionsChanged();
     m_save.start();
-    m_albums = m_store.albums();
+    readAlbums();
     if (m_scope.startsWith(u"album:") && std::find(gone.begin(), gone.end(), m_scope.mid(6).toInt()) != gone.end()) setScope(QStringLiteral("all"));
     rebuildTrees();
     exportAlbums();
 }
 
+// -1 is the selection, less than that a picture that is not there any more
 std::vector<int> Library::chosen(int index) const
 {
+    if (index < -1) return {};
     if (index >= 0) {
         const Picture *p = at(index);
         return p && p->id > 0 ? std::vector<int>{p->id} : std::vector<int>{};
@@ -839,7 +865,7 @@ void Library::setInAlbum(int album, const std::vector<int> &ids)
 {
     const Album *a = this->album(album);
     if (ids.empty() || !a || a->rule) return; // a smart album fills itself
-    m_store.setInAlbum(album, ids, true);
+    if (!saved(m_store.setInAlbums({album}, ids, true))) return;
     for (int id : ids) m_inAlbum[album].insert(id);
     if (m_scope.startsWith(u"album:")) refresh();
     rebuildTrees();
@@ -850,10 +876,10 @@ void Library::removeFromAlbum(int album, int index)
 {
     // The view of an album also shows the albums inside it, so the picture has to leave those too.
     const auto ids = chosen(index);
-    for (int a : albumAndInside(album)) {
-        m_store.setInAlbum(a, ids, false);
+    const auto all = albumAndInside(album);
+    if (ids.empty() || !saved(m_store.setInAlbums(all, ids, false))) return;
+    for (int a : all)
         for (int id : ids) m_inAlbum[a].remove(id);
-    }
     refresh();
     rebuildTrees();
     exportAlbums();
@@ -865,11 +891,12 @@ void Library::star(int index)
     if (ids.empty()) return;
     // One picture without a star is enough to give it to all.
     const bool on = std::any_of(ids.begin(), ids.end(), [&](int id) { return !m_all[m_byId.value(id)].starred; });
-    m_store.setStarred(ids, on);
+    if (!saved(m_store.setStarred(ids, on))) return;
     for (int id : ids) m_all[m_byId.value(id)].starred = on;
     if (m_scope == u"starred" || scopeSmart()) refresh();
     else { ++m_revision; emit layoutChanged(); }
     rebuildTrees();
+    exportAlbums();
 }
 
 QVariantMap Library::place(const QString &key) const
@@ -890,13 +917,13 @@ void Library::starPlace(const QString &key)
     const bool on = !place(key).value("starred").toBool();
     if (key.startsWith(u"folder:")) {
         const QString f = key.mid(7);
-        m_store.setFolderStarred(f, on);
+        if (!saved(m_store.setFolderStarred(f, on))) return;
         if (on) m_starredFolders.insert(f);
         else m_starredFolders.remove(f);
         rebuildTrees();
         exportAlbums();
     } else {
-        m_store.setAlbumStarred(key.mid(6).toInt(), on);
+        if (!saved(m_store.setAlbumStarred(key.mid(6).toInt(), on))) return;
         albumsEdited();
     }
 }
@@ -905,7 +932,7 @@ void Library::setCover(int album, int index)
 {
     const Picture *p = at(index);
     if (index >= 0 && (!p || p->id < 0)) return;
-    m_store.setCover(album, p ? p->id : 0);
+    if (!saved(m_store.setCover(album, p ? p->id : 0))) return;
     albumsEdited();
 }
 
@@ -934,8 +961,8 @@ QVariantMap Library::currentRule() const
 int Library::createSmartAlbum(const QString &name, const QVariantMap &rule)
 {
     if (name.trimmed().isEmpty()) return 0;
-    const int id = m_store.addAlbum(name.trimmed(), 0);
-    if (id) m_store.setRule(id, rule);
+    const int id = m_store.addAlbum(name.trimmed(), 0, &rule);
+    if (!saved(id > 0)) return 0;
     albumsEdited();
     return id;
 }
@@ -953,7 +980,7 @@ void Library::setRule(int id, QVariantMap rule)
         at = b && b->rule ? b->rule->value("within").toString() : QString();
     }
     if (at.startsWith(u"album:")) rule["within"] = a->rule->value("within");
-    m_store.setRule(id, rule);
+    if (!saved(m_store.setRule(id, rule))) return;
     albumsEdited();
     refresh();
 }
@@ -969,7 +996,7 @@ const std::vector<int> &Library::ownOrderOf(int album)
 
 void Library::saveOrder(int album, std::vector<int> ids)
 {
-    m_store.setOrder(album, ids);
+    if (!saved(m_store.setOrder(album, ids))) return;
     m_ownOrder.insert(album, std::move(ids));
     albumsEdited();
 }
@@ -980,7 +1007,7 @@ void Library::setOwnOrder(bool on)
     const int a = scopeAlbum();
     if (!a || on == ownOrder()) return;
     if (on && ownOrderOf(a).empty()) saveOrder(a, wholeOrder());
-    else { m_store.setOwnOrder(a, on); albumsEdited(); }
+    else { if (!saved(m_store.setOwnOrder(a, on))) return; albumsEdited(); }
     order();
     relayout();
     emit scopeChanged(); // back to the start
@@ -999,7 +1026,22 @@ std::vector<int> Library::wholeOrder()
     for (int i : m_shown) ids.push_back(m_all[i].id);
     m_shown = kept;
     place();
-    return ids;
+    // Pictures that are away now, in the Trash or on a disk that is not connected, keep their place behind the one before them.
+    QHash<int, std::vector<int>> behind;
+    int last = 0;
+    for (int id : ownOrderOf(scopeAlbum())) {
+        const auto it = m_byId.constFind(id);
+        if (it == m_byId.cend()) continue;
+        if (visible(m_all[*it])) last = id; else behind[last].push_back(id);
+    }
+    if (behind.isEmpty()) return ids;
+    std::vector<int> whole = behind.value(0);
+    for (int id : ids) {
+        whole.push_back(id);
+        const auto more = behind.value(id);
+        whole.insert(whole.end(), more.begin(), more.end());
+    }
+    return whole;
 }
 
 QVariantList Library::dragIds(int index) const
@@ -1098,6 +1140,7 @@ void Library::goToStart()
 // The index can be rebuilt from the files, the albums cannot. So they are also kept as readable text.
 void Library::exportAlbums()
 {
+    if (!m_problem.isEmpty()) return;
     std::function<QJsonArray(int)> tree = [&](int parent) {
         QJsonArray out;
         for (const Album &a : m_albums) {
@@ -1116,9 +1159,19 @@ void Library::exportAlbums()
     };
     QStringList folders(m_starredFolders.begin(), m_starredFolders.end());
     folders.sort();
-    QSaveFile f(m_data + QStringLiteral("/albums.json"));
+    QStringList stars;
+    for (const Picture &p : m_all) if (p.starred && p.id > 0) stars << p.path;
+    stars.sort();
+    const QString text = m_data + QStringLiteral("/albums.json");
+    // The first change of a day leaves the last state of the day before beside it, ten of them.
+    if (const QFileInfo old(text); old.exists() && old.lastModified().date() != QDate::currentDate()) {
+        QFile::copy(text, m_data + QStringLiteral("/albums-%1.json").arg(old.lastModified().date().toString(Qt::ISODate)));
+        QStringList kept = QDir(m_data).entryList({QStringLiteral("albums-20*.json")}, QDir::Files, QDir::Name);
+        while (kept.size() > 10) QFile::remove(m_data + u'/' + kept.takeFirst());
+    }
+    QSaveFile f(text);
     if (f.open(QIODevice::WriteOnly)) {
-        f.write(QJsonDocument(QJsonObject{{"version", 1}, {"albums", tree(0)}, {"starredFolders", QJsonArray::fromStringList(folders)}}).toJson());
+        f.write(QJsonDocument(QJsonObject{{"version", 1}, {"albums", tree(0)}, {"starredFolders", QJsonArray::fromStringList(folders)}, {"starredPictures", QJsonArray::fromStringList(stars)}}).toJson());
         f.commit();
     }
 }
@@ -1171,8 +1224,9 @@ void Library::addFolder(const QUrl &url)
     if (!m_roots.contains(path)) {
         hideSection(QStringLiteral("folders"), false);
         hideSection(QStringLiteral("folder:") + path, false);
-        m_store.setRoot(path, true);
-        m_roots = m_store.roots();
+        if (!saved(m_store.setRoot(path, true))) return;
+        m_roots << path;
+        std::sort(m_roots.begin(), m_roots.end(), [](const QString &a, const QString &b) { return a.compare(b, Qt::CaseInsensitive) < 0; });
         refresh();
         rebuildTrees();
     }
@@ -1181,8 +1235,8 @@ void Library::addFolder(const QUrl &url)
 
 void Library::removeFolder(const QString &path)
 {
-    m_store.setRoot(path, false);
-    m_roots = m_store.roots();
+    if (!saved(m_store.setRoot(path, false))) return;
+    m_roots.removeAll(path);
     if (m_scope.startsWith(u"folder:") && (m_scope.mid(7) == path || under(m_scope.mid(7), path))) setScope(QStringLiteral("all"));
     refresh();
     rebuildTrees();
@@ -1209,9 +1263,10 @@ void Library::startScan(const QStringList &folders, bool whole)
     auto scan = std::make_shared<Scan>();
     scan->roots = folders;
     scan->whole = whole;
+    scan->again = !whole || !std::exchange(m_triedAgain, true);
     m_fresh = 0;
     for (const Picture &p : m_all)
-        if (p.id > 0) scan->known.insert(p.path, {p.id, p.modified, p.bytes, p.created});
+        if (p.id > 0) scan->known.insert(p.path, {p.id, p.modified, p.bytes, p.created, p.width > 0});
     m_scan = scan;
     if (whole) { // one folder says nothing about the time that all take
         m_regular.stop();
@@ -1227,6 +1282,10 @@ void Library::startScan(const QStringList &folders, bool whole)
         auto send = [&] {
             if (batch.empty() || scan->stop) return;
             QtConcurrent::blockingMap(batch, Metadata::read);
+            // A file that did not open now says nothing about the picture: what is known of it stays, and a new one is tried again.
+            std::erase_if(batch, [&](const Picture &p) { const auto it = scan->known.constFind(p.path); return !p.width && it != scan->known.cend() && (p.shut || (!it->read && it->modified == p.modified && it->bytes == p.bytes)); });
+            for (Picture &p : batch) if (p.shut) p.modified = 0;
+            if (batch.empty()) return;
             QMetaObject::invokeMethod(this, [this, b = std::move(batch)]() mutable { take(std::move(b)); }, Qt::QueuedConnection);
             batch = {};
         };
@@ -1243,14 +1302,14 @@ void Library::startScan(const QStringList &folders, bool whole)
             for (const QFileInfo &e : entries) {
                 if (e.fileName().startsWith(u'.')) continue; // hidden also on Windows; and "._" files left by Macs
                 if (e.isDir()) {
-                    if (!never().contains(e.fileName()) && !e.fileName().endsWith(u".photoslibrary")) todo << e.filePath();
+                    if (!never().contains(e.fileName()) && !e.fileName().endsWith(u".photoslibrary") && !e.isJunction()) todo << e.filePath();
                     continue;
                 }
                 if (!suffixes.contains(e.suffix().toLower())) continue;
                 Picture p = fresh(e);
                 scan->seen.insert(p.path);
                 const auto it = scan->known.constFind(p.path);
-                if (it != scan->known.cend() && it->modified == p.modified && it->bytes == p.bytes) {
+                if (it != scan->known.cend() && it->modified == p.modified && it->bytes == p.bytes && (it->read || !scan->again)) {
                     if (it->created != p.created) scan->created.push_back({it->id, p.created});
                     continue;
                 }
@@ -1265,7 +1324,13 @@ void Library::startScan(const QStringList &folders, bool whole)
 
 void Library::take(std::vector<Picture> batch)
 {
-    m_store.save(batch);
+    if (!m_store.save(batch)) {
+        const QString why = m_store.takeError();
+        if (why != m_told) emit failed(tr("The change could not be saved") + QStringLiteral(": ") + why); // once, not for each batch of a scan
+        m_told = why;
+        return;
+    }
+    m_told.clear();
     for (Picture &p : batch) {
         if (!p.id) continue;
         const auto it = m_byPath.constFind(p.path);
@@ -1298,6 +1363,7 @@ void Library::finish(const std::shared_ptr<Scan> &scan)
             (missing ? gone : back).push_back(p.id);
         }
         // Only marked, not removed: when the file comes back, its star and albums come back with it.
+        // When it cannot be written, the next scan finds the same again, so it needs no words.
         if (!gone.empty()) m_store.setMissing(gone, true);
         if (!back.empty()) m_store.setMissing(back, false);
         QStringList watched = m_watcher.directories(), folders = scan->folders;
@@ -1312,6 +1378,7 @@ void Library::finish(const std::shared_ptr<Scan> &scan)
         if (m_autoLook && !folders.isEmpty()) m_watcher.addPaths(folders);
         m_fresh += int(back.size());
         if (!scan->created.empty()) m_store.setCreated(scan->created);
+        m_store.takeError();
         for (const auto &[id, time] : scan->created) m_all[m_byId.value(id)].created = time;
         if (!gone.empty() || !back.empty() || m_scanned || !scan->created.empty()) {
             refresh();
@@ -1349,16 +1416,19 @@ void Library::openFile(const QString &path)
     if (!root.isEmpty()) {
         const QStringList inside = p.path.mid(root.size()).split(u'/', Qt::SkipEmptyParts);
         if (std::any_of(inside.begin(), inside.end(), [](const QString &n) { return n.startsWith(u'.') || never().contains(n) || n.endsWith(u".photoslibrary"); })) root.clear(); // a scan leaves these out
+        // also what it reaches only through a link, and names it does not know: it would call the picture gone
+        if (!Metadata::suffixes().contains(f.suffix().toLower())) root.clear();
+        for (QString up = p.path; !root.isEmpty() && under(up, root); up = folderOf(up)) if (QFileInfo(up).isSymLink()) root.clear();
     }
     int id = 0;
     if (!root.isEmpty()) {
         const auto it = m_byPath.constFind(p.path);
-        if (it == m_byPath.cend() || m_all[*it].missing || m_all[*it].modified != p.modified) take({p});
+        if (it == m_byPath.cend() || m_all[*it].missing || m_all[*it].modified != p.modified || (!m_all[*it].width && p.width)) take({p});
         if (!m_byPath.contains(p.path)) root.clear(); // the index could not be written
     }
     if (!root.isEmpty()) {
         id = m_all[m_byPath.value(p.path)].id;
-        for (QString up = folder; under(up, root); up = up.section(u'/', 0, -2)) m_flipped.insert(QStringLiteral("folder:") + up.section(u'/', 0, -2)); // so that its row is seen
+        for (QString up = folder; under(up, root); up = folderOf(up)) m_flipped.insert(QStringLiteral("folder:") + folderOf(up)); // so that its row is seen
         m_scope = m_last = QStringLiteral("folder:") + folder;
         m_save.start();
     } else {
@@ -1447,6 +1517,7 @@ void Library::keepGuest()
 
 QStringList Library::paths(int index) const
 {
+    if (index < -1) return {};
     if (index >= 0) { const Picture *p = at(index); return p ? QStringList{p->path} : QStringList{}; }
     QStringList out;
     for (int i : m_shown)
@@ -1465,7 +1536,7 @@ void Library::setMissing(const std::vector<int> &ids, bool missing)
         if (m_scanning) m_touched.insert(m_all[*it].path);
         if (id > 0) stored.push_back(id);
     }
-    if (!stored.empty()) m_store.setMissing(stored, missing);
+    if (!stored.empty()) saved(m_store.setMissing(stored, missing));
     refresh();
     rebuildTrees();
 }
@@ -1473,6 +1544,7 @@ void Library::setMissing(const std::vector<int> &ids, bool missing)
 void Library::trash(int index)
 {
     std::vector<Gone> files;
+    if (index < -1) return;
     if (index >= 0) { if (const Picture *p = at(index)) files.push_back({p->id, p->path, {}}); }
     else for (int i : m_shown) if (m_selection.contains(m_all[i].id)) files.push_back({m_all[i].id, m_all[i].path, {}});
     remove(std::move(files), false);
@@ -1482,30 +1554,50 @@ void Library::deleteForever() { remove(std::exchange(m_refused, {}), true); }
 
 void Library::remove(std::vector<Gone> files, bool forGood)
 {
-    if (files.empty() || m_moving) return;
+    std::erase_if(files, [this](const Gone &g) { return m_busy.contains(g.path); });
+    if (files.empty()) return;
+    for (const Gone &g : files) m_busy.insert(g.path);
+    if (m_moving) { m_queue.push_back({std::move(files), forGood}); return; }
     m_moving = true;
     m_mover = QtConcurrent::run([this, forGood, files = std::move(files)]() mutable {
-        std::vector<Gone> gone, kept;
+        std::vector<Gone> gone, kept, vanished, away;
         for (Gone &g : files) {
             QFile f(g.path);
             const bool ok = forGood ? f.remove() : f.moveToTrash();
             if (ok && !forGood && f.fileName() != g.path) g.bin = f.fileName();
-            (ok || !QFile::exists(g.path) ? gone : kept).push_back(std::move(g));
+            if (ok) gone.push_back(std::move(g));
+            else if (QFile::exists(g.path)) kept.push_back(std::move(g));
+            else (QFileInfo(QFileInfo(g.path).path()).isDir() ? vanished : away).push_back(std::move(g)); // its disk does not answer: nobody knows
         }
-        QMetaObject::invokeMethod(this, [this, forGood, gone = std::move(gone), kept = std::move(kept)]() mutable {
+        QMetaObject::invokeMethod(this, [this, forGood, gone = std::move(gone), kept = std::move(kept), vanished = std::move(vanished), away = std::move(away)]() mutable {
             m_moving = false;
+            for (const auto *list : {&gone, &kept, &vanished, &away})
+                for (const Gone &g : *list) m_busy.remove(g.path);
             std::vector<int> ids;
-            for (const Gone &g : gone) ids.push_back(g.id);
+            const int n = int(gone.size());
+            for (const auto *list : {&gone, &vanished})
+                for (const Gone &g : *list) ids.push_back(g.id);
             if (!ids.empty()) setMissing(ids, true);
             std::erase_if(gone, [](const Gone &g) { return g.bin.isEmpty(); });
-            if (!gone.empty()) { m_undo.push_back(std::move(gone)); emit undoChanged(); }
-            if (!ids.empty()) { if (forGood) emit deleted(int(ids.size())); else emit trashed(int(ids.size())); }
-            if (kept.empty()) return;
-            const QString name = QFileInfo(kept.front().path).fileName();
-            const int n = int(kept.size());
-            if (forGood) { emit failed(n == 1 ? tr("%1 could not be deleted").arg(name) : tr("%n pictures could not be deleted", nullptr, n)); return; }
-            m_refused = std::move(kept);
-            emit cannotTrash(n, name);
+            const bool back = !gone.empty();
+            if (back) { m_undo.push_back(std::move(gone)); emit undoChanged(); }
+            if (n) { if (forGood) emit deleted(n); else emit trashed(n, back); }
+            const auto refused = [this](const std::vector<Gone> &list) {
+                if (!list.empty()) emit failed(list.size() == 1 ? tr("%1 could not be deleted").arg(QFileInfo(list.front().path).fileName()) : tr("%n pictures could not be deleted", nullptr, int(list.size())));
+            };
+            refused(away);
+            if (forGood) refused(kept);
+            else if (!kept.empty()) {
+                const QString name = QFileInfo(kept.front().path).fileName();
+                m_refused = std::move(kept);
+                emit cannotTrash(int(m_refused.size()), name);
+            }
+            if (!m_queue.empty()) {
+                auto [files, forGood] = std::move(m_queue.front());
+                m_queue.erase(m_queue.begin());
+                for (const Gone &g : files) m_busy.remove(g.path);
+                remove(std::move(files), forGood);
+            }
         }, Qt::QueuedConnection);
     });
 }
@@ -1541,6 +1633,12 @@ void Library::undo()
                 emit restored(first, int(back.size()));
             }
             if (!lost.isEmpty()) emit failed(tr("%1 could not be brought back. Look for it in the Trash.").arg(lost));
+            if (!m_queue.empty()) {
+                auto [files, forGood] = std::move(m_queue.front());
+                m_queue.erase(m_queue.begin());
+                for (const Gone &g : files) m_busy.remove(g.path);
+                remove(std::move(files), forGood);
+            }
         }, Qt::QueuedConnection);
     });
 }

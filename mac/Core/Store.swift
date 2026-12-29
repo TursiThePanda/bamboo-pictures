@@ -7,7 +7,11 @@ final class Store {
     struct Failure: Error, CustomStringConvertible { let description: String }
     private nonisolated(unsafe) var db: OpaquePointer?
 
+    /// There was no library in the folder.
+    let made: Bool
+
     init(folder: URL) throws {
+        made = !FileManager.default.fileExists(atPath: folder.appendingPathComponent("library.sqlite").path)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         guard sqlite3_open(folder.appendingPathComponent("library.sqlite").path, &db) == SQLITE_OK else { throw failure() }
         sqlite3_busy_timeout(db, 3000)
@@ -22,8 +26,8 @@ final class Store {
             "CREATE TABLE IF NOT EXISTS pictures(id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, camera TEXT, modified INTEGER, bytes INTEGER, width INTEGER, height INTEGER, taken INTEGER, from_file INTEGER, starred INTEGER NOT NULL DEFAULT 0, missing INTEGER NOT NULL DEFAULT 0)",
             "CREATE TABLE IF NOT EXISTS albums(id INTEGER PRIMARY KEY, parent INTEGER REFERENCES albums(id) ON DELETE CASCADE, name TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS album_pictures(album INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE, picture INTEGER NOT NULL REFERENCES pictures(id) ON DELETE CASCADE, PRIMARY KEY(album, picture)) WITHOUT ROWID",
-            "PRAGMA user_version=1",
         ] { try run(sql) }
+        if version != 1 { try run("PRAGMA user_version=1") }
         // Came later than the first tables. An older version of the app does not mind it.
         var there = false
         try rows("SELECT 1 FROM pragma_table_info('pictures') WHERE name='created'") { _ in there = true }
@@ -36,6 +40,8 @@ final class Store {
         // The order also holds pictures of the albums inside and of smart albums, so it is not a part of album_pictures.
         try run("CREATE TABLE IF NOT EXISTS album_order(album INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE, picture INTEGER NOT NULL REFERENCES pictures(id) ON DELETE CASCADE, pos INTEGER NOT NULL, PRIMARY KEY(album, picture)) WITHOUT ROWID")
         try run("CREATE TABLE IF NOT EXISTS starred_folders(path TEXT PRIMARY KEY)")
+        // The number of a deleted album is never given to another one: a rule or the start of the app may still name it.
+        try run("CREATE TABLE IF NOT EXISTS last_ids(name TEXT PRIMARY KEY, id INTEGER NOT NULL)")
     }
 
     deinit { sqlite3_close_v2(db) }
@@ -90,8 +96,8 @@ final class Store {
             let s = try prepare(sql)
             defer { sqlite3_finalize(s) }
             try work(s)
+            try run("COMMIT")
         } catch { try? run("ROLLBACK"); throw error }
-        try run("COMMIT")
     }
 
     // MARK: Reading
@@ -170,11 +176,23 @@ final class Store {
     func setInAlbum(_ album: Int, _ ids: Set<Int>, _ on: Bool) throws {
         try each(on ? "INSERT OR IGNORE INTO album_pictures(album, picture) VALUES(?,?)" : "DELETE FROM album_pictures WHERE album=? AND picture=?", [.int(album)], ids)
     }
-    func deleteAlbums(_ ids: [Int]) throws { try each("DELETE FROM albums WHERE id=?", [], ids) }
-    func addAlbum(_ name: String, parent: Int) throws -> Int {
-        try run("INSERT INTO albums(name, parent) VALUES(?, ?)", [.text(name), parent == 0 ? .null : .int(parent)])
-        return Int(sqlite3_last_insert_rowid(db))
+    func deleteAlbums(_ ids: [Int]) throws {
+        try many("DELETE FROM albums WHERE id=?") { s in
+            try run("INSERT OR REPLACE INTO last_ids(name, id) SELECT 'albums', MAX(COALESCE((SELECT MAX(id) FROM albums), 0), COALESCE((SELECT id FROM last_ids WHERE name='albums'), 0))")
+            for id in ids { try step(s, [.int(id)]) }
+        }
     }
+    func addAlbum(_ name: String, parent: Int) throws -> Int {
+        var id = 0
+        try many("INSERT INTO albums(id, name, parent) VALUES(?, ?, ?)") { s in
+            try rows("SELECT 1 + MAX(COALESCE((SELECT MAX(id) FROM albums), 0), COALESCE((SELECT id FROM last_ids WHERE name='albums'), 0))") { id = $0.int(0) }
+            try step(s, [.int(id), .text(name), parent == 0 ? .null : .int(parent)])
+            try run("INSERT OR REPLACE INTO last_ids(name, id) VALUES('albums', ?)", [.int(id)])
+        }
+        return id
+    }
+    /// The same picture under a name that is written with other signs of Unicode.
+    func rename(_ id: Int, _ path: String) throws { try run("UPDATE pictures SET path=? WHERE id=?", [.text(path), .int(id)]) }
     func setRule(_ id: Int, _ rule: Rule) throws {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

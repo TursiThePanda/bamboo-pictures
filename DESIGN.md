@@ -359,7 +359,7 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
 - Linux has a solid background so far. To be tried (David asked, 2026-12-28): the blur of the compositor on Linux (`ext-background-effect-v1`: Plasma 6.7, GNOME 51). Where the
   system does not offer it, the background stays solid.
 - Linux: normal window header (David, 2026-12-28).
-- Windows (David, 2026-12-29: "it should feel native"): a title bar of 48 px as in Explorer and Settings, not the 32 px of the plain
+- Windows (David, 2026-12-29: "it should feel native"): a title bar of 40 px, the height measured in Explorer (48 px was too much for him), not the 32 px of the plain
   frame. The app draws it, the system still moves, snaps and resizes the window. Mica lies behind the bar and the left panel, the
   pictures are on a plain sheet with a rounded corner. Mica needs Windows 11 22H2; without it, over remote desktop and with
   transparency turned off, the system or the app shows a solid colour.

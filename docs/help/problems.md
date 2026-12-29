@@ -25,4 +25,4 @@ The file is damaged or in a format that the app does not know. The formats are i
 - Linux: `~/.local/share/bamboo-pictures`
 - Windows: `%APPDATA%\bamboo-pictures`
 
-Back up this folder to keep your stars and albums. The file `albums.json` in it has them as readable text.
+Back up this folder to keep your stars and albums. The file `albums.json` in it has them as readable text. Copies of the last ten days with a change lie beside it as `albums-<date>.json`.

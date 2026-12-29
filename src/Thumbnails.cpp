@@ -7,6 +7,8 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QSaveFile>
+#include <QSemaphore>
+#include <QSemaphoreReleaser>
 #include <algorithm>
 #include <memory>
 
@@ -22,6 +24,10 @@ public:
     void cancel() override { *stop = true; }
 };
 }
+
+// Megabytes that all threads together may use for pictures being read: sixteen large TIFFs at once would take all memory.
+static constexpr int budget = 1024;
+static QSemaphore memory(budget);
 
 Thumbnails::Thumbnails(const QString &folder) : m_folder(folder)
 {
@@ -53,6 +59,11 @@ QImage Thumbnails::decode(const QString &path, int pixels, QString *error)
     size.setHeight(std::abs(size.height())); // a BMP stored from the top down has it negative
     if (size.isValid() && std::max(size.width(), size.height()) > pixels)
         reader.setScaledSize(size.scaled(pixels, pixels, Qt::KeepAspectRatio).expandedTo({1, 1}));
+    // JPEG is made smaller while it is read, the others are read whole first.
+    const QSize whole = reader.format() == "jpeg" && reader.scaledSize().isValid() ? reader.scaledSize() : size;
+    const int need = whole.isValid() ? int(std::clamp<qint64>(qint64(whole.width()) * whole.height() * 4 >> 20, 1, budget)) : 64;
+    memory.acquire(need);
+    const QSemaphoreReleaser done(memory, need);
     QImage image = reader.read();
     if (image.isNull()) {
         if (error) *error = reader.errorString();

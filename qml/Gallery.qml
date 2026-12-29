@@ -25,6 +25,18 @@ FocusScope {
     onWidthChanged: library.paneWidth = width
     Component.onCompleted: library.paneWidth = width
 
+    // The picture that current stands on. New ones that come before it must not push another one under the keys.
+    property int currentId: 0
+    function remember() { currentId = library.info(current).id ?? 0 }
+    function follow() {
+        const i = currentId && (keys || film || current > 0) ? library.indexOf(currentId) : -1
+        if (i >= 0) current = i
+        else if (current >= library.count) current = Math.max(0, library.count - 1)
+        remember()
+    }
+    onCurrentChanged: remember()
+    onFilmChanged: remember()
+
     function choose(i, range) { current = i; card = -1; keys = false; forceActiveFocus(); library.toggle(i, range) }
     function touch(i) {
         current = i; card = -1; keys = false; forceActiveFocus()
@@ -122,8 +134,8 @@ FocusScope {
     Connections {
         target: root.library
         function onCardsChanged() { if (root.card >= root.library.cards.length) root.card = -1 }
-        function onScopeChanged() { glide.stop(); pane.contentY = 0; strip.contentX = 0; root.current = 0; root.card = -1 }
-        function onLayoutChanged() { if (root.current >= root.library.count) root.current = Math.max(0, root.library.count - 1) }
+        function onScopeChanged() { glide.stop(); pane.contentY = 0; strip.contentX = 0; root.current = 0; root.card = -1; root.remember() }
+        function onLayoutChanged() { root.follow() }
         function onViewChanged() { if (root.film) Qt.callLater(root.reveal, root.current, true) }
     }
 
@@ -138,7 +150,7 @@ FocusScope {
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { if (card >= 0) openCard(card); else openPicture(library.count ? current : -1); event.accepted = true }
         else if (event.key === Qt.Key_Space) { if (library.count && card < 0) library.toggle(current, false); event.accepted = true }
         else if (event.key === Qt.Key_S && event.modifiers === Qt.NoModifier) { if (card >= 0 && !library.selected) library.starPlace(library.cards[card].key); else if (library.count) library.star(library.selected ? -1 : current); event.accepted = true }
-        else if (event.key === Qt.Key_Delete) { if (target > -2) trash(target); event.accepted = true }
+        else if (event.key === Qt.Key_Delete) { if (target > -2 && !event.isAutoRepeat) trash(target); event.accepted = true }
         else if (event.key === Qt.Key_Home) { current = 0; card = library.cards.length && !film ? 0 : -1; if (film) reveal(0, false); else { glide.stop(); pane.contentY = 0 } event.accepted = true }
         else if (event.key === Qt.Key_End && library.count) { card = -1; current = Math.max(0, library.count - 1); reveal(current, false); event.accepted = true }
         else if (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) { glide.stop(); pane.contentY = Math.max(0, Math.min(Math.max(0, pane.contentHeight - pane.height), pane.contentY + (event.key === Qt.Key_PageDown ? 0.9 : -0.9) * pane.height)); event.accepted = true }

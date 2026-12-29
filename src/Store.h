@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QSet>
 #include <QSqlDatabase>
+#include <functional>
 
 // The index on disk. It holds references and marks only, never a picture. Used from the main thread.
 class Store
@@ -18,24 +19,34 @@ public:
     std::vector<int> order(int album); // its own order
     QSet<QString> starredFolders();
 
-    void setRoot(const QString &path, bool on);
-    void save(std::vector<Picture> &pictures); // new ones get their id
-    void setCreated(const std::vector<std::pair<int, qint64>> &times); // id and time
-    void setMissing(const std::vector<int> &ids, bool missing);
-    void setStarred(const std::vector<int> &ids, bool starred);
+    // Each answers whether it was written. If not, nothing of it was, and takeError says why.
+    bool setRoot(const QString &path, bool on);
+    bool save(std::vector<Picture> &pictures); // new ones get their id
+    bool setCreated(const std::vector<std::pair<int, qint64>> &times); // id and time
+    bool setMissing(const std::vector<int> &ids, bool missing);
+    bool setStarred(const std::vector<int> &ids, bool starred);
 
-    int addAlbum(const QString &name, int parent);
-    void renameAlbum(int id, const QString &name);
-    void deleteAlbums(const std::vector<int> &ids);
-    void setRule(int album, const QVariantMap &rule);
-    void setCover(int album, int picture);
-    void setAlbumStarred(int album, bool on);
-    void setFolderStarred(const QString &path, bool on);
-    void setOwnOrder(int album, bool on);
-    void setOrder(int album, const std::vector<int> &pictures);
-    void setInAlbum(int album, const std::vector<int> &ids, bool in);
+    int addAlbum(const QString &name, int parent, const QVariantMap *rule = nullptr); // 0 = not written
+    bool renameAlbum(int id, const QString &name);
+    bool deleteAlbums(const std::vector<int> &ids);
+    bool setRule(int album, const QVariantMap &rule);
+    bool setCover(int album, int picture);
+    bool setAlbumStarred(int album, bool on);
+    bool setFolderStarred(const QString &path, bool on);
+    bool setOwnOrder(int album, bool on);
+    bool setOrder(int album, const std::vector<int> &pictures);
+    bool setInAlbums(const std::vector<int> &albums, const std::vector<int> &ids, bool in);
+
+    QString takeError();                  // of a write or a read since the last call
+    bool made() const { return m_made; }  // there was no library in the folder
 
 private:
+    bool prepare(const QString &folder);
+    bool fail(const QSqlError &e);
+    bool change(const std::function<bool()> &work);
+    bool each(const QString &sql, const QList<QVariantList> &rows);
+    QString m_error;
+    bool m_made = false;
     bool run(const QString &sql, const QVariantList &values = {});
     QSqlDatabase m_db;
     QString m_name;

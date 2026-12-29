@@ -518,7 +518,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         switch e.specialKey {
         case .leftArrow: step(-1)
         case .rightArrow: step(1)
-        case .delete, .deleteForward: host?.trash(index)
+        case .delete, .deleteForward: if !e.isARepeat { host?.trash(index) }     // a held key would take one picture after another
         default:
             switch e.charactersIgnoringModifiers?.lowercased() {
             case "\u{1b}": if model.details { model.details = false } else { close() }

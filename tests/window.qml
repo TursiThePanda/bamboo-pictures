@@ -134,6 +134,20 @@ TestCase {
             check(at > 100 && lib.tileSize < size && near(pane.contentY, want), "Ctrl and the wheel change the size and do not scroll: " + lib.tileSize.toFixed(2) + ", " + pane.contentY + " of " + want)
         }
         lib.tileSize = 1; pane.contentY = 0; wait(200)
+        { // a picture before them goes away under an open menu and under the keys: both stay with their picture
+            const menu = app.pictureMenu, g = app.gallery, was = lib.scope
+            const starred = []
+            for (let i = 0; i < 5; ++i) if (!lib.info(i).starred) { starred.push(lib.info(i).path); lib.star(i) }
+            lib.scope = "starred"; wait(200)
+            const before = lib.count
+            g.keys = true; g.current = 2; menu.show(3); wait(100)
+            const under = lib.info(2).path, asked = lib.info(3).path, first = lib.info(0).path
+            lib.star(0); wait(200)
+            check(lib.count === before - 1 && g.current === 1 && menu.target === 2 && lib.info(1).path === under && lib.info(2).path === asked, "keys and menu keep their picture: " + g.current + ", " + menu.target + " of " + lib.count)
+            menu.close(); g.keys = false; lib.scope = was; wait(200)
+            for (let i = 0; i < lib.count; ++i) if (lib.info(i).starred && starred.includes(lib.info(i).path)) lib.star(i)
+            g.current = 0; wait(200)
+        }
         lib.mode = "film"; app.gallery.current = 0; wait(400)
         {
             const film = named(app.gallery, "strip"), low = app.height - 60, from = film.contentX

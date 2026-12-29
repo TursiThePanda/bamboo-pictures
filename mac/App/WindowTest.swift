@@ -387,8 +387,18 @@ final class WindowTest {
         c.undo(nil); await until("Undo brings them back") { l.count == 5 }; check(l.index(of: kept).flatMap { l.picture($0) }?.starred == true, "with the star"); await wait(0.2)
         check(try! fm.contentsOfDirectory(atPath: own.path).count == 5, "the files are back too")
         l.star(l.index(of: kept))
+        do { // the menu stays with its picture when the order changes under it
+            let menu = m.menu(for: 1), id = l.picture(1)!.id, item = menu.items.first { $0.title == "Add or Remove Star" }!, was = l.settings.ascending, stars = l.starredCount
+            l.setAscending(!was); check(l.index(of: id) != 1, "the order changed")
+            menu.performActionForItem(at: menu.index(of: item)); check(l.starredCount == stars + 1 && l.index(of: id).flatMap { l.picture($0) }?.starred == true, "the star went to another picture")
+            l.star(l.index(of: id)); l.setAscending(was); await wait(0.3)
+        }
         v.open(1); await until("open") { !v.moving && v.sharp }
         let first = v.model.picture!.id, next = l.picture(2)!.id
+        for t in [v as NSResponder, c] {     // a held key takes nothing
+            t.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: m.window.windowNumber, context: nil, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: true, keyCode: 51)!)
+        }
+        await wait(0.3); check(l.count == 5, "a held Delete takes no picture: \(l.count)")
         key("\u{7f}", 51); await until("Delete in the viewer") { l.count == 4 }; await wait(0.3); check(v.active && v.model.picture?.id == next && v.sharp, "the next picture takes its place"); await picture("viewer-trashed")
         v.undo(nil); await until("and back") { l.count == 5 }; check(v.model.picture?.id == first, "Undo shows it again")
 

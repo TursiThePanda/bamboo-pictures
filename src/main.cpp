@@ -125,6 +125,7 @@ public:
         });
         if (!m_server.listen(m_name)) qWarning("%s", qPrintable(m_server.errorString()));
     }
+    void close() { m_server.close(); }
 signals:
     void asked(const QStringList &files);
 
@@ -187,6 +188,9 @@ int main(int argc, char *argv[])
     auto pruning = QtConcurrent::run([cache] { Thumbnails::prune(cache, 2'000'000'000); });
 
     Shots shots;
+#ifdef Q_OS_WIN
+    WinFrame frame; // has to outlive the window
+#endif
     QQmlApplicationEngine engine;
     shots.engine = &engine;
     if (args.isSet(script)) engine.rootContext()->setContextProperty(QStringLiteral("shots"), &shots);
@@ -197,13 +201,12 @@ int main(int argc, char *argv[])
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     QObject::connect(&library, &Library::languageChanged, &engine, &QQmlApplicationEngine::retranslate);
 #ifdef Q_OS_WIN
-    WinFrame frame;
     const bool bare = args.isSet(script) && !qEnvironmentVariableIsSet("BAMBOO_FRAME"); // most tests count from the top of the window
     if (!bare) engine.setInitialProperties({{"library", QVariant::fromValue(&library)}, {"script", args.isSet(script) ? QUrl::fromLocalFile(QFileInfo(args.value(script)).absoluteFilePath()) : QUrl()}, {"frame", QVariant::fromValue(&frame)}, {"visible", false}});
 #endif
     engine.loadFromModule("BambooPictures", "Main");
 #ifdef Q_OS_WIN
-    if (auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0)); w && !bare) { frame.take(w); w->show(); }
+    if (auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0)); w && !bare) { frame.take(w); w->show(); frame.shown(); }
 #endif
     QObject::connect(&door, &Door::asked, &library, [&](const QStringList &files) {
         if (auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0))) {
@@ -216,6 +219,7 @@ int main(int argc, char *argv[])
     library.goToStart();
     take(files);
     const int code = app.exec();
+    door.close(); // a program started now has to open its own window
     pruning.waitForFinished();
     return code;
 }

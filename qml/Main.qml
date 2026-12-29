@@ -32,14 +32,15 @@ ApplicationWindow {
     readonly property alias settings: settings
     readonly property alias help: help
     readonly property alias note: note
+    readonly property alias pictureMenu: pictureMenu
 
     function open(index) { if (!viewer.active && index >= 0) viewer.open(index) }
     function askFolder(window) { folders.parentWindow = window ?? app; folders.open() }
     onClosing: settings.close()
     // A new album may be made for pictures: they go in as soon as it has a name.
-    property int waiting: -2 // -2 nothing, -1 the selection, else one picture
-    function newAlbumFor(index) { if (viewer.active) viewer.close(); waiting = index; sidebar.newAlbum(0) }
-    function albumMade(id) { if (waiting > -2 && id) { library.addToAlbum(id, waiting); library.clearSelection() } waiting = -2 }
+    property var waiting: null // null nothing, 0 the selection, else the id of a picture
+    function newAlbumFor(picture) { if (viewer.active) viewer.close(); waiting = picture; sidebar.newAlbum(0) }
+    function albumMade(id) { if (waiting !== null && id) { if (waiting) library.addIds(id, [waiting]); else library.addToAlbum(id, -1); library.clearSelection() } waiting = null }
 
     function trash(index) { library.trash(index) }
     function copy() { const i = viewer.active ? viewer.index : gallery.target; if (i > -2) { library.copy(i); note.show(i < 0 && library.selected > 1 ? qsTr("%n pictures copied", "", library.selected) : qsTr("Copied")) } }
@@ -57,7 +58,7 @@ ApplicationWindow {
     Connections {
         target: app.library
         function onFileOpened(index) { settings.close(); sidebar.clearSearch(); viewer.show(index) }
-        function onTrashed(count) { note.show(count === 1 ? qsTr("Moved to Trash") : qsTr("%n pictures moved to Trash", "", count), true) }
+        function onTrashed(count, canUndo) { note.show(count === 1 ? qsTr("Moved to Trash") : qsTr("%n pictures moved to Trash", "", count), canUndo) }
         function onDeleted(count) { note.show(count === 1 ? qsTr("Deleted") : qsTr("%n pictures deleted", "", count)) }
         function onRestored(index, count) { if (viewer.active && index >= 0) viewer.show(index); note.show(count === 1 ? qsTr("Brought back from the Trash") : qsTr("%n pictures brought back from the Trash", "", count)) }
         function onFolderScanned(name, fresh, readable) { note.show(!readable ? qsTr("%1 cannot be read now").arg(name) : !fresh ? qsTr("No new pictures in %1").arg(name) : fresh === 1 ? qsTr("1 new picture in %1").arg(name) : qsTr("%n new pictures in %1", "", fresh).arg(name)) }
@@ -98,7 +99,7 @@ ApplicationWindow {
         onAskSettings: settings.open()
         onAskHelp: help.open()
         onMade: id => app.albumMade(id)
-        onDropped: app.waiting = -2
+        onDropped: app.waiting = null
         onSearchLeft: gallery.forceActiveFocus()
         held: app.held; onAdded: (count, name) => app.added(count, name)
     }
@@ -138,7 +139,7 @@ ApplicationWindow {
         x: app.panel + (parent.width - app.panel - width) / 2
         anchors { bottom: parent.bottom; bottomMargin: gallery.film ? 122 : 26 }
         onTrash: app.trash(-1)
-        onAskAlbum: { albumMenu.index = -1; albumMenu.popup(app.contentItem, x + width / 2 - 110, y - albumMenu.tall - 8) }
+        onAskAlbum: { albumMenu.take(-1); albumMenu.popup(app.contentItem, x + width / 2 - 110, y - albumMenu.tall - 8) }
     }
     HelpWindow { id: help; library: app.library }
     Settings { id: settings; library: app.library; onAskFolder: app.askFolder(settings) }
@@ -150,22 +151,23 @@ ApplicationWindow {
         onAskMenu: pictureMenu.show(index)
         onTrash: app.trash(index)
         onDragged: art => app.drag(index, art)
-        onAskAlbum: item => { albumMenu.index = index; const p = item.mapToItem(app.contentItem, 0, 0); albumMenu.popup(app.contentItem, p.x, p.y - albumMenu.tall - 10) }
+        onAskAlbum: item => { albumMenu.take(index); const p = item.mapToItem(app.contentItem, 0, 0); albumMenu.popup(app.contentItem, p.x, p.y - albumMenu.tall - 10) }
     }
 
-    AlbumMenu { id: albumMenu; library: app.library; onNewAlbum: i => app.newAlbumFor(i); onAdded: name => { if (index < 0) app.library.clearSelection(); note.show(qsTr("Added to %1").arg(name)) } }
+    AlbumMenu { id: albumMenu; library: app.library; onNewAlbum: i => app.newAlbumFor(i); onAdded: name => { if (!picture) app.library.clearSelection(); note.show(qsTr("Added to %1").arg(name)) } }
     ActionMenu {
         id: pictureMenu
-        property int index: -1
+        property int picture: 0 // its id: a scan may move it to another place while the menu is open
+        readonly property int index: picture ? app.library.indexOf(picture, app.library.revision) : -1
         // The menu of a selected picture works on the whole selection.
-        readonly property bool many: !viewer.active && index >= 0 && app.library.isSelected(index) && app.library.selected > 1
-        readonly property int target: many ? -1 : index
+        readonly property bool many: !viewer.active && index >= 0 && app.library.isSelected(index, app.library.marks + app.library.revision) && app.library.selected > 1
+        readonly property int target: many ? -1 : index < 0 ? -2 : index
         readonly property int album: app.library.scopeAlbum
         readonly property bool guest: app.library.scope === "opened"
-        function show(i) { index = -1; index = i; popup() }
+        function show(i) { picture = 0; picture = app.library.info(i).id ?? 0; popup() }
         MenuRow { glyph: "open"; text: qsTr("Open"); visible: !viewer.active; onTriggered: app.open(pictureMenu.index) }
         MenuRow { glyph: "star"; text: qsTr("Add or Remove Star"); visible: !pictureMenu.guest; onTriggered: app.library.star(pictureMenu.target) }
-        MenuRow { glyph: "album"; text: qsTr("Add to Album…"); visible: !pictureMenu.guest; onTriggered: { albumMenu.index = pictureMenu.target; albumMenu.popup() } }
+        MenuRow { glyph: "album"; text: qsTr("Add to Album…"); visible: !pictureMenu.guest; onTriggered: { albumMenu.take(pictureMenu.target); albumMenu.popup() } }
         MenuRow { glyph: "all"; text: qsTr("Use as Album Cover"); visible: pictureMenu.album > 0; onTriggered: { app.library.setCover(pictureMenu.album, pictureMenu.index); note.show(qsTr("This is the cover of %1 now").arg(app.library.place(app.library.scope).name)) } }
         MenuRow { glyph: "minus"; text: qsTr("Remove from This Album"); visible: pictureMenu.album > 0 && !app.library.scopeSmart; onTriggered: app.library.removeFromAlbum(pictureMenu.album, pictureMenu.target) }
         MenuRow { glyph: "folder"; text: qsTr("Show in Folder"); onTriggered: app.library.showInFolder(pictureMenu.index) }

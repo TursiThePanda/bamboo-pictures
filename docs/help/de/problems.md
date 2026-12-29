@@ -25,4 +25,4 @@ Die Datei ist beschädigt oder hat ein unbekanntes Format. Die Formate stehen un
 - Linux: `~/.local/share/bamboo-pictures`
 - Windows: `%APPDATA%\bamboo-pictures`
 
-Sichern Sie diesen Ordner, damit Sterne und Alben nicht verloren gehen. Die Datei `albums.json` darin enthält sie als lesbaren Text.
+Sichern Sie diesen Ordner, damit Sterne und Alben nicht verloren gehen. Die Datei `albums.json` darin enthält sie als lesbaren Text. Daneben liegen Kopien der letzten zehn Tage mit Änderungen als `albums-<Datum>.json`.

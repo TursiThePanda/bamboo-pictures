@@ -4,6 +4,14 @@
 #include <optional>
 #include <vector>
 
+// The folder of a file or of a folder. The top of a disk keeps its slash: "/" and "E:/".
+inline QString folderOf(const QString &path)
+{
+    const qsizetype i = path.lastIndexOf(QLatin1Char('/'));
+    if (i < 0) return {};
+    return path.left(i == 0 || (i == 2 && path[1] == QLatin1Char(':')) ? i + 1 : i);
+}
+
 struct Picture {
     int id = 0;
     QString path;
@@ -17,6 +25,7 @@ struct Picture {
     bool takenFromFile = false; // no date in the picture, the file date is used
     bool starred = false;
     bool missing = false;
+    bool shut = false;     // the file did not open; not kept
 
     double aspect() const { return width > 0 && height > 0 ? double(width) / height : 1.0; }
     QString name() const { return path.section(QLatin1Char('/'), -1); }
@@ -25,7 +34,7 @@ struct Picture {
         const QString s = path.section(QLatin1Char('.'), -1).toLower();
         return s == u"jpeg" ? QStringLiteral("jpg") : s == u"tif" ? QStringLiteral("tiff") : s == u"heif" ? QStringLiteral("heic") : s;
     }
-    QString folder() const { return path.section(QLatin1Char('/'), 0, -2); }
+    QString folder() const { return folderOf(path); }
 };
 
 struct Album {

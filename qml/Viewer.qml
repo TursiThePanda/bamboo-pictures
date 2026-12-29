@@ -208,7 +208,7 @@ FocusScope {
         case Qt.Key_Left: step(-1); break
         case Qt.Key_Right: case Qt.Key_Space: step(1); break
         case Qt.Key_S: library.star(index); break
-        case Qt.Key_Delete: trash(); break
+        case Qt.Key_Delete: if (!event.isAutoRepeat) trash(); break // a held key would take one picture after another
         case Qt.Key_I: toggleDetails(); break
         case Qt.Key_F: toggleFilm(); break
         case Qt.Key_Plus: case Qt.Key_Equal: zoomAt(1.5, room / 2, tall / 2); break

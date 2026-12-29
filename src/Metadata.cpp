@@ -1,6 +1,7 @@
 #include "Metadata.h"
 #include "Grouping.h"
 #include <QDateTime>
+#include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
 #include <QTimeZone>
@@ -30,13 +31,17 @@ const QStringList &Metadata::suffixes()
 
 void Metadata::read(Picture &p)
 {
-    QImageReader reader(p.path);
+    QFile file(p.path);
+    p.shut = !file.open(QIODevice::ReadOnly);
+    QImageReader reader(&file);
     reader.setDecideFormatFromContent(true); // a JPEG named .png still opens
     QSize size = reader.size();
     if (size.isValid() && (reader.transformation() & QImageIOHandler::TransformationRotate90)) size.transpose();
     if (size.width() > 0 && size.height() < 0) size.setHeight(-size.height()); // a BMP stored from the top down
     p.width = size.isValid() ? size.width() : 0;
     p.height = size.isValid() ? size.height() : 0;
+    if (!p.width && !p.shut) p.shut = file.error() != QFileDevice::NoError || !QFileInfo::exists(p.path); // the disk went away meanwhile
+    file.close();
     p.camera.clear();
     p.takenFromFile = true;
     p.taken = Grouping::wallClock(p.modified);

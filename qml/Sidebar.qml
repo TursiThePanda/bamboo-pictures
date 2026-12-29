@@ -126,7 +126,7 @@ Rectangle {
                     property var waiting: null // the search that becomes an album when it has a name
                     onSave: root.saveSearch()
                     // Later: the closing popup still gives the keys back to where they were.
-                    onClosed: if (waiting) Qt.callLater(() => { root.openAlbums(); root.naming = { parent: 0, rename: 0, text: "", rule: waiting }; waiting = null })
+                    onClosed: { editing = 0; if (waiting) Qt.callLater(() => { root.openAlbums(); root.naming = { parent: 0, rename: 0, text: "", rule: waiting }; waiting = null }) }
                     library: root.library; y: narrow.height + 8; closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent }
             }
         }

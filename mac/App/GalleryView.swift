@@ -289,7 +289,7 @@ final class GalleryView: NSView {
     private let big = StillLayer()
     private let bigHolder = Holder()
     private var bigTicket: Thumbs.Ticket?, bigKey = ""
-    private(set) var current = 0        // of the film strip and of the arrow keys
+    private(set) var current = 0 { didSet { remember() } }        // of the film strip and of the arrow keys
     private(set) var card: Int?         // the arrow keys are on an album above the pictures
     private(set) var keys = false       // show the cursor only while the keyboard is used
     var opened: Int? { didSet { if opened != oldValue { refresh() } } }    // open in the viewer, which draws it
@@ -389,7 +389,10 @@ final class GalleryView: NSView {
         }
     }
     private func laidOut() {
-        if current >= library.count { current = max(0, library.count - 1) }
+        // New pictures that come before it must not push another one under the keys.
+        if currentId != 0, keys || film || current > 0, let i = library.index(of: currentId) { current = i }
+        else if current >= library.count { current = max(0, library.count - 1) }
+        remember()
         if holding { return }
         if let c = card, c >= library.cards.count { card = nil }
         let changed = strip.isHidden == film
@@ -398,7 +401,9 @@ final class GalleryView: NSView {
         refresh()
         canvas.findHot()
     }
-    private func toStart() { current = 0; card = nil; scroll(to: 0); scrollStrip(to: 0, animated: false); refresh() }
+    private var currentId = 0     // the picture that `current` stands on
+    private func remember() { currentId = library.picture(current)?.id ?? 0 }
+    private func toStart() { currentId = 0; current = 0; card = nil; scroll(to: 0); scrollStrip(to: 0, animated: false); refresh() }
 
     // MARK: The large picture of the film strip
 
@@ -552,6 +557,7 @@ final class GalleryView: NSView {
         case .end where library.count > 0: card = nil; current = max(0, library.count - 1); reveal(current, centre: false); refresh()
         case .pageUp: scroll(to: y - page)
         case .pageDown: scroll(to: y + page)
+        case .delete, .deleteForward where e.isARepeat: break     // a held key would take one picture after another
         case .delete, .deleteForward: switch pointed { case .nothing: break; case .selection: host?.trash(nil); case .one(let i): host?.trash(i) }
         case .carriageReturn, .enter: if let c = card, library.cards.indices.contains(c) { library.scope = library.cards[c].key } else if library.count > 0 { host?.openPicture(current) }
         default:

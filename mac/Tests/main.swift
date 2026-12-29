@@ -6,8 +6,9 @@ import SQLite3
 // With an argument: writes the places of tiles into that file, for the comparison with the C++ version.
 
 struct LocalReader: ImageReading {
-    func properties(_ path: String) -> [String: Any]? {
-        guard let f = FileHandle(forReadingAtPath: path), let d = ImageDecoding.info(f) else { return nil }
+    func properties(_ path: String) throws -> [String: Any]? {
+        guard let f = FileHandle(forReadingAtPath: path) else { throw NotAsked() }
+        guard let d = ImageDecoding.info(f) else { return nil }
         return try? PropertyListSerialization.propertyList(from: d, format: nil) as? [String: Any]
     }
     func image(_ path: String, pixels: Int, large: Bool) -> CGImage? { nil }
@@ -450,6 +451,114 @@ do {
     let l = Library(data: d, reader: LocalReader())
     check(!l.problem.isEmpty, "a damaged index is reported")
     same(l.createAlbum("x", parent: 0), 0)
+}
+
+// ---- What must never be lost
+@MainActor func sql(_ data: URL, _ what: [String]) {
+    var db: OpaquePointer?
+    check(sqlite3_open(data.appendingPathComponent("library.sqlite").path, &db) == SQLITE_OK, "the index opens")
+    for w in what { check(sqlite3_exec(db, w, nil, nil, nil) == SQLITE_OK, "\(w): \(String(cString: sqlite3_errmsg(db)))") }
+    sqlite3_close(db)
+}
+@MainActor func quiet(_ l: Library) { until { !l.scanning } }
+let fm = FileManager.default
+
+// A damaged index does not touch the text of the albums; a new one puts it aside
+do {
+    let pics = folder("lost/pics"), data = folder("lost/data"), text = data.appendingPathComponent("albums.json")
+    picture(pics.appendingPathComponent("a.png"))
+    do { let l = Library(data: data, reader: LocalReader()); l.addFolder(pics); quiet(l); l.addToAlbum(l.createAlbum("Dear", parent: 0), 0); l.star(0); l.stop() }
+    let kept = try! Data(contentsOf: text), words = String(decoding: kept, as: UTF8.self)
+    check(words.contains("Dear") && words.contains("starredPictures") && words.components(separatedBy: "a.png").count == 3, words)
+    for end in ["", "-wal", "-shm"] { try? fm.removeItem(at: data.appendingPathComponent("library.sqlite" + end)) }
+    try! Data(repeating: 65, count: 20000).write(to: data.appendingPathComponent("library.sqlite"))
+    do { let l = Library(data: data, reader: LocalReader()); check(!l.problem.isEmpty, "reported"); same(l.createAlbum("New", parent: 0), 0); same(try! Data(contentsOf: text), kept) }
+    try! fm.removeItem(at: data.appendingPathComponent("library.sqlite"))
+    let l = Library(data: data, reader: LocalReader())
+    check(l.problem.isEmpty && l.createAlbum("New", parent: 0) > 0, "a new one")
+    let old = try! fm.contentsOfDirectory(atPath: data.path).filter { $0.hasPrefix("albums-before-") }
+    same(old.count, 1); same(try! Data(contentsOf: data.appendingPathComponent(old[0])), kept)
+}
+// A write that fails is told and not shown as done
+do {
+    let pics = folder("full/pics"), data = folder("full/data"); picture(pics.appendingPathComponent("a.png"))
+    let l = Library(data: data, reader: LocalReader()); l.addFolder(pics); quiet(l)
+    let album = l.createAlbum("One", parent: 0), no = "BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"
+    var said: [String] = []; l.onError = { said.append($0) }
+    sql(data, ["CREATE TRIGGER t1 BEFORE UPDATE OF starred ON pictures " + no, "CREATE TRIGGER t2 BEFORE INSERT ON album_pictures " + no, "CREATE TRIGGER t3 BEFORE INSERT ON pictures " + no])
+    l.star(0); same(said.count, 1); check(said.first?.contains("the disk is full") == true, "\(said)"); same(l.starredCount, 0)
+    l.addToAlbum(album, 0); same(said.count, 2); same(l.albumRows[0].count, 0)
+    picture(pics.appendingPathComponent("b.png"))
+    l.rescan(); quiet(l); l.rescan(); quiet(l); same(said.count, 3); same(l.total, 1)     // the second scan says it no more
+    sql(data, ["DROP TRIGGER t1", "DROP TRIGGER t2", "DROP TRIGGER t3"])
+    l.rescan(); until { !l.scanning && l.total == 2 }
+    l.star(find(l, "a.png")); same(l.starredCount, 1); same(said.count, 3)
+}
+// The own order keeps the place of a picture that is away; numbers of albums are not used twice
+do {
+    let pics = folder("away/pics"), data = folder("away/data"); for n in "abcd" { picture(pics.appendingPathComponent("\(n).png")) }
+    let l = Library(data: data, reader: LocalReader()); l.addFolder(pics); quiet(l); l.setSort(.name); l.setAscending(true)
+    let album = l.createAlbum("Own", parent: 0); l.selectAll(); l.addToAlbum(album, nil); l.clearSelection()
+    l.scope = "album:\(album)"; l.setOwnOrder(true)
+    func order() -> String { names(l).map { String($0.prefix(1)) }.joined() }
+    same(order(), "abcd")
+    let b = pics.appendingPathComponent("b.png"), aside = pics.appendingPathComponent("b.away")
+    try! fm.moveItem(at: b, to: aside); l.rescan(); until { !l.scanning && order() == "acd" }
+    l.move([l.picture(2)!.id], to: 0, after: false); same(order(), "dac")
+    try! fm.moveItem(at: aside, to: b); l.rescan(); until { !l.scanning && l.count == 4 }; same(order(), "dabc")
+    l.deleteAlbum(album); check(l.createAlbum("Next", parent: 0) > album, "a new number")
+}
+// One picture under two spellings of its name
+do {
+    let pics = folder("signs/pics"), data = folder("signs/data"), one = "č.png".precomposedStringWithCanonicalMapping, two = one.decomposedStringWithCanonicalMapping
+    picture(pics.appendingPathComponent(one))
+    do { let l = Library(data: data, reader: LocalReader()); l.addFolder(pics); quiet(l); same(l.total, 1); l.addToAlbum(l.createAlbum("A", parent: 0), 0); l.stop() }
+    // The other spelling came from another file system as a second row, with a star.
+    let hex = Data((pics.path + "/").utf8 + Array(two.utf8)).map { String(format: "%02x", $0) }.joined(), hex1 = Data((pics.path + "/").utf8 + Array(one.utf8)).map { String(format: "%02x", $0) }.joined()
+    sql(data, ["UPDATE pictures SET path=CAST(x'\(hex1)' AS TEXT)", "INSERT INTO pictures(path, modified, bytes, width, height, taken, starred) VALUES(CAST(x'\(hex)' AS TEXT), 1, 1, 5, 5, 1, 1)"])
+    for _ in 0..<2 {
+        let l = Library(data: data, reader: LocalReader()); quiet(l)
+        same(l.total, 1); same(l.starredCount, 1); same(l.albumRows[0].count, 1)
+        l.stop()
+    }
+    // A single row whose spelling the disk gives differently keeps its number, star and albums.
+    sql(data, ["DELETE FROM pictures WHERE width=5", "UPDATE pictures SET path=CAST(x'\(hex)' AS TEXT), modified=1, starred=1"])
+    let l = Library(data: data, reader: LocalReader()); quiet(l)
+    same(l.total, 1); same(l.starredCount, 1); same(l.albumRows[0].count, 1)
+}
+// A file that cannot be opened now is read again later; a package is no folder; a file taken away by others cannot be brought back
+do {
+    let pics = folder("shut/pics"), data = folder("shut/data"), a = pics.appendingPathComponent("a.png")
+    picture(a); picture(pics.appendingPathComponent("Thing.app/Contents/icon.png"))
+    let l = Library(data: data, reader: LocalReader()); l.addFolder(pics); quiet(l)
+    same(l.total, 1)
+    same(l.picture(0)?.width, 60)
+    try! fm.setAttributes([.posixPermissions: 0, .modificationDate: Date(timeIntervalSinceNow: -5000)], ofItemAtPath: a.path)
+    let b = pics.appendingPathComponent("b.png"); picture(b); try! fm.setAttributes([.posixPermissions: 0], ofItemAtPath: b.path)
+    l.rescan(); until { !l.scanning && l.total == 2 }
+    same(l.picture(find(l, "a.png"))?.width, 60)     // what was known stays
+    same(l.picture(find(l, "b.png"))?.readable, false)
+    for f in [a, b] { try! fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: f.path) }
+    l.rescan(); until { !l.scanning && l.picture(find(l, "b.png"))?.readable == true }
+    var news: [Library.News] = []; l.onNews = { news.append($0) }
+    l.trash(-2); l.star(-2); same(l.starredCount, 0)
+    try! fm.removeItem(at: b); l.trash(find(l, "b.png")); until { l.total == 1 }
+    check(news.isEmpty && !l.canUndo, "nothing to undo: \(news)")
+    check(fm.fileExists(atPath: a.path), "the other one stays")
+    // The disk is gone: the picture is not called deleted.
+    let moved = pics.deletingLastPathComponent().appendingPathComponent("moved"); try! fm.moveItem(at: pics, to: moved)
+    l.trash(0); until { !news.isEmpty }
+    if case .failed = news[0] {} else { check(false, "\(news)") }
+    same(l.total, 1); try! fm.moveItem(at: moved, to: pics)
+}
+// Every setting comes back from the disk
+do {
+    var s = Library.Settings()
+    s.mode = "film"; s.group = "day"; s.theme = "dark"; s.sort = "name"; s.ascending = true; s.gap = 1; s.tileSize = 2; s.rowSize = 3; s.glass = 0.1; s.wheel = "zoom"; s.viewerFilm = true
+    s.pictureSize = "fill"; s.autoLook = false; s.slides = false; s.panelWidth = 300; s.hiddenSections = ["x"]; s.subfolders = false; s.flipped = ["y"]; s.start = "last"; s.last = "starred"
+    let plain = Mirror(reflecting: Library.Settings()).children.map { "\($0.value)" }
+    for (n, c) in Mirror(reflecting: s).children.enumerated() { check("\(c.value)" != plain[n], "\(c.label!) is not tested here") }
+    same(try! JSONDecoder().decode(Library.Settings.self, from: JSONEncoder().encode(s)), s)
 }
 
 try? FileManager.default.removeItem(at: temp)

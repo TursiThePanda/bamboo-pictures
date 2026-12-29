@@ -25,4 +25,4 @@ Le fichier est endommagé ou dans un format inconnu de l’app. Les formats sont
 - Linux : `~/.local/share/bamboo-pictures`
 - Windows : `%APPDATA%\bamboo-pictures`
 
-Sauvegardez ce dossier pour garder vos étoiles et vos albums. Le fichier `albums.json` les contient sous forme de texte lisible.
+Sauvegardez ce dossier pour garder vos étoiles et vos albums. Le fichier `albums.json` les contient sous forme de texte lisible. À côté se trouvent des copies des dix derniers jours avec des changements : `albums-<date>.json`.

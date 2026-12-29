@@ -65,7 +65,7 @@ enum ImageDecoding {
         let source = opened.source
         let p = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let w = p?[kCGImagePropertyPixelWidth] as? Int ?? 0, h = p?[kCGImagePropertyPixelHeight] as? Int ?? 0
-        guard w <= largestDecode, h <= largestDecode else { return nil }
+        guard w <= 1 << 18, h <= 1 << 18, w * h <= 500_000_000 else { return nil }     // only what comes out has to be small: a long panorama is fine
         let longest = max(w, h)
         let cap = min(maxPixels, largestDecode)
         let options: [CFString: Any] = [

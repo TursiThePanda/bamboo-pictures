@@ -5,11 +5,13 @@ import ImageIO
 /// Who reads picture files. The app uses the sandboxed service (App/DecoderClient.swift), the tests
 /// of the core call the same decoding code directly.
 protocol ImageReading: Sendable {
-    /// ImageIO's properties of the first picture. nil: not a picture. Blocks its thread.
-    func properties(_ path: String) -> [String: Any]?
+    /// ImageIO's properties of the first picture. nil: not a picture. Throws when it could not be asked, which says nothing about the file. Blocks its thread.
+    func properties(_ path: String) throws -> [String: Any]?
     /// Upright, at most `pixels` on the long side. Blocks its thread.
     func image(_ path: String, pixels: Int, large: Bool) -> CGImage?
 }
+
+struct NotAsked: Error {}
 
 enum Metadata {
     static let suffixes: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "avif", "webp", "tif", "tiff", "gif", "bmp", "jxl",
@@ -20,7 +22,10 @@ enum Metadata {
         p.width = 0; p.height = 0; p.camera = ""
         p.takenFromFile = true
         p.taken = Grouping.wallClock(p.modified)
-        guard let all = reader.properties(p.path) else { return p }
+        p.shut = false
+        let found: [String: Any]?
+        do { found = try reader.properties(p.path) } catch { p.shut = true; return p }
+        guard let all = found else { return p }
         func number(_ key: CFString) -> Int { (all[key as String] as? NSNumber)?.intValue ?? 0 }
         let turned = number(kCGImagePropertyOrientation) >= 5
         let w = number(kCGImagePropertyPixelWidth), h = number(kCGImagePropertyPixelHeight)

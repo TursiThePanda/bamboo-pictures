@@ -202,7 +202,7 @@ public:
     Q_INVOKABLE QVariantMap heading(int i, int revision = 0) const;
     Q_INVOKABLE int neighbour(int i, int dx, int dy) const { return m_layout.neighbour(i, dx, dy); }
     Q_INVOKABLE QVariantMap info(int i, int revision = 0) const;
-    Q_INVOKABLE int indexOf(int id) const;
+    Q_INVOKABLE int indexOf(int id, int revision = 0) const;
     Q_INVOKABLE QString thumb(int i, double pixels, int revision = 0) const;
     Q_INVOKABLE QString full(int i, int pixels, int revision = 0) const;
 
@@ -263,7 +263,7 @@ signals:
     void folderScanned(const QString &name, int fresh, bool readable);
     void undoChanged();
     void fileOpened(int index);
-    void trashed(int count);
+    void trashed(int count, bool canUndo);
     void cannotTrash(int count, const QString &name);
     void deleted(int count);
     void restored(int index, int count); // index of the first one, -1 = not shown here
@@ -290,12 +290,18 @@ private:
     Belongs belongs(const QString &scope, int depth = 0) const; // empty = every picture is in that place
     const Album *album(int id) const;
     void albumsEdited();
+    void readAlbums();
+    bool saved(bool ok);
     void makeCards();
     void lookForFolders();
     void place();                                           // positions of pictures from m_shown
     const std::vector<int> &ownOrderOf(int album);
     void saveOrder(int album, std::vector<int> ids);
     std::vector<int> wholeOrder();
+    QString m_told;               // the last error of a scan
+    bool m_triedAgain = false;    // pictures that could not be read, once in a run
+    QSet<QString> m_busy;         // files on their way to the Trash
+    std::vector<std::pair<std::vector<Gone>, bool>> m_queue; // that wait for it
     void setInAlbum(int album, const std::vector<int> &ids);
     void take(std::vector<Picture> batch);
     void finish(const std::shared_ptr<Scan> &scan);

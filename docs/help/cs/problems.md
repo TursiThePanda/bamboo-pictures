@@ -25,4 +25,4 @@ Soubor je poškozený nebo v neznámém formátu. Seznam formátů je na stránc
 - Linux: `~/.local/share/bamboo-pictures`
 - Windows: `%APPDATA%\bamboo-pictures`
 
-Tuto složku si zálohujte, ať o hvězdičky a alba nepřijdete. Soubor `albums.json` v ní je má jako čitelný text.
+Tuto složku si zálohujte, ať o hvězdičky a alba nepřijdete. Soubor `albums.json` v ní je má jako čitelný text. Vedle něj leží kopie z posledních deseti dnů, kdy se něco změnilo: `albums-<datum>.json`.

@@ -11,7 +11,12 @@ WinFrame::WinFrame()
     // The material came with Windows 11 22H2.
     m_glass = QOperatingSystemVersion::current() >= QOperatingSystemVersion(QOperatingSystemVersion::Windows, 10, 0, 22621);
     m_icons = QFontDatabase::hasFamily(QStringLiteral("Segoe Fluent Icons")) ? QStringLiteral("Segoe Fluent Icons") : QStringLiteral("Segoe MDL2 Assets");
-    if (m_glass) QQuickWindow::setDefaultAlphaBuffer(true);
+    if (m_glass) {
+        QQuickWindow::setDefaultAlphaBuffer(true);
+        QFont font = QGuiApplication::font(); // coloured edges of letters need a solid ground
+        font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
+        QGuiApplication::setFont(font);
+    }
     qApp->installNativeEventFilter(this);
 }
 WinFrame::~WinFrame() { if (qApp) qApp->removeNativeEventFilter(this); }
@@ -39,6 +44,18 @@ void WinFrame::take(QQuickWindow *window)
         DwmSetWindowAttribute(w, DWMWA_SYSTEMBACKDROP_TYPE, &mica, sizeof mica);
     }
     look();
+}
+
+void WinFrame::shown()
+{
+    // Qt counted with the usual bar when it made the window, so it has to measure again.
+    const HWND w = HWND(m_handle);
+    RECT r;
+    GetWindowRect(w, &r);
+    const UINT flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
+    SetWindowPos(w, nullptr, 0, 0, r.right - r.left, r.bottom - r.top + 1, flags | SWP_FRAMECHANGED);
+    SetWindowPos(w, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, flags);
+    InvalidateRect(w, nullptr, TRUE);
 }
 
 void WinFrame::dark(bool on)
@@ -70,6 +87,14 @@ bool WinFrame::nativeEventFilter(const QByteArray &, void *message, qintptr *res
     const MSG &m = *static_cast<MSG *>(message);
     if (!m_handle || quintptr(m.hwnd) != m_handle) return false;
     switch (m.message) {
+    case WM_ERASEBKGND: { // the system leaves white, which would hide its material; black without a cover is see-through there
+        if (!m_glass) return false;
+        RECT r;
+        GetClientRect(m.hwnd, &r);
+        FillRect(HDC(m.wParam), &r, HBRUSH(GetStockObject(BLACK_BRUSH)));
+        *result = 1;
+        return true;
+    }
     case WM_SIZE:
     case WM_DPICHANGED:
         QMetaObject::invokeMethod(this, &WinFrame::look, Qt::QueuedConnection); // after Qt has taken it in

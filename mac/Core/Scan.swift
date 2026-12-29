@@ -10,14 +10,15 @@ final class Scan: @unchecked Sendable {
     private var stopped = false
     var stop: Bool { get { lock.withLock { stopped } } set { lock.withLock { stopped = newValue } } }
 
-    struct Known: Sendable { var id: Int, modified: Int, bytes: Int, created: Int }
+    struct Known: Sendable { var id: Int, modified: Int, bytes: Int, created: Int, read: Bool }
     struct Result: Sendable { var seen: Set<String> = []; var skipped: [String] = []; var created: [Int: Int] = [:] }  // created: of known pictures, where it differs
 
-    init(roots: [String], known: [String: Known], reader: ImageReading) { self.roots = roots; self.known = known; self.reader = reader }
+    private let again: Bool     // also tries the pictures that could not be read
+    init(roots: [String], known: [String: Known], again: Bool, reader: ImageReading) { self.again = again; self.roots = roots; self.known = known; self.reader = reader }
 
     static let never: Set<String> = ["@eaDir", "#recycle", "$RECYCLE.BIN", "System Volume Information"]
 
-    static let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey]
+    static let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey, .isPackageKey]
     static func fresh(_ path: String, _ v: URLResourceValues) -> Picture {
         let time = Int(((v.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000).rounded(.down)), birth = Int(((v.creationDate?.timeIntervalSince1970 ?? 0) * 1000).rounded(.down))
         return Picture(path: path, modified: time, created: birth > 0 ? birth : time, bytes: v.fileSize ?? 0)
@@ -44,9 +45,12 @@ final class Scan: @unchecked Sendable {
             DispatchQueue.concurrentPerform(iterations: part.count) { i in
                 if !self.stop { slots[i] = Metadata.read(part[i], with: self.reader) }
             }
-            let read = Array(out)
+            // A file that did not open now says nothing about the picture: what is known of it stays, and a new one is tried again.
+            var read = Array(out)
+            read.removeAll { p in known[p.path].map { k in !p.readable && (p.shut || (!k.read && k.modified == p.modified && k.bytes == p.bytes)) } ?? false }
+            for i in read.indices where read[i].shut { read[i].modified = 0 }
             out.deinitialize(); out.deallocate()
-            if !stop { found(read) }
+            if !stop, !read.isEmpty { found(read) }
         }
         var todo = roots
         while let folder = todo.popLast(), !stop {
@@ -61,13 +65,13 @@ final class Scan: @unchecked Sendable {
                 guard let v = try? entry.resourceValues(forKeys: Self.keys), v.isSymbolicLink != true else { continue }
                 let path = folder.hasSuffix("/") ? folder + name : folder + "/" + name
                 if v.isDirectory == true {
-                    if !Self.never.contains(name) && !name.hasSuffix(".photoslibrary") { todo.append(path) }
+                    if !Self.never.contains(name) && !name.hasSuffix(".photoslibrary") && v.isPackage != true { todo.append(path) }
                     continue
                 }
                 guard v.isRegularFile == true, Metadata.suffixes.contains(entry.pathExtension.lowercased()) else { continue }
                 result.seen.insert(path)
                 let p = Self.fresh(path, v)
-                if let k = known[path], k.modified == p.modified, k.bytes == p.bytes {
+                if let k = known[path], k.modified == p.modified, k.bytes == p.bytes, k.read || !again {
                     if k.created != p.created { result.created[k.id] = p.created }
                     continue
                 }

@@ -36,7 +36,12 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
         state.unlock()
     }
 
+    private let alone = NSLock()
     private func call<T>(large: Bool = false, _ body: (DecoderProtocol, @escaping (T?) -> Void) -> Void) -> T? {
+        var failed = false
+        return call(large: large, failed: &failed, body)
+    }
+    private func call<T>(large: Bool = false, failed broke: inout Bool, _ body: (DecoderProtocol, @escaping (T?) -> Void) -> Void) -> T? {
         let lane = take(large)
         defer { give(lane, large) }
         // A crash of the service also ends requests that did nothing wrong, so a failed one is tried once more.
@@ -57,8 +62,9 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
             if !late && failed.value != true { lane.warm = true; return result.value }
             c.invalidate()
             lane.connection = nil
-            if late { return nil }
+            if late { broke = true; return nil }
         }
+        broke = true
         return nil
     }
 
@@ -71,9 +77,21 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
-    func properties(_ path: String) -> [String: Any]? {
-        guard let file = Self.open(path) else { return nil }
-        let data: Data? = call { p, done in p.imageInfo(of: file) { done($0) } }
+    func properties(_ path: String) throws -> [String: Any]? {
+        guard let file = Self.open(path) else {
+            var st = stat()
+            if stat(path, &st) == 0, st.st_size == 0 || st.st_size > 2 << 30 { return nil }
+            throw NotAsked()
+        }
+        // A picture that breaks the decoder also ends the requests beside it. Alone in a second try it can only blame itself.
+        var broke = false
+        var data: Data? = call(failed: &broke) { p, done in p.imageInfo(of: file) { done($0) } }
+        if broke {
+            alone.lock(); defer { alone.unlock() }
+            broke = false
+            data = call(large: true, failed: &broke) { p, done in p.imageInfo(of: file) { done($0) } }
+            if broke { throw NotAsked() }
+        }
         guard let data, data.count < 1 << 20 else { return nil }
         return try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
     }

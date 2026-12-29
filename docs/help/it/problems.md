@@ -25,4 +25,4 @@ Il file è danneggiato o in un formato che l’app non conosce. I formati sono i
 - Linux: `~/.local/share/bamboo-pictures`
 - Windows: `%APPDATA%\bamboo-pictures`
 
-Fai una copia di questa cartella per conservare stelle e album. Il file `albums.json` li contiene come testo leggibile.
+Fai una copia di questa cartella per conservare stelle e album. Il file `albums.json` li contiene come testo leggibile. Accanto ci sono le copie degli ultimi dieci giorni con modifiche: `albums-<data>.json`.

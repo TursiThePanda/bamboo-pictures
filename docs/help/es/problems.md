@@ -25,4 +25,4 @@ El archivo está dañado o en un formato que la app no conoce. Los formatos est�
 - Linux: `~/.local/share/bamboo-pictures`
 - Windows: `%APPDATA%\bamboo-pictures`
 
-Haga copia de esta carpeta para conservar sus estrellas y álbumes. El archivo `albums.json` los contiene como texto legible.
+Haga copia de esta carpeta para conservar sus estrellas y álbumes. El archivo `albums.json` los contiene como texto legible. Junto a él hay copias de los últimos diez días con cambios: `albums-<fecha>.json`.

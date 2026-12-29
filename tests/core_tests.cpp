@@ -19,6 +19,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimeZone>
+#include <exiv2/exiv2.hpp>
 
 static qint64 ms(int y, int m, int d, int h = 12) { return QDateTime(QDate(y, m, d), QTime(h, 5), QTimeZone::UTC).toMSecsSinceEpoch(); }
 
@@ -572,6 +573,183 @@ private slots:
         l.undo();
         QTRY_COMPARE(failed.size(), 1);
         QCOMPARE(QImage(root + "/b.png").width(), 10);
+    }
+
+    // ---- what must never be lost
+
+    static QByteArray text(const QString &path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }
+    static void sql(const QString &folder, const QStringList &what)
+    {
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "other");
+            db.setDatabaseName(folder + "/library.sqlite");
+            QVERIFY(db.open());
+            for (const QString &w : what) { QSqlQuery q(db); QVERIFY2(q.exec(w), qPrintable(w)); }
+        }
+        QSqlDatabase::removeDatabase("other");
+    }
+
+    void damagedLibrary()
+    {
+        QTemporaryDir pics, data;
+        picture(pics.path() + "/a.png");
+        {
+            Library l(data.path());
+            l.addFolder(QUrl::fromLocalFile(pics.path()));
+            settle(l);
+            l.addToAlbum(l.createAlbum("Dear", 0), 0);
+            l.star(0);
+        }
+        const QByteArray kept = text(data.path() + "/albums.json");
+        QVERIFY(kept.contains("Dear") && kept.contains("starredPictures") && kept.count("a.png") == 2);
+        for (const char *end : {"", "-wal", "-shm"}) QFile::remove(data.path() + "/library.sqlite" + end);
+        {
+            QFile f(data.path() + "/library.sqlite");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(20000, 'x'));
+        }
+        {
+            Library l(data.path());
+            QSignalSpy failed(&l, &Library::failed);
+            QVERIFY(!l.problem().isEmpty());
+            QCOMPARE(l.createAlbum("New", 0), 0);
+            QCOMPARE(failed.size(), 1);
+            QCOMPARE(text(data.path() + "/albums.json"), kept);
+        }
+        // The broken one is thrown away: the text of the old albums is put aside before anything is written over it.
+        QVERIFY(QFile::remove(data.path() + "/library.sqlite"));
+        Library l(data.path());
+        QVERIFY(l.problem().isEmpty() && l.createAlbum("New", 0) > 0);
+        const QStringList old = QDir(data.path()).entryList({"albums-before-*.json"});
+        QCOMPARE(old.size(), 1);
+        QCOMPARE(text(data.path() + '/' + old[0]), kept);
+    }
+
+    void failedWrite()
+    {
+        QTemporaryDir pics, data;
+        picture(pics.path() + "/a.png");
+        Library l(data.path());
+        l.addFolder(QUrl::fromLocalFile(pics.path()));
+        settle(l);
+        const int album = l.createAlbum("One", 0);
+        const QString no = "BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+        sql(data.path(), {"CREATE TRIGGER t1 BEFORE UPDATE OF starred ON pictures " + no, "CREATE TRIGGER t2 BEFORE INSERT ON album_pictures " + no, "CREATE TRIGGER t3 BEFORE INSERT ON pictures " + no});
+        QSignalSpy failed(&l, &Library::failed);
+        l.star(0);
+        QCOMPARE(failed.size(), 1);
+        QVERIFY(failed[0][0].toString().contains("the disk is full"));
+        QCOMPARE(l.starredCount(), 0); // not shown as if it was saved
+        l.addToAlbum(album, 0);
+        QCOMPARE(failed.size(), 2);
+        QCOMPARE(l.albumRows()[0].toMap()["count"].toInt(), 0);
+        picture(pics.path() + "/b.png");
+        l.rescan();
+        settle(l);
+        QTRY_COMPARE(failed.size(), 3);
+        QCOMPARE(l.total(), 1);
+        sql(data.path(), {"DROP TRIGGER t1", "DROP TRIGGER t2", "DROP TRIGGER t3"});
+        l.rescan();
+        settle(l);
+        QTRY_COMPARE(l.total(), 2);
+        l.star(find(l, "a.png"));
+        QCOMPARE(l.starredCount(), 1);
+        QCOMPARE(failed.size(), 3);
+    }
+
+    void orderKeepsWhatIsAway()
+    {
+        QTemporaryDir pics, data;
+        const QString root = QDir(pics.path()).absolutePath();
+        for (const char *n : {"a", "b", "c", "d"}) picture(root + '/' + n + ".png");
+        Library l(data.path());
+        l.addFolder(QUrl::fromLocalFile(root));
+        settle(l);
+        l.setSort("name"); l.setAscending(true);
+        const int album = l.createAlbum("Own", 0);
+        l.selectAll();
+        l.addToAlbum(album, -1);
+        l.clearSelection();
+        l.setScope(QString("album:%1").arg(album));
+        l.setOwnOrder(true);
+        const auto names = [&] { QString s; for (int i = 0; i < l.count(); ++i) s += l.info(i)["name"].toString().left(1); return s; };
+        QCOMPARE(names(), "abcd");
+        QVERIFY(QFile::rename(root + "/b.png", root + "/b.away"));
+        l.rescan(); settle(l); QTRY_COMPARE(names(), "acd");
+        l.moveTo(l.dragIds(2), 0, false); // d to the front
+        QCOMPARE(names(), "dac");
+        QVERIFY(QFile::rename(root + "/b.away", root + "/b.png"));
+        l.rescan(); settle(l); QTRY_COMPARE(names(), "dabc");
+
+        // The number of a deleted album is not given to a new one.
+        l.deleteAlbum(album);
+        QVERIFY(l.createAlbum("Next", 0) > album);
+    }
+
+    void readAgain()
+    {
+        QTemporaryDir pics, data;
+        const QString root = QDir(pics.path()).absolutePath(), place = root + QString::fromUtf8("/Dovolená ěšč");
+        picture(root + "/x.jpg");
+        {
+            auto i = Exiv2::ImageFactory::open((root + "/x.jpg").toStdString());
+            Exiv2::ExifData e;
+            e["Exif.Photo.DateTimeOriginal"] = "2011:07:15 10:20:30";
+            e["Exif.Image.Model"] = "Test Camera";
+            i->setExifData(e);
+            i->writeMetadata();
+        }
+        QVERIFY(QDir().mkpath(place) && QFile::rename(root + "/x.jpg", place + QString::fromUtf8("/žluť.jpg")));
+        Library l(data.path());
+        l.addFolder(QUrl::fromLocalFile(root));
+        settle(l);
+        QCOMPARE(l.info(0)["camera"].toString(), "Test Camera");
+        QVERIFY(l.info(0)["when"].toString().contains("2011"));
+#ifdef Q_OS_UNIX
+        const QString shut = root + "/shut.png";
+        picture(shut);
+        QVERIFY(QFile::setPermissions(shut, {}));
+        if (!QFile(shut).open(QIODevice::ReadOnly)) { // root reads everything
+            l.rescan(); settle(l); QTRY_COMPARE(l.total(), 2);
+            QVERIFY(!l.info(find(l, "shut.png"))["readable"].toBool());
+            QVERIFY(QFile::setPermissions(shut, QFile::ReadOwner | QFile::WriteOwner));
+            l.rescan(); settle(l); QTRY_VERIFY(l.info(find(l, "shut.png"))["readable"].toBool());
+        }
+#endif
+        QCOMPARE(folderOf("/a/b.png"), "/a");
+        QCOMPARE(folderOf("/b.png"), "/");
+        QCOMPARE(folderOf("E:/b.png"), "E:/");
+        QCOMPARE(folderOf("E:/a/b.png"), "E:/a");
+    }
+
+    void odd()
+    {
+        QTemporaryDir pics, data;
+        const QString root = QDir(pics.path()).absolutePath();
+        picture(root + "/a.png");
+        picture(root + "/b.jpg");
+        QVERIFY(QFile::rename(root + "/b.jpg", root + "/b.odd"));
+        Library l(data.path());
+        QSignalSpy opened(&l, &Library::fileOpened), trashed(&l, &Library::trashed), failed(&l, &Library::failed);
+        l.addFolder(QUrl::fromLocalFile(root));
+        settle(l);
+        // A scan does not list this one, so it must not go into the library, where the next scan would call it gone.
+        l.openFile(root + "/b.odd");
+        QCOMPARE(l.scope(), "opened");
+        l.rescan(); settle(l);
+        QVERIFY(find(l, "b.odd") >= 0);
+        QCOMPARE(l.total(), 1);
+        // Deleted by someone else meanwhile: nothing was moved, so there is nothing to undo.
+        l.setScope("all");
+        QVERIFY(QFile::remove(root + "/a.png"));
+        l.trash(0);
+        QTRY_COMPARE(l.total(), 0);
+        QCOMPARE(trashed.size(), 0);
+        QVERIFY(!l.canUndo());
+        // Less than -1 is a picture that is not there any more, never the selection.
+        picture(root + "/c.png"); l.rescan(); settle(l); QTRY_COMPARE(l.count(), 1);
+        l.selectAll(); l.trash(-2); l.star(-2); QTest::qWait(50);
+        QVERIFY(QFile::exists(root + "/c.png") && l.starredCount() == 0);
     }
 
     void openedFromOutside()

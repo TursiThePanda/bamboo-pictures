@@ -25,4 +25,4 @@ Plik jest uszkodzony albo w nieznanym formacie. Formaty są na stronie [Pliki i 
 - Linux: `~/.local/share/bamboo-pictures`
 - Windows: `%APPDATA%\bamboo-pictures`
 
-Rób kopię tego folderu, aby nie stracić gwiazdek i albumów. Plik `albums.json` zawiera je jako czytelny tekst.
+Rób kopię tego folderu, aby nie stracić gwiazdek i albumów. Plik `albums.json` zawiera je jako czytelny tekst. Obok leżą kopie z ostatnich dziesięciu dni ze zmianami: `albums-<data>.json`.
