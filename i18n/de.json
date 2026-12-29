@@ -60,6 +60,10 @@
    "1 Bild in den Papierkorb gelegt",
    "%n Bilder in den Papierkorb gelegt"
   ],
+  "%n pictures stay, because their copies could not be confirmed": [
+   "%n Bild bleibt, weil die Kopie nicht bestätigt werden konnte",
+   "%n Bilder bleiben, weil ihre Kopien nicht bestätigt werden konnten"
+  ],
   "Delete %n pictures permanently?": [
    "1 Bild endgültig löschen?",
    "%n Bilder endgültig löschen?"
@@ -302,6 +306,25 @@
   "Files are being moved. Try again in a moment.": "Dateien werden gerade verschoben. Versuchen Sie es gleich noch einmal.",
   "Renamed to %1": "Umbenannt in %1",
   "The folder could not be renamed": "Der Ordner konnte nicht umbenannt werden",
-  "“%1” is already there": "„%1“ ist dort schon vorhanden"
+  "“%1” is already there": "„%1“ ist dort schon vorhanden",
+  "Duplicates": "Duplikate",
+  "Keep This One": "Diese behalten",
+  "Keep All Copies": "Alle Kopien behalten",
+  "Stays": "Bleibt",
+  "Copies to remove: %1 (%2)": "Zu entfernende Kopien: %1 (%2)",
+  "Looking for copies: %1 of %2": "Kopien werden gesucht: %1 von %2",
+  "Looking for copies…": "Kopien werden gesucht…",
+  "Comparing the copies…": "Kopien werden verglichen…",
+  "Move Copies to Trash…": "Kopien in den Papierkorb legen…",
+  "Move the copies to the Trash?": "Kopien in den Papierkorb legen?",
+  "One of each picture stays and gets the stars and albums of its copies. Every file is compared once more before it goes.": "Von jedem Bild bleibt eines und übernimmt die Sterne und Alben seiner Kopien. Jede Datei wird vorher noch einmal verglichen.",
+  "No duplicates": "Keine Duplikate",
+  "Every picture is in the library only once.": "Jedes Bild ist nur einmal in der Bibliothek.",
+  "%1 stays, because its copy could not be confirmed": "%1 bleibt, weil die Kopie nicht bestätigt werden konnte",
+  "Find Duplicates": "Duplikate suchen",
+  "Duplicates in %1": "Duplikate in %1",
+  "There are duplicates in this folder: %1": "In diesem Ordner gibt es Duplikate: %1",
+  "Show": "Anzeigen",
+  "Hide for This Folder": "Für diesen Ordner ausblenden"
  }
 }

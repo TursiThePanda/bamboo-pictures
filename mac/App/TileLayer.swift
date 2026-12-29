@@ -16,10 +16,10 @@ final class Tile {
     var drawn: Bool { art.contents != nil }
 #endif
     private let art = StillLayer(), ring = StillLayer(), row = StillLayer()
-    private var caption: CALayer?, nameText: CATextLayer?, folderText: CATextLayer?, star: CALayer?, circle: CALayer?, checkmark: CALayer?, unreadable: CATextLayer?
+    private var caption: CALayer?, nameText: CATextLayer?, folderText: CATextLayer?, star: CALayer?, pill: CALayer?, pillText: CATextLayer?, circle: CALayer?, checkmark: CALayer?, unreadable: CATextLayer?
     private var cells: [CATextLayer] = []
 
-    struct Look { var kind: Kind; var radius: Double; var marked: Bool; var hot: Bool; var cursor: Bool; var current: Bool; var ghost: Bool; var scale: Double; var moment = 0 }
+    struct Look { var kind: Kind; var radius: Double; var marked: Bool; var hot: Bool; var cursor: Bool; var current: Bool; var ghost: Bool; var scale: Double; var moment = 0; var copy = Library.CopyState.none }
 
     init() {
         art.masksToBounds = true
@@ -56,7 +56,7 @@ final class Tile {
         let line = look.kind == .line, tile = look.kind == .tile
         art.frame = line ? Self.linePicture(bounds) : bounds
         art.cornerRadius = tile ? look.radius : 4
-        art.opacity = look.ghost ? 0 : look.kind == .strip && !look.current ? 0.72 : 1
+        art.opacity = look.ghost ? 0 : look.kind == .strip && !look.current ? 0.72 : look.copy == .goes && look.kind != .strip ? 0.6 : 1
         row.frame = bounds
         row.isHidden = !line
         row.backgroundColor = look.marked ? NSColor.controlAccentColor.withAlphaComponent(0.35).cgColor : look.hot ? NSColor.labelColor.withAlphaComponent(0.08).cgColor : nil
@@ -83,7 +83,7 @@ final class Tile {
             u.frame = CGRect(x: 8, y: bounds.midY - 8, width: max(0, bounds.width - 16), height: 17)
         }
 
-        let talks = tile && look.hot && !look.ghost && f.width > 70
+        let talks = tile && (look.hot || look.copy != .none) && !look.ghost && f.width > 70     // the folder is what tells copies apart
         if talks && caption == nil {
             let c = StillLayer(), n = Self.text(13, .semibold), d = Self.text(12, .regular)
             c.backgroundColor = CGColor(gray: 0.05, alpha: 0.76)
@@ -105,6 +105,26 @@ final class Tile {
             d.frame = CGRect(x: 10, y: 27, width: bounds.width - 20, height: 16)
         }
 
+        let stays = look.copy == .stays && look.kind != .strip && !look.ghost && f.width > 70
+        if stays && pill == nil {
+            let l = StillLayer(), t = Self.text(12, .semibold, .end)
+            l.cornerRadius = 11
+            t.alignmentMode = .center
+            t.foregroundColor = .white
+            l.addSublayer(t)
+            layer.addSublayer(l)
+            pill = l; pillText = t
+        }
+        pill?.isHidden = !stays
+        if stays, let l = pill, let t = pillText {
+            let text = tr("Stays"), w = ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width) + 18
+            t.string = text
+            t.contentsScale = look.scale
+            t.frame = CGRect(x: 0, y: 3, width: w, height: 16)
+            l.backgroundColor = NSColor.controlAccentColor.cgColor
+            l.frame = CGRect(x: line ? bounds.width - w - 40 : 8, y: line ? ((bounds.height - 22) / 2).rounded() : 8, width: w, height: 22)
+        }
+
         let starred = p.starred && tile && !look.ghost && f.width > 70
         if starred && star == nil {
             star = Self.symbol("star.fill", 13, .white, look.scale)
@@ -112,7 +132,7 @@ final class Tile {
             layer.addSublayer(star!)
         }
         star?.isHidden = !starred
-        if let s = star { s.frame.origin = CGPoint(x: 9, y: 9) }
+        if let s = star { s.frame.origin = CGPoint(x: stays ? pill!.frame.maxX + 6 : 9, y: stays ? 11 : 9) }
 
         let choice = (look.hot || look.marked) && look.kind != .strip && !look.ghost && f.width > 50
         if choice && circle == nil {
@@ -136,7 +156,7 @@ final class Tile {
         if line && cells.isEmpty { cells = [Self.text(13, .semibold), Self.text(13, .regular), Self.text(13, .regular, .end)]; cells.forEach(layer.addSublayer) }
         for c in cells { c.isHidden = !line }
         if line {
-            let room = max(0, bounds.width - art.frame.width - 18 - 40), parts = [0.36, 0.36, 0.28]
+            let room = max(0, bounds.width - art.frame.width - 18 - (look.copy == .none ? 40 : 110)), parts = [0.36, 0.36, 0.28]
             var x = art.frame.width + 18
             for (c, (text, part)) in zip(cells, zip([p.name, p.shownFolder, Grouping.dateTimeText(look.moment)], parts)) {
                 c.string = text

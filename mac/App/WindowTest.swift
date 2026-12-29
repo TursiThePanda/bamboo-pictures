@@ -337,6 +337,7 @@ final class WindowTest {
         click(g, CGPoint(x: g.bounds.midX, y: 300)); await until("the film strip opens") { v.active && !v.moving }
         key("\u{1b}", 53); await until("and closes") { !v.active }
         await outside()
+        await copies()
     }
 
     /// With --language: only pictures, to see that the texts fit.
@@ -471,6 +472,46 @@ final class WindowTest {
         }
         for f in [own, away] { try? fm.removeItem(at: f) }
     }
+    /// The same files in two folders of our own, unlike any other picture of the test.
+    private func copies() async {
+        let g = m.gallery, fm = FileManager.default, own = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".local/share/ailurus/bamboo-pictures-mac/test/twice")
+        l.setMode(.tiles); l.setGroup(.none); l.scope = "all"; l.clearSelection()
+        try? fm.removeItem(at: own)
+        for f in ["Trip", "Phone"] { try? fm.createDirectory(at: own.appendingPathComponent(f), withIntermediateDirectories: true) }
+        let some = (0..<l.count).compactMap { l.picture($0) }.filter { $0.kind == "jpg" && $0.readable }.prefix(4)
+        for (n, p) in some.enumerated() {
+            guard var d = try? Data(contentsOf: p.url) else { continue }
+            d.append(Data("twice \(n)".utf8))
+            for path in ["Trip/IMG_\(n).jpg", "Phone/IMG_\(n) (1).jpg"] { try? d.write(to: own.appendingPathComponent(path)) }
+        }
+        let before = l.total; l.addFolder(own); await until("two folders with the same") { !l.scanning && l.total == before + 8 }
+        let trip = "folder:" + own.path + "/Trip", phone = "folder:" + own.path + "/Phone"
+        l.scope = phone; await wait(0.3); check(g.canvas.line.superview == nil && m.copyBar.isHidden, "nothing is told before a search")
+        let find = PlaceMenu.items(phone, l, m.state).compactMap { $0 }.first { $0.title == "Find Duplicates" }; check(find != nil, "in the menu of a folder"); find?.run()
+        await until("copies are found") { !l.copySearch && l.count == 8 }; await wait(0.4)
+        check(l.shownSpare == 4 && !m.copyBar.isHidden && l.picture(0)!.name == "IMG_\(l.picture(0)!.name.dropFirst(4).prefix(1)).jpg", "four can go: \(l.shownSpare)"); await picture("copies")
+        func bare(_ x: NSMenu) -> [String] { x.items.flatMap { i in (i.isSeparatorItem || i.image != nil ? [] : [i.title]) + (i.submenu.map(bare) ?? []) } }
+        let menu = m.menu(for: 1); check(bare(menu).isEmpty && menu.items.map(\.title).contains("Keep This One"), "the menu of a copy")
+        menu.performActionForItem(at: menu.items.firstIndex { $0.title == "Keep This One" }!); await wait(0.3); check(l.picture(0)!.name.contains("(1)") && l.copyState(l.picture(0)!) == .stays, "another one can stay")
+        l.keepAllCopies(0); await wait(0.3); check(l.shownSpare == 3 && l.copyState(l.picture(l.count - 1)!) == .stays, "or both of them")
+        l.setMode(.list); await picture("copies-list"); l.setMode(.film); await picture("copies-film"); l.setMode(.squares); await picture("copies-squares"); l.setMode(.tiles)
+        l.scope = phone; await wait(0.4); check(l.folderCopies == 3 && g.canvas.line.superview != nil && g.canvas.line.frame.maxY < l.layout.rects[0].minY, "the folder tells of them"); await picture("copies-line")
+        let top = l.layout.rects[0].minY; l.setGroup(.folder); await wait(0.4); let row = l.layout.headings[0].pos + 10
+        check(g.canvas.line.superview != nil && abs(g.canvas.line.frame.midY - row) < 1 && g.canvas.line.frame.maxX <= g.canvas.bounds.width && g.canvas.line.frame.width < 600, "it is on the line of the title: \(g.canvas.line.frame)"); await picture("copies-title")
+        l.setGroup(.none); await wait(0.3); check(l.layout.rects[0].minY == top && g.canvas.line.frame.height == 38, "and alone again")
+        let at = g.canvas.line.convert(CGPoint(x: g.canvas.line.bounds.width - 40, y: 19), to: nil), hit = m.window.contentView!.superview!.hitTest(at)
+        check(hit.map { $0.isDescendant(of: g.canvas.line) } == true, "its buttons are reached")
+        l.findCopies(String(phone.dropFirst(7))); await until("and shows them") { l.count == 8 && !l.copySearch }
+        m.state.trashCopies(); await until("it asks") { m.window.attachedSheet != nil }; await front("copies-ask")
+        if let s = m.window.attachedSheet { m.window.endSheet(s, returnCode: .alertFirstButtonReturn) }
+        await until("they go") { l.shownSpare == 0 && !l.comparing && m.state.noteUndo }; await picture("copies-gone")
+        check((try? fm.contentsOfDirectory(atPath: own.path + "/Trip").count) == 4 && (try? fm.contentsOfDirectory(atPath: own.path + "/Phone").count) == 1, "one of each stays")
+        m.undoTrash(); await until("and come back") { l.shownSpare == 3 && !l.copySearch }
+        l.scope = phone; l.hideCopies(); await wait(0.3); check(l.folderCopies == 0 && g.canvas.line.superview == nil, "the line can be hidden"); l.scope = trip; await wait(0.3); check(l.folderCopies == 3 && g.canvas.line.superview != nil, "other folders still tell")
+        l.scope = "duplicates"; l.stopCopies(); l.selectAll(); await wait(0.3); check(m.copyBar.isHidden, "a selection has its own bar"); l.clearSelection()
+        l.scope = "all"; l.removeFolder(own.path); await wait(0.3); try? fm.removeItem(at: own)
+    }
+
     private func shot(_ name: String, _ after: Double = 0.7, _ w: NSWindow? = nil) async {
         await wait(after)
         let p = Process()

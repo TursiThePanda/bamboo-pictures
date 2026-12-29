@@ -6,6 +6,16 @@
 
 **Retirer de cet album** ne touche pas au fichier.
 
+## Trouver les doublons
+
+Faites un clic droit sur un dossier et choisissez **Rechercher les doublons**, ou ouvrez **Doublons** dans le panneau de gauche pour toute la photothèque. L’application trouve les fichiers dont le contenu est exactement le même, quel que soit leur nom. Elle ne cherche pas les images semblables.
+
+- Les mêmes images sont côte à côte. Celle marquée **Reste** est gardée, les images estompées sont proposées à la suppression. L’application préfère un nom sans ajout comme « (1) », puis le fichier le plus ancien.
+- Un clic droit sur une image permet de choisir **Garder celle-ci** ou **Garder toutes les copies**. L’application s’en souvient.
+- **Mettre les copies à la corbeille…** demande d’abord confirmation. Chaque fichier est comparé encore une fois, une image de chaque groupe reste toujours et reçoit les étoiles et les albums de ses copies. Annuler rétablit tout.
+
+Après une recherche, le dossier signale aussi ses doublons au-dessus des images. **Masquer pour ce dossier** désactive ce message, une nouvelle recherche dans le dossier le réactive.
+
 ## Copier et faire glisser
 
 - « Copier » met les fichiers dans le presse-papiers. Collez-les dans un dossier, un e-mail ou une discussion.

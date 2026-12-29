@@ -83,6 +83,18 @@ class Library : public QObject
     Q_PROPERTY(QStringList roots READ roots NOTIFY treesChanged)
     Q_PROPERTY(bool hasFolders READ hasFolders NOTIFY treesChanged)
 
+    // Files with the same content, shown as the place "duplicates", or "duplicates:/path" for those that a folder has a part in
+    Q_PROPERTY(bool copiesShown READ copiesShown NOTIFY scopeChanged)
+    Q_PROPERTY(QString copiesFolder READ copiesFolder NOTIFY scopeChanged)
+    Q_PROPERTY(int folderCopies READ folderCopies NOTIFY layoutChanged) // to tell about above the pictures of the shown folder
+    Q_PROPERTY(int spare READ spare NOTIFY treesChanged)             // copies that are proposed to go, in the whole library
+    Q_PROPERTY(int shownSpare READ shownSpare NOTIFY layoutChanged)  // of what is shown, and their size
+    Q_PROPERTY(QString spareSize READ spareSize NOTIFY layoutChanged)
+    Q_PROPERTY(bool copySearch READ copySearch NOTIFY copySearchChanged)
+    Q_PROPERTY(int copiesRead READ copiesRead NOTIFY copySearchChanged)
+    Q_PROPERTY(int copiesToRead READ copiesToRead NOTIFY copySearchChanged)
+    Q_PROPERTY(bool comparing READ comparing NOTIFY copySearchChanged) // before they go to the Trash
+
     Q_PROPERTY(int selected READ selected NOTIFY selectionChanged)
     Q_PROPERTY(int marks READ marks NOTIFY selectionChanged)
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanChanged)
@@ -166,6 +178,22 @@ public:
     int listed() const { return m_listed; } // folders that the last scan read, for the tests
     bool canUndo() const { return !m_undo.empty(); }
 
+    bool copiesShown() const { return m_scope.startsWith(u"duplicates"); }
+    QString copiesFolder() const { return copiesShown() ? m_scope.mid(11) : QString(); }
+    int folderCopies() const { return m_folderCopies; }
+    Q_INVOKABLE void findCopies(const QString &folder = {});
+    Q_INVOKABLE void hideCopies(); // does not tell about them in the shown folder any more
+    int spare() const { return m_spare; }
+    int shownSpare() const { return int(spares().size()); }
+    QString spareSize() const;
+    bool copySearch() const { return bool(m_copyStop); }
+    int copiesRead() const { return m_copiesRead; }
+    int copiesToRead() const { return m_copiesToRead; }
+    bool comparing() const { return m_comparing; }
+    Q_INVOKABLE void keepCopy(int index);      // this one of the same files stays
+    Q_INVOKABLE void keepAllCopies(int index); // none of them is proposed any more
+    Q_INVOKABLE void trashCopies();            // all that are proposed and shown
+
     QVariantList cards() const { return m_cardRows; }
     int cardColumns() const { return m_cards.columns; }
     int scopeAlbum() const { return m_scope.startsWith(u"album:") ? m_scope.mid(6).toInt() : 0; }
@@ -173,7 +201,7 @@ public:
     bool ownOrder() const { const Album *a = album(scopeAlbum()); return a && a->ownOrder; }
     void setOwnOrder(bool on);
     bool grouped() const { return m_in.grouped; }
-    bool canSaveRule() const { return m_filter.wrong().isEmpty() && m_scope != u"opened" && (m_filter.active() || !m_search.trimmed().isEmpty()); }
+    bool canSaveRule() const { return m_filter.wrong().isEmpty() && m_scope != u"opened" && !copiesShown() && (m_filter.active() || !m_search.trimmed().isEmpty()); }
     QString language() const { return m_language; }
     void setLanguage(const QString &l);
     QStringList languages() const;
@@ -272,6 +300,7 @@ signals:
     void scanChanged();
     void folderScanned(const QString &name, int fresh, bool readable);
     void undoChanged();
+    void copySearchChanged();
     void fileOpened(int index);
     void trashed(int count, bool canUndo);
     void folderRenamed(const QString &name);
@@ -282,9 +311,17 @@ signals:
 
 private:
     struct Scan;
-    struct Gone { int id; QString path, bin; };
+    struct Gone { int id; QString path, bin; int heir = 0; QString keep; Given given = {}; }; // heir and keep: of the same file that stays
     void remove(std::vector<Gone> files, bool forGood);
     void setMissing(const std::vector<int> &ids, bool missing);
+    struct Copy { QByteArray sum; std::vector<int> ids; int keep = 0; bool all = false; }; // keep: the first of the ids; all: every one of them stays
+    void makeCopies();
+    int copiesIn(const QString &folder) const;
+    void lookForCopies();
+    void stopCopies();
+    void removeCopies(const QSet<int> &ids);
+    std::vector<int> spares() const;            // ids, of what is shown
+    void give(std::vector<Gone> &gone, bool back);
     void takeGuests(std::vector<Picture> batch);
     void readGuests();
     QStringList paths(int index) const; // in the order they are shown
@@ -393,6 +430,16 @@ private:
     std::vector<Gone> m_refused;
     bool m_moving = false;
     QFuture<void> m_mover;
+
+    QHash<int, Sum> m_sums;             // by picture
+    QHash<QByteArray, int> m_choices;   // as in Store::choices
+    std::vector<Copy> m_copies;
+    QHash<int, int> m_copyOf;           // id to position in m_copies
+    QStringList m_quiet; // folders
+    int m_folderCopies = 0, m_spare = 0, m_copiesRead = 0, m_copiesToRead = 0;
+    bool m_comparing = false;
+    std::shared_ptr<std::atomic<bool>> m_copyStop; // of the search that runs
+    QFuture<void> m_copyWork;
 
     QString m_guest;
     int m_guestCount = 0, m_lastGuest = 0; // guests have negative ids and are in no index

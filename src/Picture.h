@@ -38,6 +38,12 @@ struct Picture {
     QString folder() const { return folderOf(path); }
 };
 
+// Of the content of a file, for finding copies. They hold as long as its size and time do.
+struct Sum {
+    QByteArray head, whole; // whole only when another file has the same size and head
+    qint64 bytes = 0, modified = 0;
+};
+
 struct Album {
     int id = 0;
     int parent = 0; // 0 = top

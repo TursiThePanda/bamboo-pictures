@@ -83,7 +83,11 @@ backup, and on a real Immich connection. More editing filters would not set it a
 - C: folders excluded from the library and from every upload, set once. Off-limits folders must not
   leak into Immich or a cloud by accident.
 - C: RAW + JPEG, bursts and edited versions shown as one stack.
-- C, later: duplicates and similar pictures, map, faces. Faces and smart search come from Immich when
+- C, done: exact duplicates. Searched only when asked, for a folder or the whole library: files of one size
+  are compared by SHA-256 of the first 64 KB, then of the whole file. The app proposes the one to keep.
+  Before a copy goes to the Trash both files are compared byte by byte, and two paths to one file do not
+  count as copies. One of each group always stays and gets the star, albums and covers of the others.
+- C, later: similar pictures, map, faces. Faces and smart search come from Immich when
   it is connected; no own recognition models in the first versions.
 
 ### Import

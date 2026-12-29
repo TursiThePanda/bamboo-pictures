@@ -1,6 +1,7 @@
 #!/bin/sh
 # The same window test on a KDE host: real graphics card, the user's own colours, no window on the desktop.
 # test-window-native.sh <folder with pictures> <folder for results>
+# COPIES=1 puts some pictures there twice, for SCRIPT=copies.qml.
 # SCRIPT names another test, PLAY a program that runs beside it: SCRIPT=wheel.qml PLAY=wheel.py turns a real wheel.
 set -e
 script=${SCRIPT:-window.qml}
@@ -8,6 +9,7 @@ src=$(cd "$(dirname "$0")/.." && pwd)
 build=${BUILD:-$HOME/.local/share/ailurus/bamboo-pictures/build}
 mkdir -p "$2"; cd "$2"; rm -rf data share own; mkdir share; rm -f shot-*.png
 cp -r "$1" own # a copy: the test moves pictures to the Trash and back
+[ -z "$COPIES" ] || { n=0; for p in own/Mountains/*.jpg; do n=$((n + 1)); [ $n -le 5 ] || break; cp -p "$p" "own/Phone/$(basename "$p" .jpg) (1).jpg"; [ $((n % 2)) = 0 ] || cp "$p" own/Desert/; done; }
 [ -z "$PLAY" ] || play="python3 \"$src/tests/$PLAY\" &"
 cat > run.sh <<X
 #!/bin/sh

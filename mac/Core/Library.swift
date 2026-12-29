@@ -21,28 +21,43 @@ final class Library: ObservableObject {
         var flipped: Set<String> = []
         var start = "all"         // shown after the start: all, last, albums, starred, album:3 or folder:/path
         var last = "all"          // the place shown last
+        var quietCopies: [String] = []      // folders that do not tell of duplicates in them
     }
 
     let data: URL
     let reader: ImageReading
-    private var store: Store?
-    private var all: [Picture] = []
+    var store: Store?
+    var all: [Picture] = []
     private var haystack: [[UInt8]] = []     // for the search, same order as `all`
-    private var inRoots: [Bool] = []
+    var inRoots: [Bool] = []
     private var byPath: [String: Int] = [:]
     private var twinRows: Set<Int> = []      // second rows of a picture, never shown
-    private var byId: [Int: Int] = [:]
-    private var albums: [Album] = []
-    private var inAlbum: [Int: Set<Int>] = [:]
-    private var ownOrder: [Int: [Int]] = [:]     // of albums, read when it is needed
+    var byId: [Int: Int] = [:]
+    var albums: [Album] = []
+    var inAlbum: [Int: Set<Int>] = [:]
+    var ownOrder: [Int: [Int]] = [:]     // of albums, read when it is needed
     private var starredFolders: Set<String> = []
     private var covers: [String: Int] = [:]      // a picture for each album and each folder with a star
-    private var shown: [Int] = []           // positions in `all`
+    var shown: [Int] = []           // positions in `all`
     private var place: [Int: Int] = [:]     // id to position in `shown`
     private var anchor = 0
     private var scan: Scan?
     private var again = false
     private var watch: FolderWatch?
+    // Used in LibraryCopies.swift
+    var sums: [Int: Sum] = [:]              // by picture
+    var choices: [String: Int] = [:]        // as in Store.choices
+    var copies: [Copy] = [], copyOf: [Int: Int] = [:]       // id to position in `copies`
+    var copyStop: CopyStop?                 // of the search that runs
+    let copyQueue = DispatchQueue(label: "copies", qos: .utility)
+    var spareBytes = 0
+    @Published var spare = 0                // copies that are proposed to go, in the whole library
+    @Published var shownSpare = 0           // of what is shown
+    @Published var folderCopies = 0         // to tell about above the pictures of the shown folder
+    @Published var copySearch = false
+    @Published var copiesRead = 0
+    @Published var copiesToRead = 0
+    @Published var comparing = false        // before they go to the Trash
     private var soon: Task<Void, Never>?, saving: Task<Void, Never>?, rescanning: Task<Void, Never>?
 
     @Published private(set) var problem = ""
@@ -64,7 +79,7 @@ final class Library: ObservableObject {
     let layoutChanged = PassthroughSubject<Void, Never>()
     let scopeChanged = PassthroughSubject<Void, Never>()
 
-    @Published var scope = "all" { didSet { if scope != oldValue { if scope != "opened" { set { $0.last = scope } }; anchor = 0; clearSelection(); refresh(); scopeChanged.send(); if scope == "starred" { lookForFolders() } } } }
+    @Published var scope = "all" { didSet { if scope != oldValue { stopCopies(); if scope != "opened" && !copiesShown { set { $0.last = scope } }; anchor = 0; clearSelection(); refresh(); lookForCopies(); scopeChanged.send(); if scope == "starred" { lookForFolders() } } } }
     @Published var search = "" { didSet { if search != oldValue { refresh(); scopeChanged.send() } } }
 
     @Published var filter = Filter() { didSet { if filter != oldValue { limits = filter.limits; refresh(); scopeChanged.send() } } }
@@ -94,7 +109,7 @@ final class Library: ObservableObject {
         } catch {
             problem = "\(error)"
             store = nil
-            all = []; roots = []; albums = []; inAlbum = [:]; starredFolders = []     // half a library would look like lost albums
+            all = []; roots = []; albums = []; inAlbum = [:]; starredFolders = []; sums = [:]     // half a library would look like lost albums
             return
         }
         // A new library beside the text of an old one: the text is all that is left of its albums, so it is put aside for good.
@@ -116,6 +131,8 @@ final class Library: ObservableObject {
         albums = try store.albums()
         inAlbum = try store.albumPictures()
         starredFolders = try store.starredFolders()
+        sums = try store.sums()
+        choices = try store.choices()
         ownOrder = [:]
     }
     private func sortRows() {
@@ -161,6 +178,7 @@ final class Library: ObservableObject {
     func isSelected(_ i: Int) -> Bool { picture(i).map { selection.contains($0.id) } ?? false }
     func headingTitle(_ h: TileLayout.Heading) -> String {
         guard let p = picture(h.first) else { return "" }
+        if copiesShown { return p.name }
         guard shownGroup == .folder else { return shownGroup.title(moment(p)) }
         let f = Self.folder(p.path), name = String(Self.last(f))
         return twins.contains(name) ? "\(Self.last(Self.folder(f))) / \(name)" : name     // which of them
@@ -196,6 +214,10 @@ final class Library: ObservableObject {
         if scope.hasPrefix("folder:") {
             let folder = String(scope.dropFirst(7)), inside = settings.subfolders
             return { [all] in inside ? isUnder(all[$0].path, folder) : all[$0].folder == folder }
+        }
+        if scope.hasPrefix("duplicates") {
+            let folder = String(scope.dropFirst(11))
+            return { [all, copyOf] in copyOf[all[$0].id] != nil && (folder.isEmpty || isUnder(all[$0].path, folder)) }
         }
         guard scope.hasPrefix("album:"), depth < 8, let album = album(Int(scope.dropFirst(6)) ?? 0) else { return { _ in false } }
         if let rule = album.rule {
@@ -251,13 +273,16 @@ final class Library: ObservableObject {
         if new != cards { cards = new }
     }
 
-    private func refresh() {
+    func refresh() {
+        makeCopies()
         let guests = scope == "opened", guest = guest, limits = limits, words = Self.words(search), belongs = guests ? nil : belongs(scope)
         shown = scope == "albums" ? [] : all.indices.filter { i in
             guard guests ? all[i].id < 0 && all[i].folder == guest : inRoots[i], !all[i].missing, limits.passes(all[i]) else { return false }
             if let belongs, !belongs(i) { return false }
             return words.allSatisfy { Self.contains(haystack[i], $0) }
         }
+        // The same files stay together, also when only one of them fits.
+        if copiesShown { shown = Set(shown.compactMap { copyOf[all[$0].id] }).flatMap { copies[$0].ids.map { byId[$0]! } } }
         order()
         makeCards()
         // A hidden picture must never stay selected, or an action would touch something nobody sees.
@@ -294,7 +319,7 @@ final class Library: ObservableObject {
             place = Dictionary(uniqueKeysWithValues: shown.enumerated().map { (all[$1].id, $0) })
             return
         }
-        let by = sorting, up = settings.ascending, g = group, groupsUp = g == .folder || by.isDate && up
+        let by = sorting, up = settings.ascending, g = shownGroup, groupsUp = g == .folder || by.isDate && up
         if by == .name || by == .kind { rankNames() }
         let kinds = by == .kind ? Dictionary(uniqueKeysWithValues: Set(shown.map { all[$0].kind }).sorted().enumerated().map { ($1, $0) }) : [:]
         var folders: [Substring: Int] = [:]     // its place among the shown ones
@@ -328,17 +353,29 @@ final class Library: ObservableObject {
             return all[a.at].path < all[b.at].path
         }
         shown = items.map(\.at)
+        if copiesShown {        // each group where its first one would be, those that stay whole at the end
+            var open: [Int] = [], whole: [Int] = [], seen: Set<Int> = []
+            for i in shown {
+                guard let n = copyOf[all[i].id], seen.insert(n).inserted else { continue }
+                let at = copies[n].ids.map { byId[$0]! }
+                if copies[n].all { whole += at } else { open += at }
+            }
+            shown = open + whole
+        }
         place = Dictionary(uniqueKeysWithValues: shown.enumerated().map { (all[$1].id, $0) })
     }
 
-    private func relayout() {
-        let g = shownGroup
-        input.grouped = g != .none
+    func relayout() {
+        let g = shownGroup, same = copiesShown
+        input.grouped = same || g != .none
         cardLayout = film ? CardLayout() : CardLayout(cards.count, width: input.width, size: input.size)
         input.top = cardLayout.bottom > 0 ? cardLayout.bottom + 22 - margin : 0
+        countCopies()
+        if folderCopies > 0 && !input.grouped { input.top = copyLine + 48 - margin }
         var folder: Substring = "", n = 0
         layout = TileLayout(shown.map { i in
             let p = all[i]
+            if same { return .init(aspect: p.aspect, group: copyOf[p.id] ?? -1) }
             guard g == .folder else { return .init(aspect: p.aspect, group: g.key(moment(p))) }
             let f = Self.folder(p.path)
             if f != folder { folder = f; n += 1 }       // they already stand together
@@ -347,10 +384,13 @@ final class Library: ObservableObject {
         layoutChanged.send()
     }
 
+    /// Where the line that tells of duplicates begins, below the strip that moves the window.
+    var copyLine: Double { max(10, margin) }
+
     /// All pictures shown in one row, for the viewer.
     func filmLayout() -> TileLayout { TileLayout(shown.map { .init(aspect: all[$0].aspect, group: 0) }, .init(mode: .film)) }
 
-    private func set(_ change: (inout Settings) -> Void) {
+    func set(_ change: (inout Settings) -> Void) {
         var s = settings
         change(&s)
         guard s != settings else { return }
@@ -436,7 +476,8 @@ final class Library: ObservableObject {
     func albumName(_ id: Int) -> String { albums.first { $0.id == id }?.name ?? "" }
 
     private var folderCounts: [String: Int] = [:]       // of those with a star
-    private func rebuildTrees() {
+    func rebuildTrees() {
+        makeCopies()
         var alive: Set<Int> = [], newest: [String: Int] = [:]
         let folders0 = starredFolders.map { ("folder:" + $0, $0) }
         // A picture that cannot be read has nothing to show.
@@ -524,13 +565,13 @@ final class Library: ObservableObject {
     // MARK: Albums, stars
 
     /// Runs a change of the index; when it fails, says so and returns false, so memory and index stay alike.
-    private func write(_ work: (Store) throws -> Void) -> Bool {
+    func write(_ work: (Store) throws -> Void) -> Bool {
         guard let store else { return false }
         do { try work(store); return true } catch { onError?("\(error)"); return false }
     }
     var onError: ((String) -> Void)?
 
-    private func albumsEdited() {
+    func albumsEdited() {
         if let store, let a = try? store.albums() { albums = a }
         rebuildTrees()
         exportAlbums()
@@ -609,8 +650,8 @@ final class Library: ObservableObject {
     // MARK: Smart albums
 
     /// What is searched for now, as a rule.
-    var currentRule: Rule { Rule(filter: filter, search: search.trimmingCharacters(in: .whitespaces), within: scope == "albums" || scope == "opened" ? "all" : scope) }
-    var canSaveRule: Bool { limits.wrong.isEmpty && scope != "opened" && (limits.active > 0 || !currentRule.search.isEmpty) }
+    var currentRule: Rule { Rule(filter: filter, search: search.trimmingCharacters(in: .whitespaces), within: scope == "albums" || scope == "opened" || copiesShown ? "all" : scope) }
+    var canSaveRule: Bool { limits.wrong.isEmpty && scope != "opened" && !copiesShown && (limits.active > 0 || !currentRule.search.isEmpty) }
     @discardableResult func createSmartAlbum(_ name: String, _ rule: Rule) -> Int {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         var id = 0
@@ -634,7 +675,7 @@ final class Library: ObservableObject {
     // MARK: Own order of an album
 
     var inOwnOrder: Bool { scopeAlbum != 0 && album(scopeAlbum)?.ownOrder == true }
-    var shownGroup: Grouping { inOwnOrder ? .none : group }     // dates would tear the order apart
+    var shownGroup: Grouping { inOwnOrder || copiesShown ? .none : group }     // dates would tear the order apart
     private func order(of album: Int) -> [Int] {
         if let o = ownOrder[album] { return o }
         let o = (try? store?.order(of: album)) ?? []
@@ -816,7 +857,7 @@ final class Library: ObservableObject {
     /// Pictures whose files have another path now, for the small ones on the disk. Called outside of the main thread.
     struct Moved: Sendable { let was: Picture, path: String }
     var onMoved: (@Sendable ([Moved]) -> Void)?
-    private var renaming: (from: String, to: String)?
+    var renaming: (from: String, to: String)?
 
     private static func goodName(_ n: String) -> Bool {
         // A scan leaves these out. A name as "Trip.app" makes a package of a folder.
@@ -857,6 +898,7 @@ final class Library: ObservableObject {
     }
     private func startRename() {
         guard let (from, to) = renaming else { return }
+        stopCopies()
         guard write({ try $0.startMove(from, to) }) else { renaming = nil; if again { again = false; rescan() }; return }
         soon?.cancel(); soon = nil
         if guest == from || isUnder(guest, from) { guestTurn += 1 }
@@ -887,11 +929,11 @@ final class Library: ObservableObject {
     /// What is remembered beside the index.
     private func followRename(_ from: String, _ to: String) {
         func moved(_ p: String) -> String { p == from || isUnder(p, from) ? to + p.dropFirst(from.count) : p }
-        func place(_ k: String) -> String { k.hasPrefix("folder:") ? "folder:" + moved(String(k.dropFirst(7))) : k }
-        set { $0.flipped = Set($0.flipped.map(place)); $0.hiddenSections = $0.hiddenSections.map(place); $0.start = place($0.start); $0.last = place($0.last) }
+        func place(_ k: String) -> String { k.hasPrefix("folder:") ? "folder:" + moved(String(k.dropFirst(7))) : k.hasPrefix("duplicates:") ? "duplicates:" + moved(String(k.dropFirst(11))) : k }
+        set { $0.flipped = Set($0.flipped.map(place)); $0.hiddenSections = $0.hiddenSections.map(place); $0.start = place($0.start); $0.last = place($0.last); $0.quietCopies = $0.quietCopies.map(moved) }
         if !guest.isEmpty { guest = moved(guest) }
-        for i in undoing.indices { for k in undoing[i].indices { undoing[i][k].path = moved(undoing[i][k].path) } }
-        for i in refused.indices { refused[i].path = moved(refused[i].path) }
+        for i in undoing.indices { for k in undoing[i].indices { undoing[i][k].path = moved(undoing[i][k].path); undoing[i][k].keep = moved(undoing[i][k].keep) } }
+        for i in refused.indices { refused[i].path = moved(refused[i].path); refused[i].keep = moved(refused[i].keep) }
         following = place(following ?? scope)
     }
     private var following: String?
@@ -1125,11 +1167,14 @@ final class Library: ObservableObject {
 
     // MARK: The Trash
 
-    private struct Gone: Sendable { var id: Int, path: String, bin = "" }
-    private var undoing: [[Gone]] = [], refused: [Gone] = [], moving = false
-    private var busy: Set<String> = [], queue: [([Gone], Bool)] = []     // files on their way, and those that wait for it
+    struct Gone: Sendable { var id: Int, path: String, bin = "", heir = 0, keep = "", given: Store.Given? = nil }        // heir and keep: of the same file that stays
+    private var undoing: [[Gone]] = [], refused: [Gone] = []
+    private(set) var moving = false
+    private(set) var busy: Set<String> = []      // files on their way
+    private var queue: [([Gone], Bool)] = []      // and those that wait for it
     private func goOn() {
-        guard !moving, !queue.isEmpty else { return }
+        guard !moving else { return }
+        if queue.isEmpty { lookForCopies(); return }
         let (files, forever) = queue.removeFirst()
         busy.subtract(files.map(\.path))
         remove(files, forever: forever)
@@ -1148,27 +1193,36 @@ final class Library: ObservableObject {
         refresh()
         rebuildTrees()
     }
-    func trash(_ index: Int? = nil) { remove(pictures(index).map { Gone(id: $0.id, path: $0.path) }, forever: false) }
+    func trash(_ index: Int? = nil) {
+        if copiesShown { removeCopies(Set(pictures(index).map(\.id))); return }        // the last one of the same files never goes from here
+        remove(pictures(index).map { Gone(id: $0.id, path: $0.path) }, forever: false)
+    }
     /// Those that `cannotTrash` told of.
     func deleteForever() { let r = refused; refused = []; remove(r, forever: true) }
 
-    private func remove(_ files: [Gone], forever: Bool) {
+    func remove(_ files: [Gone], forever: Bool) {
         let files = files.filter { !busy.contains($0.path) }
         guard !files.isEmpty else { return }
         if renaming != nil { onNews?(.failed(tr("Files are being moved. Try again in a moment."))); return }
         busy.formUnion(files.map(\.path))
         if moving { queue.append((files, forever)); return }
         moving = true
+        let compared = files.contains { $0.heir != 0 }
+        if compared { comparing = true }
         Thread.detachNewThread { [weak self] in
             let fm = FileManager.default
-            var gone: [Gone] = [], kept: [Gone] = [], vanished: [Gone] = [], problem = ""
+            var gone: [Gone] = [], kept: [Gone] = [], vanished: [Gone] = [], unsure: [Gone] = [], problem = ""
             for var g in files {
+                // Read once more, byte by byte: a sum from the index says nothing about what is on the disk now.
+                if g.heir != 0 && !Copies.certain(g.path, g.keep) { unsure.append(g); continue }
                 do {
                     let url = URL(fileURLWithPath: g.path)
                     if forever { try fm.removeItem(at: url) } else {
                         var bin: NSURL?
                         try fm.trashItem(at: url, resultingItemURL: &bin)
                         g.bin = bin?.path ?? ""
+                        // The other one went with it, so they were one file after all: back at once.
+                        if g.heir != 0, !g.bin.isEmpty, !fm.fileExists(atPath: g.keep), (try? fm.moveItem(atPath: g.bin, toPath: g.path)) != nil { unsure.append(g); continue }
                     }
                     gone.append(g)
                 } catch {
@@ -1180,16 +1234,22 @@ final class Library: ObservableObject {
                     else { problem = error.localizedDescription }
                 }
             }
-            let (out, left, lost, text) = (gone, kept, vanished, problem)
+            let (went, left, lost, doubt, text) = (gone, kept, vanished, unsure, problem)
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 guard let self else { return }
                 self.moving = false
+                if self.comparing { self.comparing = false }
                 self.busy.subtract(files.map(\.path))
+                var out = went
+                if compared { self.give(&out, back: false) }
                 if !(out + lost).isEmpty { self.setMissing((out + lost).map(\.id), true) }
                 let back = out.filter { !$0.bin.isEmpty }
                 if !back.isEmpty { self.undoing.append(back) }
                 if !out.isEmpty { self.onNews?(forever ? .deleted(out.count) : .trashed(out.count, !back.isEmpty)) }
                 if !text.isEmpty { self.onNews?(.failed(text)) }
+                if let d = doubt.first {
+                    self.onNews?(.failed(doubt.count == 1 ? tr("%1 stays, because its copy could not be confirmed", (d.path as NSString).lastPathComponent) : trn("%n pictures stay, because their copies could not be confirmed", doubt.count)))
+                }
                 if let first = left.first { self.refused = left; self.onNews?(.cannotTrash(left.count, (first.path as NSString).lastPathComponent)) }
                 self.goOn()
             } }
@@ -1200,15 +1260,18 @@ final class Library: ObservableObject {
         guard !moving, renaming == nil, let files = undoing.popLast() else { return }
         moving = true
         Thread.detachNewThread { [weak self] in
-            var back: [Int] = [], lost = ""
+            var back: [Gone] = [], lost = ""
             for g in files {
                 // moveItem never writes over another file
-                do { try FileManager.default.moveItem(atPath: g.bin, toPath: g.path); back.append(g.id) } catch { lost = (g.path as NSString).lastPathComponent }
+                do { try FileManager.default.moveItem(atPath: g.bin, toPath: g.path); back.append(g) } catch { lost = (g.path as NSString).lastPathComponent }
             }
-            let (ids, name) = (back, lost)
+            let (came, name) = (back, lost)
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 guard let self else { return }
                 self.moving = false
+                let ids = came.map(\.id)
+                var files = came
+                self.give(&files, back: true)
                 if !ids.isEmpty { self.setMissing(ids, false); self.onNews?(.restored(ids.compactMap { self.index(of: $0) }.min(), ids.count)) }
                 if !name.isEmpty { self.onNews?(.failed(tr("%1 could not be brought back. Look for it in the Trash.", name))) }
                 self.goOn()
@@ -1306,7 +1369,7 @@ final class Library: ObservableObject {
         scanning = false
         if renaming != nil { toScan = []; startRename(); return }
         if whole { lookLater() } else if !s.stop, !quiet, let f = s.roots.first { onNews?(.scanned((f as NSString).lastPathComponent, fresh, !result.skipped.contains(f))) }
-        if !toScan.isEmpty { start([toScan.removeFirst()], whole: false) } else if again { again = false; rescan() } else if !changed.isEmpty { lookAtChanges() }
+        if !toScan.isEmpty { start([toScan.removeFirst()], whole: false) } else if again { again = false; rescan() } else if !changed.isEmpty { lookAtChanges() } else { lookForCopies() }
     }
 }
 
@@ -1319,6 +1382,6 @@ extension Library.Settings {
         read(.mode, &mode); read(.group, &group); read(.theme, &theme); read(.sort, &sort); read(.ascending, &ascending)
         read(.glass, &glass); read(.gap, &gap); read(.tileSize, &tileSize); read(.rowSize, &rowSize)
         read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.pictureSize, &pictureSize); read(.autoLook, &autoLook); read(.slides, &slides); read(.panelWidth, &panelWidth); read(.hiddenSections, &hiddenSections); read(.flipped, &flipped)
-        read(.start, &start); read(.last, &last)
+        read(.start, &start); read(.last, &last); read(.quietCopies, &quietCopies)
     }
 }

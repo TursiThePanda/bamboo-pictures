@@ -43,6 +43,8 @@ final class Store {
         // The number of a deleted album is never given to another one: a rule or the start of the app may still name it.
         try run("CREATE TABLE IF NOT EXISTS last_ids(name TEXT PRIMARY KEY, id INTEGER NOT NULL)")
         try run("CREATE TABLE IF NOT EXISTS moves(old TEXT PRIMARY KEY, new TEXT NOT NULL)")
+        try run("CREATE TABLE IF NOT EXISTS sums(picture INTEGER PRIMARY KEY REFERENCES pictures(id) ON DELETE CASCADE, bytes INTEGER NOT NULL, modified INTEGER NOT NULL, head TEXT NOT NULL, whole TEXT)")
+        try run("CREATE TABLE IF NOT EXISTS copy_choices(sum TEXT PRIMARY KEY, keep INTEGER NOT NULL)")
     }
 
     deinit { sqlite3_close_v2(db) }
@@ -219,6 +221,49 @@ final class Store {
             for m in moved { try run("INSERT INTO twins(mine, other) VALUES(?, ?)", [.int(m.id), .int(m.now.id)]) }
             try joinTwins()
             for m in moved { try run("UPDATE pictures SET path=?, created=?, missing=0 WHERE id=?", [.text(m.now.path), .int(m.now.created), .int(m.id)]) }
+        }
+    }
+
+    // MARK: Copies
+
+    func sums() throws -> [Int: Sum] {
+        var out: [Int: Sum] = [:]
+        try rows("SELECT picture, bytes, modified, head, whole FROM sums") { out[$0.int(0)] = Sum(head: $0.text(3), whole: $0.text(4), bytes: $0.int(1), modified: $0.int(2)) }
+        return out
+    }
+    /// One without a head is forgotten.
+    func setSums(_ sums: [Int: Sum]) throws {
+        try change {
+            for (id, s) in sums {
+                if s.head.isEmpty { try run("DELETE FROM sums WHERE picture=?", [.int(id)]) }
+                else { try run("INSERT OR REPLACE INTO sums(picture, bytes, modified, head, whole) VALUES(?,?,?,?,?)", [.int(id), .int(s.bytes), .int(s.modified), .text(s.head), .text(s.whole)]) }
+            }
+        }
+    }
+    /// Which of the same files stays, by their sum; 0 = all of them.
+    func choices() throws -> [String: Int] {
+        var out: [String: Int] = [:]
+        try rows("SELECT sum, keep FROM copy_choices") { out[$0.text(0)] = $0.int(1) }
+        return out
+    }
+    func setChoice(_ sum: String, _ keep: Int) throws { try run("INSERT OR REPLACE INTO copy_choices(sum, keep) VALUES(?, ?)", [.text(sum), .int(keep)]) }
+
+    /// What a picture got from its copy that went to the Trash.
+    struct Given: Sendable { var from: Int, to: Int, star = false, albums: [Int] = [], covers: [Int] = [] }     // albums it came into, and those whose cover it is now
+    func give(_ gifts: [Given], back: Bool) throws {
+        try change {
+            for g in gifts {
+                if g.star { try run("UPDATE pictures SET starred=? WHERE id=?", [.int(back ? 0 : 1), .int(g.to)]) }
+                for a in g.covers { try run("UPDATE albums SET cover=? WHERE id=?", [.int(back ? g.from : g.to), .int(a)]) }
+                for a in g.albums {
+                    if back {
+                        for table in ["album_pictures", "album_order"] { try run("DELETE FROM \(table) WHERE album=? AND picture=?", [.int(a), .int(g.to)]) }
+                    } else {
+                        try run("INSERT OR IGNORE INTO album_pictures(album, picture) VALUES(?,?)", [.int(a), .int(g.to)])
+                        try run("INSERT OR IGNORE INTO album_order(album, picture, pos) SELECT album, ?, pos FROM album_order WHERE album=? AND picture=?", [.int(g.to), .int(a), .int(g.from)])
+                    }
+                }
+            }
         }
     }
 

@@ -24,6 +24,7 @@ ActionMenu {
     MenuRow { glyph: "all"; text: qsTr("Choose Cover Automatically"); visible: (root.place.cover ?? 0) > 0; onTriggered: root.library.setCover(root.place.id, -1) }
     MenuRow { glyph: "trash"; text: qsTr("Delete Album…"); visible: !root.folder; onTriggered: root.remove(root.place) }
     MenuRow { glyph: "folder"; text: qsTr("Show in Folder"); visible: root.folder; onTriggered: root.library.showFolder(root.place.path) }
+    MenuRow { glyph: "copy"; text: qsTr("Find Duplicates"); visible: root.folder; onTriggered: root.library.findCopies(root.place.path) }
     MenuRow { glyph: "scan"; text: qsTr("Scan Folder"); visible: root.folder; onTriggered: root.library.scanFolder(root.place.path) }
     MenuRow { glyph: "minus"; text: qsTr("Remove from Library"); visible: root.place.root === true; onTriggered: root.library.removeFolder(root.place.path) }
 }

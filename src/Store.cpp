@@ -95,7 +95,9 @@ bool Store::prepare(const QString &folder)
                 " picture INTEGER NOT NULL REFERENCES pictures(id) ON DELETE CASCADE, pos INTEGER NOT NULL, PRIMARY KEY(album, picture)) WITHOUT ROWID");
     // The number of a deleted album is never given to another one: a rule or the start of the program may still name it.
     return ok && run("CREATE TABLE IF NOT EXISTS starred_folders(path TEXT PRIMARY KEY)") && run("CREATE TABLE IF NOT EXISTS last_ids(name TEXT PRIMARY KEY, id INTEGER NOT NULL)")
-        && run("CREATE TABLE IF NOT EXISTS moves(old TEXT PRIMARY KEY, new TEXT NOT NULL)");
+        && run("CREATE TABLE IF NOT EXISTS moves(old TEXT PRIMARY KEY, new TEXT NOT NULL)")
+        && run("CREATE TABLE IF NOT EXISTS sums(picture INTEGER PRIMARY KEY REFERENCES pictures(id) ON DELETE CASCADE, bytes INTEGER NOT NULL, modified INTEGER NOT NULL, head TEXT NOT NULL, whole TEXT)")
+        && run("CREATE TABLE IF NOT EXISTS copy_choices(sum TEXT PRIMARY KEY, keep INTEGER NOT NULL)");
 }
 
 std::vector<Picture> Store::pictures()
@@ -338,4 +340,52 @@ int Store::addAlbum(const QString &name, int parent, const QVariantMap *rule)
             && run("INSERT OR REPLACE INTO last_ids(name, id) VALUES('albums', ?)", {id}) && (!rule || setRule(id, *rule));
     });
     return ok ? id : 0;
+}
+
+// ---- copies
+
+QHash<int, Sum> Store::sums()
+{
+    QHash<int, Sum> out;
+    QSqlQuery q("SELECT picture, bytes, modified, head, whole FROM sums", m_db);
+    while (q.next()) out.insert(q.value(0).toInt(), Sum{q.value(3).toString().toLatin1(), q.value(4).toString().toLatin1(), q.value(1).toLongLong(), q.value(2).toLongLong()});
+    if (q.lastError().isValid()) fail(q.lastError());
+    return out;
+}
+
+bool Store::setSums(const std::vector<std::pair<int, Sum>> &sums)
+{
+    QList<QVariantList> known, unknown;
+    for (const auto &[id, s] : sums) {
+        if (s.head.isEmpty()) unknown << QVariantList{id};
+        else known << QVariantList{id, s.bytes, s.modified, QString::fromLatin1(s.head), QString::fromLatin1(s.whole)};
+    }
+    return change([&] { return each("DELETE FROM sums WHERE picture=?", unknown) && each("INSERT OR REPLACE INTO sums(picture, bytes, modified, head, whole) VALUES(?,?,?,?,?)", known); });
+}
+
+QHash<QByteArray, int> Store::choices()
+{
+    QHash<QByteArray, int> out;
+    QSqlQuery q("SELECT sum, keep FROM copy_choices", m_db);
+    while (q.next()) out.insert(q.value(0).toString().toLatin1(), q.value(1).toInt());
+    if (q.lastError().isValid()) fail(q.lastError());
+    return out;
+}
+
+bool Store::setChoice(const QByteArray &sum, int keep) { return run("INSERT OR REPLACE INTO copy_choices(sum, keep) VALUES(?, ?)", {QString::fromLatin1(sum), keep}); }
+
+bool Store::give(const std::vector<Given> &gifts, bool back)
+{
+    QList<QVariantList> stars, in, places, covers;
+    for (const Given &g : gifts) {
+        if (g.star) stars << QVariantList{int(!back), g.to};
+        for (int a : g.albums) { in << QVariantList{a, g.to}; places << QVariantList{g.to, a, g.from}; }
+        for (int a : g.covers) covers << QVariantList{back ? g.from : g.to, a};
+    }
+    return change([&] {
+        return each("UPDATE pictures SET starred=? WHERE id=?", stars) && each("UPDATE albums SET cover=? WHERE id=?", covers)
+            && (back ? each("DELETE FROM album_pictures WHERE album=? AND picture=?", in) && each("DELETE FROM album_order WHERE album=? AND picture=?", in)
+                     : each("INSERT OR IGNORE INTO album_pictures(album, picture) VALUES(?,?)", in)
+                       && each("INSERT OR IGNORE INTO album_order(album, picture, pos) SELECT album, ?, pos FROM album_order WHERE album=? AND picture=?", places));
+    });
 }

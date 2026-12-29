@@ -74,6 +74,10 @@
    "1 imagen movida a la papelera",
    "%n imágenes movidas a la papelera"
   ],
+  "%n pictures stay, because their copies could not be confirmed": [
+   "%n imagen se queda, porque no se pudo confirmar su copia",
+   "%n imágenes se quedan, porque no se pudieron confirmar sus copias"
+  ],
   "Delete %n pictures permanently?": [
    "¿Eliminar 1 imagen para siempre?",
    "¿Eliminar %n imágenes para siempre?"
@@ -316,6 +320,25 @@
   "Files are being moved. Try again in a moment.": "Se están moviendo archivos. Inténtelo de nuevo en un momento.",
   "Renamed to %1": "Nuevo nombre: %1",
   "The folder could not be renamed": "No se pudo cambiar el nombre de la carpeta",
-  "“%1” is already there": "«%1» ya existe ahí"
+  "“%1” is already there": "«%1» ya existe ahí",
+  "Duplicates": "Duplicados",
+  "Keep This One": "Conservar esta",
+  "Keep All Copies": "Conservar todas las copias",
+  "Stays": "Se queda",
+  "Copies to remove: %1 (%2)": "Copias para quitar: %1 (%2)",
+  "Looking for copies: %1 of %2": "Buscando copias: %1 de %2",
+  "Looking for copies…": "Buscando copias…",
+  "Comparing the copies…": "Comparando las copias…",
+  "Move Copies to Trash…": "Mover las copias a la papelera…",
+  "Move the copies to the Trash?": "¿Mover las copias a la papelera?",
+  "One of each picture stays and gets the stars and albums of its copies. Every file is compared once more before it goes.": "De cada imagen se queda una, que recibe las estrellas y los álbumes de sus copias. Cada archivo se compara una vez más antes de moverlo.",
+  "No duplicates": "No hay duplicados",
+  "Every picture is in the library only once.": "Cada imagen está solo una vez en la biblioteca.",
+  "%1 stays, because its copy could not be confirmed": "%1 se queda, porque no se pudo confirmar su copia",
+  "Find Duplicates": "Buscar duplicados",
+  "Duplicates in %1": "Duplicados en %1",
+  "There are duplicates in this folder: %1": "Hay duplicados en esta carpeta: %1",
+  "Show": "Mostrar",
+  "Hide for This Folder": "Ocultar para esta carpeta"
  }
 }

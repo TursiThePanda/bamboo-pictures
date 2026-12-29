@@ -84,6 +84,11 @@
    "%n obrázky přesunuty do koše",
    "%n obrázků přesunuto do koše"
   ],
+  "%n pictures stay, because their copies could not be confirmed": [
+   "%n obrázek zůstává, protože se nepodařilo ověřit jeho kopii",
+   "%n obrázky zůstávají, protože se nepodařilo ověřit jejich kopie",
+   "%n obrázků zůstává, protože se nepodařilo ověřit jejich kopie"
+  ],
   "Delete %n pictures permanently?": [
    "Smazat 1 obrázek natrvalo?",
    "Smazat %n obrázky natrvalo?",
@@ -327,6 +332,25 @@
   "Files are being moved. Try again in a moment.": "Soubory se právě přesouvají. Zkuste to za chvíli.",
   "Renamed to %1": "Přejmenováno na %1",
   "The folder could not be renamed": "Složku se nepodařilo přejmenovat",
-  "“%1” is already there": "„%1“ už tam je"
+  "“%1” is already there": "„%1“ už tam je",
+  "Duplicates": "Duplicity",
+  "Keep This One": "Ponechat tuto",
+  "Keep All Copies": "Ponechat všechny kopie",
+  "Stays": "Zůstane",
+  "Copies to remove: %1 (%2)": "Kopie k odebrání: %1 (%2)",
+  "Looking for copies: %1 of %2": "Hledají se kopie: %1 z %2",
+  "Looking for copies…": "Hledají se kopie…",
+  "Comparing the copies…": "Porovnávají se kopie…",
+  "Move Copies to Trash…": "Přesunout kopie do koše…",
+  "Move the copies to the Trash?": "Přesunout kopie do koše?",
+  "One of each picture stays and gets the stars and albums of its copies. Every file is compared once more before it goes.": "Od každého obrázku jeden zůstane a převezme hvězdičky a alba svých kopií. Každý soubor se před přesunem ještě jednou porovná.",
+  "No duplicates": "Žádné duplicity",
+  "Every picture is in the library only once.": "Každý obrázek je v knihovně jen jednou.",
+  "%1 stays, because its copy could not be confirmed": "%1 zůstává, protože se nepodařilo ověřit jeho kopii",
+  "Find Duplicates": "Najít duplicity",
+  "Duplicates in %1": "Duplicity v %1",
+  "There are duplicates in this folder: %1": "V této složce jsou duplicity: %1",
+  "Show": "Zobrazit",
+  "Hide for This Folder": "Skrýt pro tuto složku"
  }
 }

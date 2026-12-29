@@ -177,6 +177,7 @@ Rectangle {
             x: 10; width: root.width - 20; spacing: 1
             NavRow { glyph: "all"; text: qsTr("All Pictures"); count: root.library.total; current: root.library.scope === "all"; onGo: root.library.scope = "all" }
             NavRow { glyph: "star"; text: qsTr("Starred"); count: root.library.starredCount; current: root.library.scope === "starred"; onGo: root.library.scope = "starred" }
+            NavRow { objectName: "duplicates"; glyph: "copy"; text: root.library.copiesFolder !== "" ? qsTr("Duplicates in %1").arg(root.library.copiesFolder.split("/").pop()) : qsTr("Duplicates"); count: root.library.spare || -1; current: root.library.copiesShown; onGo: root.library.findCopies("") }
             NavRow {
                 objectName: "guest"
                 visible: root.library.guest !== ""; glyph: "folder"; text: root.library.guest.split("/").pop() || root.library.guest; count: root.library.guestCount; current: root.library.scope === "opened"

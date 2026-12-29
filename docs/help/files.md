@@ -6,6 +6,16 @@
 
 **Remove from This Album** leaves the file alone.
 
+## Finding duplicates
+
+Right-click a folder and choose **Find Duplicates**, or open **Duplicates** in the left panel for the whole library. The app finds files with exactly the same content, whatever their names are. Similar pictures are not found.
+
+- The same pictures stand together. The one marked **Stays** is kept, the dimmed ones are proposed to go. The app prefers a name without a mark such as “(1)”, and then the older file.
+- Right-click a picture to choose **Keep This One** or **Keep All Copies**. The app remembers it.
+- **Move Copies to Trash…** asks first. Every file is compared once more, one of each always stays, and it gets the stars and albums of its copies. Undo brings everything back.
+
+After a search, a folder with duplicates tells about them above its pictures. **Hide for This Folder** turns that off. Searching the folder again turns it back on.
+
 ## Copying and dragging
 
 - Copy puts the files on the clipboard. Paste them in a folder, an e-mail or a chat.

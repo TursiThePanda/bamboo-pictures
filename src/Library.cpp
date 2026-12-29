@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "Copies.h"
 #include "Metadata.h"
 #include "Thumbnails.h"
 #include "Words.h"
@@ -83,6 +84,7 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     m_settings = std::make_unique<QSettings>(dataFolder + QStringLiteral("/settings.ini"), QSettings::IniFormat);
     m_mode = m_settings->value("mode", "tiles").toString();
     m_group = m_settings->value("group", "none").toString();
+    m_quiet = m_settings->value("quietCopies").toStringList();
     m_sort = m_settings->value("sort", "taken").toString();
     m_ascending = m_settings->value("ascending", false).toBool();
     if (m_collator.locale().language() == QLocale::C) m_collator.setLocale(QLocale(QLocale::English)); // C cannot count
@@ -132,7 +134,7 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     load();
     if (const QString e = m_store.takeError(); !e.isEmpty()) { // damaged in a part of it: half a library would look like lost albums
         m_problem = e;
-        m_all.clear(); m_byPath.clear(); m_byId.clear(); m_roots.clear(); m_albums.clear(); m_inAlbum.clear(); m_starredFolders.clear();
+        m_all.clear(); m_byPath.clear(); m_byId.clear(); m_roots.clear(); m_albums.clear(); m_inAlbum.clear(); m_starredFolders.clear(); m_sums.clear();
         return;
     }
     // A new library beside the text of an old one: the text is all that is left of its albums, so it is put aside for good.
@@ -158,11 +160,15 @@ void Library::load()
     m_ownOrder.clear();
     m_names.clear();
     m_starredFolders = m_store.starredFolders();
+    m_sums = m_store.sums();
+    m_choices = m_store.choices();
 }
 
 Library::~Library()
 {
+    stopCopies();
     m_renamer.waitForFinished();
+    m_copyWork.waitForFinished();
     if (m_scan) m_scan->stop = true;
     if (m_guestStop) *m_guestStop = true;
     m_work.waitForFinished();
@@ -177,6 +183,7 @@ void Library::saveSettings()
 {
     m_settings->setValue("mode", m_mode);
     m_settings->setValue("group", m_group);
+    m_settings->setValue("quietCopies", m_quiet);
     m_settings->setValue("sort", m_sort);
     m_settings->setValue("ascending", m_ascending);
     m_settings->setValue("theme", m_theme);
@@ -210,12 +217,14 @@ void Library::setScope(const QString &s)
 {
     if (s == m_scope) return;
     m_scope = s;
-    if (s != u"opened") { m_last = s; m_save.start(); }
+    if (s != u"opened" && !s.startsWith(u"duplicates")) { m_last = s; m_save.start(); }
+    stopCopies();
     m_anchor = 0;
     clearSelection();
     refresh();
     emit scopeChanged();
     if (s == u"starred") lookForFolders();
+    lookForCopies();
 }
 
 void Library::setSearch(const QString &s)
@@ -266,6 +275,8 @@ Library::Belongs Library::belongs(const QString &scope, int depth) const
 {
     if (scope == u"all") return {};
     if (scope == u"starred") return [](const Picture &p) { return p.starred; };
+    if (scope.startsWith(u"duplicates"))
+        return [this, folder = scope.mid(11)](const Picture &p) { return m_copyOf.contains(p.id) && (folder.isEmpty() || under(p.path, folder)); };
     if (scope.startsWith(u"folder:"))
         return [folder = scope.mid(7), inside = m_subfolders](const Picture &p) { return inside ? under(p.path, folder) : p.folder() == folder; };
     const Album *a = scope.startsWith(u"album:") && depth < 8 ? album(scope.mid(6).toInt()) : nullptr;
@@ -346,6 +357,7 @@ QString Library::cover(int id, double pixels) const
 
 void Library::refresh()
 {
+    makeCopies();
     const bool guests = m_scope == u"opened";
     const Belongs in = guests ? Belongs() : belongs(m_scope);
     const QStringList words = wordsOf(m_search);
@@ -355,6 +367,12 @@ void Library::refresh()
         if (guests ? p.id > 0 || p.missing || p.folder() != m_guest : !visible(p)) continue;
         if (in && !in(p)) continue;
         if (m_filter.passes(p) && matches(p, words)) m_shown.push_back(i);
+    }
+    if (copiesShown()) { // the same files stay together, also when only one of them fits
+        QSet<int> groups;
+        for (int i : m_shown) groups.insert(m_copyOf.value(m_all[i].id));
+        m_shown.clear();
+        for (int g : std::as_const(groups)) for (int id : m_copies[g].ids) m_shown.push_back(m_byId.value(id));
     }
     makeCards();
     order();
@@ -389,7 +407,8 @@ void Library::order()
         return place();
     }
     struct Item { qint64 group, key; int name, at; };
-    const Group g = Grouping::fromName(m_group);
+    const bool copies = copiesShown();
+    const Group g = copies ? Group::None : Grouping::fromName(m_group);
     const bool dates = m_sort == u"taken" || m_sort == u"created" || m_sort == u"modified", kinds = m_sort == u"kind", up = m_ascending, folders = g == Group::Folder, groupsUp = folders || (dates && up);
     std::vector<int> name; // place in m_all to place in the order of names
     if (kinds || m_sort == u"name") {
@@ -437,6 +456,18 @@ void Library::order()
         return m_all[a.at].path < m_all[b.at].path;
     });
     for (size_t i = 0; i < items.size(); ++i) m_shown[i] = items[i].at;
+    if (copies) { // each group where its first one would be, those that stay whole at the end
+        std::vector<int> open, whole;
+        QSet<int> seen;
+        for (int i : m_shown) {
+            const int n = m_copyOf.value(m_all[i].id);
+            if (seen.contains(n)) continue;
+            seen.insert(n);
+            for (int id : m_copies[n].ids) (m_copies[n].all ? whole : open).push_back(m_byId.value(id));
+        }
+        open.insert(open.end(), whole.begin(), whole.end());
+        m_shown = std::move(open);
+    }
     place();
 }
 
@@ -449,7 +480,8 @@ void Library::place()
 
 void Library::relayout()
 {
-    const Group g = ownOrder() ? Group::None : Grouping::fromName(m_group); // dates would tear an own order apart
+    const bool copies = copiesShown();
+    const Group g = ownOrder() || copies ? Group::None : Grouping::fromName(m_group); // dates would tear an own order apart
     std::vector<TileLayout::Item> items;
     items.reserve(m_shown.size());
     QStringView folder;
@@ -459,11 +491,13 @@ void Library::relayout()
             const QStringView f = folderPart(m_all[i].path);
             if (f != folder) { folder = f; ++n; }
         }
-        items.push_back({m_all[i].aspect(), g == Group::Folder ? n : Grouping::key(moment(m_all[i]), g)});
+        items.push_back({m_all[i].aspect(), copies ? m_copyOf.value(m_all[i].id) : g == Group::Folder ? n : Grouping::key(moment(m_all[i]), g)});
     }
-    m_in.grouped = g != Group::None;
+    m_in.grouped = copies || g != Group::None;
     m_cards.build(film() ? 0 : int(m_cardRows.size()), m_in.width, m_in.size);
     m_in.top = m_cards.bottom > 0 ? m_cards.bottom + 22 - margin() : 0;
+    m_folderCopies = film() ? 0 : copiesIn(m_scope.startsWith(u"folder:") && m_search.isEmpty() && !m_filter.active() ? m_scope.mid(7) : QString());
+    if (m_folderCopies && !m_in.grouped) m_in.top = std::max(0.0, 58 - margin()); // the line that tells of them; beside a title it needs no room
     m_layout.build(items, m_in);
     ++m_revision;
     emit layoutChanged();
@@ -703,7 +737,8 @@ QVariantMap Library::heading(int i, int) const
     const auto &h = m_layout.headings()[i];
     const Picture *p = at(h.first);
     QString title;
-    if (p && m_group == u"folder") {
+    if (p && copiesShown()) title = p->name();
+    else if (p && m_group == u"folder") {
         const QStringView f = folderPart(p->path);
         title = lastPart(f).toString();
         if (m_twins.contains(title)) title = lastPart(f.left(std::max<qsizetype>(0, f.lastIndexOf(u'/')))).toString() + QStringLiteral(" / ") + title; // which of them
@@ -716,9 +751,11 @@ QVariantMap Library::info(int i, int) const
     const Picture *p = at(i);
     if (!p) return {};
     QString folder = p->folder();
+    QString copy; // in a group of the same files: stays or goes
+    if (const auto it = m_copyOf.constFind(p->id); copiesShown() && it != m_copyOf.cend()) copy = m_copies[*it].all || m_copies[*it].keep == p->id ? QStringLiteral("stays") : QStringLiteral("goes");
     const QString home = QDir::homePath();
     if (folder == home || under(folder, home)) folder = u'~' + folder.mid(home.size());
-    return {{"id", p->id}, {"guest", p->id < 0}, {"path", p->path}, {"name", p->name()}, {"folder", QDir::toNativeSeparators(folder)}, {"aspect", p->aspect()}, {"starred", p->starred},
+    return {{"id", p->id}, {"copy", copy}, {"guest", p->id < 0}, {"path", p->path}, {"name", p->name()}, {"folder", QDir::toNativeSeparators(folder)}, {"aspect", p->aspect()}, {"starred", p->starred},
             {"readable", p->width > 0}, {"camera", p->camera}, {"when", Grouping::dateTimeText(p->taken)}, {"moment", Grouping::dateTimeText(moment(*p))}, {"fromFile", p->takenFromFile},
             {"size", QLocale(Words::the().language()).formattedDataSize(p->bytes, 1, QLocale::DataSizeSIFormat)}, {"width", p->width}, {"height", p->height}};
 }
@@ -754,6 +791,7 @@ int Library::albumsInside(int id) const { return int(albumAndInside(id).size()) 
 
 void Library::rebuildTrees()
 {
+    makeCopies();
     const QVariantList oldRows = m_albumRows, oldTree = m_albumTree, oldFolders = m_folderRows;
     m_total = m_starred = m_guestCount = 0;
     QSet<int> alive;
@@ -1390,11 +1428,13 @@ void Library::startRename()
     const auto [from, to] = m_rename;
     if (!saved(m_store.startMove(from, to))) { m_rename = {}; if (std::exchange(m_again, false)) rescan(); return; }
     m_soon.stop();
+    stopCopies(); // Windows does not rename a folder with an open file in it
     if (m_guestStop && (m_guest == from || under(m_guest, from))) *m_guestStop = true;
     unwatch(from);
     std::vector<Moved> files;
     for (const Picture &p : m_all) if (under(p.path, from)) files.push_back({p.path, to + p.path.mid(from.size()), p.modified});
-    m_renamer = QtConcurrent::run([this, from, to, files = std::move(files)] {
+    m_renamer = QtConcurrent::run([this, from, to, files = std::move(files), copies = m_copyWork]() mutable {
+        copies.waitForFinished();
         const QString problem = moveOnDisk(from, to);
         if (problem.isEmpty() && onMoved) onMoved(files);
         QMetaObject::invokeMethod(this, [this, from, to, problem] { finishRename(from, to, problem); }, Qt::QueuedConnection);
@@ -1436,19 +1476,20 @@ void Library::finishRename(const QString &from, const QString &to, const QString
 void Library::followRename(const QString &from, const QString &to)
 {
     const auto moved = [&](const QString &p) { return p == from || under(p, from) ? to + p.mid(from.size()) : p; };
-    const auto place = [&](const QString &k) { return k.startsWith(u"folder:") ? QStringLiteral("folder:") + moved(k.mid(7)) : k; };
+    const auto place = [&](const QString &k) { return k.startsWith(u"folder:") ? QStringLiteral("folder:") + moved(k.mid(7)) : k.startsWith(u"duplicates:") ? QStringLiteral("duplicates:") + moved(k.mid(11)) : k; };
     QSet<QString> flipped, away;
     for (const QString &k : std::as_const(m_flipped)) flipped << place(k);
     for (const QString &k : std::as_const(m_away)) away << moved(k);
     m_flipped = flipped;
     m_away = away;
     for (QString &k : m_hiddenSections) k = place(k);
+    for (QString &q : m_quiet) q = moved(q);
     m_start = place(m_start);
     m_last = place(m_last);
     m_scope = place(m_scope);
     if (!m_guest.isEmpty()) m_guest = moved(m_guest);
-    for (auto &files : m_undo) for (Gone &g : files) g.path = moved(g.path);
-    for (Gone &g : m_refused) g.path = moved(g.path);
+    for (auto &files : m_undo) for (Gone &g : files) { g.path = moved(g.path); g.keep = moved(g.keep); }
+    for (Gone &g : m_refused) { g.path = moved(g.path); g.keep = moved(g.keep); }
     m_save.start();
 }
 
@@ -1635,6 +1676,7 @@ void Library::finish(const std::shared_ptr<Scan> &scan)
     if (!m_toScan.isEmpty()) startScan({m_toScan.takeFirst()}, false);
     else if (std::exchange(m_again, false)) rescan();
     else if (!m_changed.isEmpty()) lookAtChanges();
+    else lookForCopies();
 }
 
 // Files that went away and came up under another path: moved or renamed by another program. They are known by size and time.
@@ -1884,12 +1926,29 @@ void Library::trash(int index)
 {
     std::vector<Gone> files;
     if (index < -1) return;
+    if (copiesShown()) { // the last one of the same files never goes from here
+        if (index < 0) removeCopies(m_selection);
+        else if (const Picture *p = at(index)) removeCopies({p->id});
+        return;
+    }
     if (index >= 0) { if (const Picture *p = at(index)) files.push_back({p->id, p->path, {}}); }
     else for (int i : m_shown) if (m_selection.contains(m_all[i].id)) files.push_back({m_all[i].id, m_all[i].path, {}});
     remove(std::move(files), false);
 }
 
 void Library::deleteForever() { remove(std::exchange(m_refused, {}), true); }
+
+static bool bringBack(const QString &from, const QString &to)
+{
+    if (!QFile::rename(from, to)) return false; // never writes over another file
+    const QFileInfo bin(from); // the note of the system about it
+#if defined(Q_OS_WIN)
+    if (bin.fileName().startsWith(u"$R")) QFile::remove(bin.path() + QStringLiteral("/$I") + bin.fileName().mid(2));
+#elif !defined(Q_OS_MACOS)
+    if (bin.path().endsWith(u"/files")) QFile::remove(bin.path().chopped(5) + QStringLiteral("info/") + bin.fileName() + QStringLiteral(".trashinfo"));
+#endif
+    return true;
+}
 
 void Library::remove(std::vector<Gone> files, bool forGood)
 {
@@ -1899,22 +1958,31 @@ void Library::remove(std::vector<Gone> files, bool forGood)
     for (const Gone &g : files) m_busy.insert(g.path);
     if (m_moving) { m_queue.push_back({std::move(files), forGood}); return; }
     m_moving = true;
-    m_mover = QtConcurrent::run([this, forGood, files = std::move(files)]() mutable {
-        std::vector<Gone> gone, kept, vanished, away;
+    const bool compared = std::any_of(files.begin(), files.end(), [](const Gone &g) { return g.heir; });
+    if (compared) { m_comparing = true; emit copySearchChanged(); }
+    m_mover = QtConcurrent::run([this, forGood, compared, files = std::move(files), copies = m_copyWork]() mutable {
+        std::vector<Gone> gone, kept, vanished, away, unsure;
+        if (compared) copies.waitForFinished();
         for (Gone &g : files) {
+            // Read once more, byte by byte: a sum from the index says nothing about what is on the disk now.
+            if (g.heir && !Copies::certain(g.path, g.keep)) { unsure.push_back(std::move(g)); continue; }
             QFile f(g.path);
             const bool ok = forGood ? f.remove() : f.moveToTrash();
             if (ok && !forGood && f.fileName() != g.path) g.bin = f.fileName();
+            // The other one went with it, so they were one file after all: back at once.
+            if (ok && !g.bin.isEmpty() && g.heir && !QFile::exists(g.keep) && bringBack(g.bin, g.path)) { unsure.push_back(std::move(g)); continue; }
             if (ok) gone.push_back(std::move(g));
             else if (QFile::exists(g.path)) kept.push_back(std::move(g));
             else (QFileInfo(QFileInfo(g.path).path()).isDir() ? vanished : away).push_back(std::move(g)); // its disk does not answer: nobody knows
         }
-        QMetaObject::invokeMethod(this, [this, forGood, gone = std::move(gone), kept = std::move(kept), vanished = std::move(vanished), away = std::move(away)]() mutable {
+        QMetaObject::invokeMethod(this, [this, forGood, gone = std::move(gone), kept = std::move(kept), vanished = std::move(vanished), away = std::move(away), unsure = std::move(unsure)]() mutable {
             m_moving = false;
-            for (const auto *list : {&gone, &kept, &vanished, &away})
+            if (std::exchange(m_comparing, false)) emit copySearchChanged();
+            for (const auto *list : {&gone, &kept, &vanished, &away, &unsure})
                 for (const Gone &g : *list) m_busy.remove(g.path);
             std::vector<int> ids;
             const int n = int(gone.size());
+            give(gone, false);
             for (const auto *list : {&gone, &vanished})
                 for (const Gone &g : *list) ids.push_back(g.id);
             if (!ids.empty()) setMissing(ids, true);
@@ -1926,6 +1994,8 @@ void Library::remove(std::vector<Gone> files, bool forGood)
                 if (!list.empty()) emit failed(list.size() == 1 ? tr("%1 could not be deleted").arg(QFileInfo(list.front().path).fileName()) : tr("%n pictures could not be deleted", nullptr, int(list.size())));
             };
             refused(away);
+            if (!unsure.empty()) emit failed(unsure.size() == 1 ? tr("%1 stays, because its copy could not be confirmed").arg(QFileInfo(unsure.front().path).fileName())
+                                                                : tr("%n pictures stay, because their copies could not be confirmed", nullptr, int(unsure.size())));
             if (forGood) refused(kept);
             else if (!kept.empty()) {
                 const QString name = QFileInfo(kept.front().path).fileName();
@@ -1937,7 +2007,7 @@ void Library::remove(std::vector<Gone> files, bool forGood)
                 m_queue.erase(m_queue.begin());
                 for (const Gone &g : files) m_busy.remove(g.path);
                 remove(std::move(files), forGood);
-            }
+            } else lookForCopies();
         }, Qt::QueuedConnection);
     });
 }
@@ -1949,23 +2019,19 @@ void Library::undo()
     std::vector<Gone> files = std::move(m_undo.back());
     m_undo.pop_back();
     emit undoChanged();
-    m_mover = QtConcurrent::run([this, files = std::move(files)] {
+    m_mover = QtConcurrent::run([this, files = std::move(files)]() mutable {
         std::vector<int> back;
+        std::vector<Gone> came;
         QString lost;
         for (const Gone &g : files) {
-            // rename never writes over another file
-            if (!QFile::rename(g.bin, g.path)) { lost = QFileInfo(g.path).fileName(); continue; }
+            if (!bringBack(g.bin, g.path)) { lost = QFileInfo(g.path).fileName(); continue; }
             back.push_back(g.id);
-            const QFileInfo bin(g.bin); // the note of the system about it
-#if defined(Q_OS_WIN)
-            if (bin.fileName().startsWith(u"$R")) QFile::remove(bin.path() + QStringLiteral("/$I") + bin.fileName().mid(2));
-#elif !defined(Q_OS_MACOS)
-            if (bin.path().endsWith(u"/files")) QFile::remove(bin.path().chopped(5) + QStringLiteral("info/") + bin.fileName() + QStringLiteral(".trashinfo"));
-#endif
+            came.push_back(g);
         }
-        QMetaObject::invokeMethod(this, [this, back, lost] {
+        QMetaObject::invokeMethod(this, [this, back, lost, came = std::move(came)]() mutable {
             m_moving = false;
             if (!back.empty()) {
+                give(came, true);
                 setMissing(back, false);
                 int first = -1;
                 for (int id : back)
@@ -1978,9 +2044,224 @@ void Library::undo()
                 m_queue.erase(m_queue.begin());
                 for (const Gone &g : files) m_busy.remove(g.path);
                 remove(std::move(files), forGood);
-            }
+            } else lookForCopies();
         }, Qt::QueuedConnection);
     });
+}
+
+// ---- copies
+
+// Which pictures are the same file, from the sums that are known.
+void Library::makeCopies()
+{
+    m_copies.clear();
+    m_copyOf.clear();
+    m_spare = 0;
+    QHash<QByteArray, std::vector<int>> same; // positions in m_all
+    for (auto it = m_sums.cbegin(); it != m_sums.cend(); ++it) {
+        const auto at = m_byId.constFind(it.key());
+        if (it->whole.isEmpty() || at == m_byId.cend()) continue;
+        if (const Picture &p = m_all[*at]; visible(p) && p.bytes == it->bytes && p.modified == it->modified) same[it->whole].push_back(*at);
+    }
+    for (auto it = same.begin(); it != same.end(); ++it) {
+        if (it->size() < 2) continue;
+        std::sort(it->begin(), it->end(), [this](int a, int b) { return Copies::better(m_all[a], m_all[b]); });
+        Copy c;
+        c.sum = it.key();
+        for (int i : *it) c.ids.push_back(m_all[i].id);
+        if (const auto choice = m_choices.constFind(c.sum); choice != m_choices.cend()) {
+            c.all = !*choice;
+            if (const auto k = std::find(c.ids.begin(), c.ids.end(), *choice); k != c.ids.end()) std::rotate(c.ids.begin(), k, k + 1);
+        }
+        c.keep = c.ids.front();
+        for (int id : c.ids) m_copyOf.insert(id, int(m_copies.size()));
+        if (!c.all) m_spare += int(c.ids.size()) - 1;
+        m_copies.push_back(std::move(c));
+    }
+}
+
+// Known ones that a folder has a part in. Folders where nobody wants to hear of them do not count.
+int Library::copiesIn(const QString &folder) const
+{
+    if (folder.isEmpty()) return 0;
+    int n = 0;
+    const auto quiet = [this](const QString &path) { return std::any_of(m_quiet.begin(), m_quiet.end(), [&](const QString &q) { return under(path, q); }); };
+    for (const Copy &c : m_copies) {
+        if (c.all) continue;
+        if (std::any_of(c.ids.begin(), c.ids.end(), [&](int id) { const Picture &p = m_all[m_byId.value(id)]; return (m_subfolders ? under(p.path, folder) : p.folder() == folder) && !quiet(p.path); })) n += int(c.ids.size()) - 1;
+    }
+    return n;
+}
+
+void Library::findCopies(const QString &folder)
+{
+    if (m_quiet.removeAll(folder)) m_save.start(); // who looks for them wants to hear of them again
+    setSearch({});
+    setFilter({});
+    setScope(folder.isEmpty() ? QStringLiteral("duplicates") : QStringLiteral("duplicates:") + folder);
+}
+
+void Library::hideCopies()
+{
+    if (!m_scope.startsWith(u"folder:") || m_quiet.contains(m_scope.mid(7))) return;
+    m_quiet << m_scope.mid(7);
+    m_save.start();
+    relayout();
+}
+
+std::vector<int> Library::spares() const
+{
+    std::vector<int> out;
+    if (!copiesShown()) return out;
+    for (int i : m_shown) {
+        const auto it = m_copyOf.constFind(m_all[i].id);
+        if (it != m_copyOf.cend() && !m_copies[*it].all && m_copies[*it].keep != m_all[i].id) out.push_back(m_all[i].id);
+    }
+    return out;
+}
+
+QString Library::spareSize() const
+{
+    qint64 sum = 0;
+    for (int id : spares()) sum += m_all[m_byId.value(id)].bytes;
+    return QLocale(Words::the().language()).formattedDataSize(sum, 1, QLocale::DataSizeSIFormat);
+}
+
+void Library::stopCopies()
+{
+    if (!m_copyStop) return;
+    *m_copyStop = true;
+    m_copyStop.reset();
+    emit copySearchChanged();
+}
+
+// Only while they are looked at. Reads files that share their size with another one, and each of them once.
+void Library::lookForCopies()
+{
+    if (!copiesShown() || m_copyStop || m_moving || !m_rename.first.isEmpty()) return;
+    std::vector<Copies::File> files;
+    const QString folder = copiesFolder();
+    for (const Picture &p : m_all) {
+        if (!visible(p) || m_busy.contains(p.path)) continue;
+        Copies::File f{p.id, p.path, p.bytes, p.modified, folder.isEmpty() || under(p.path, folder), {}};
+        if (const auto it = m_sums.constFind(p.id); it != m_sums.cend() && it->bytes == p.bytes && it->modified == p.modified) f.known = *it;
+        files.push_back(std::move(f));
+    }
+    auto groups = Copies::toRead(files);
+    if (groups.empty()) return;
+    m_copiesRead = m_copiesToRead = 0;
+    QHash<int, std::pair<qint64, qint64>> states;
+    for (const auto &g : groups) for (const auto &f : g) { ++m_copiesToRead; states.insert(f.id, {f.bytes, f.modified}); }
+    m_copyStop = std::make_shared<std::atomic<bool>>(false);
+    emit copySearchChanged();
+    m_copyWork = QtConcurrent::run([this, stop = m_copyStop, groups = std::move(groups), states = std::move(states), before = m_copyWork]() mutable {
+        before.waitForFinished();
+        std::vector<std::pair<int, Sum>> found;
+        QElapsedTimer time;
+        time.start();
+        const auto send = [&](bool last) {
+            QMetaObject::invokeMethod(this, [this, stop, last, found = std::exchange(found, {})] {
+                std::vector<std::pair<int, Sum>> alive;
+                for (const auto &f : found) if (m_byId.contains(f.first)) alive.push_back(f);
+                if (!alive.empty() && m_problem.isEmpty()) { m_store.setSums(alive); m_store.takeError(); } // not written down: read again the next time
+                bool changed = false;
+                for (const auto &[id, s] : alive) {
+                    if (s.head.isEmpty()) changed |= m_sums.remove(id) > 0;
+                    else { changed |= !s.whole.isEmpty(); m_sums.insert(id, s); }
+                }
+                if (stop != m_copyStop) return; // another search or none
+                m_copiesRead += int(found.size());
+                if (last) m_copyStop.reset();
+                if (changed || last) { refresh(); rebuildTrees(); }
+                emit copySearchChanged();
+            }, Qt::QueuedConnection);
+        };
+        Copies::read(groups, *stop, [&](int id, const Sum &sum) {
+            found.emplace_back(id, sum);
+            std::tie(found.back().second.bytes, found.back().second.modified) = states.value(id);
+            if (time.elapsed() > 300) { send(false); time.restart(); }
+        });
+        send(true);
+    });
+}
+
+void Library::keepCopy(int index)
+{
+    const Picture *p = at(index);
+    const auto it = p ? m_copyOf.constFind(p->id) : m_copyOf.cend();
+    if (it == m_copyOf.cend()) return;
+    const QByteArray sum = m_copies[*it].sum;
+    const int id = p->id;
+    if (!saved(m_store.setChoice(sum, id))) return;
+    m_choices.insert(sum, id);
+    refresh();
+    rebuildTrees();
+}
+
+void Library::keepAllCopies(int index)
+{
+    const Picture *p = at(index);
+    const auto it = p ? m_copyOf.constFind(p->id) : m_copyOf.cend();
+    if (it == m_copyOf.cend()) return;
+    const QByteArray sum = m_copies[*it].sum;
+    if (!saved(m_store.setChoice(sum, 0))) return;
+    m_choices.insert(sum, 0);
+    refresh();
+    rebuildTrees();
+}
+
+void Library::trashCopies()
+{
+    const auto ids = spares();
+    removeCopies(QSet<int>(ids.begin(), ids.end()));
+}
+
+void Library::removeCopies(const QSet<int> &ids)
+{
+    QSet<int> groups;
+    for (int id : ids) if (const auto it = m_copyOf.constFind(id); it != m_copyOf.cend()) groups.insert(*it);
+    std::vector<Gone> files;
+    for (int g : std::as_const(groups)) {
+        const Copy &c = m_copies[g];
+        // One always stays: the proposed one, or the next one when that is what should go.
+        const auto stays = std::find_if(c.ids.begin(), c.ids.end(), [&](int id) { return !ids.contains(id) && !m_busy.contains(m_all[m_byId.value(id)].path); });
+        const int heir = stays == c.ids.end() ? c.keep : *stays;
+        for (int id : c.ids)
+            if (ids.contains(id) && id != heir) files.push_back({id, m_all[m_byId.value(id)].path, {}, heir, m_all[m_byId.value(heir)].path});
+    }
+    if (files.empty()) return;
+    stopCopies();
+    remove(std::move(files), false);
+}
+
+// The star, albums and covers of those that went belong to the one that stays, and go back with them.
+void Library::give(std::vector<Gone> &gone, bool back)
+{
+    std::vector<Given> gifts;
+    QHash<int, QSet<int>> got; // albums and, as 0, the star that an earlier one already brought
+    for (Gone &g : gone) {
+        if (!g.heir || !m_byId.contains(g.id) || !m_byId.contains(g.heir)) continue;
+        if (!back) {
+            g.given = {g.id, g.heir, false, {}, {}};
+            auto &has = got[g.heir];
+            if (m_all[m_byId.value(g.id)].starred && !m_all[m_byId.value(g.heir)].starred && !has.contains(0)) { g.given.star = true; has.insert(0); }
+            for (auto it = m_inAlbum.cbegin(); it != m_inAlbum.cend(); ++it)
+                if (it->contains(g.id) && !it->contains(g.heir) && !has.contains(it.key())) { g.given.albums.push_back(it.key()); has.insert(it.key()); }
+            for (const Album &a : m_albums) if (a.cover == g.id) g.given.covers.push_back(a.id);
+        }
+        if (g.given.star || !g.given.albums.empty() || !g.given.covers.empty()) gifts.push_back(g.given);
+    }
+    if (gifts.empty()) return;
+    if (!saved(m_store.give(gifts, back))) { for (Gone &g : gone) g.given = {}; return; }
+    for (const Given &g : gifts) {
+        if (g.star) m_all[m_byId.value(g.to)].starred = !back;
+        for (int a : g.albums) {
+            if (back) m_inAlbum[a].remove(g.to); else m_inAlbum[a].insert(g.to);
+            m_ownOrder.remove(a);
+        }
+    }
+    readAlbums();
+    exportAlbums();
 }
 
 // ---- desktop

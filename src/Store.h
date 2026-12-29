@@ -5,6 +5,13 @@
 #include <QSqlDatabase>
 #include <functional>
 
+// What a picture got from its copy that went to the Trash.
+struct Given {
+    int from = 0, to = 0;
+    bool star = false;
+    std::vector<int> albums, covers; // albums it came into, and those whose cover it is now
+};
+
 // The index on disk. It holds references and marks only, never a picture. Used from the main thread.
 class Store
 {
@@ -44,6 +51,12 @@ public:
     bool setOwnOrder(int album, bool on);
     bool setOrder(int album, const std::vector<int> &pictures);
     bool setInAlbums(const std::vector<int> &albums, const std::vector<int> &ids, bool in);
+
+    QHash<int, Sum> sums();
+    bool setSums(const std::vector<std::pair<int, Sum>> &sums); // one without a head is forgotten
+    QHash<QByteArray, int> choices();                 // which of the same files stays, by their sum; 0 = all of them
+    bool setChoice(const QByteArray &sum, int keep);
+    bool give(const std::vector<Given> &gifts, bool back = false);
 
     QString takeError();                  // of a write or a read since the last call
     bool made() const { return m_made; }  // there was no library in the folder

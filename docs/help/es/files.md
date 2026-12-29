@@ -6,6 +6,16 @@
 
 **Quitar de este álbum** no toca el archivo.
 
+## Buscar duplicados
+
+Haga clic derecho en una carpeta y elija **Buscar duplicados**, o abra **Duplicados** en el panel izquierdo para toda la biblioteca. La aplicación encuentra archivos con exactamente el mismo contenido, se llamen como se llamen. No busca imágenes parecidas.
+
+- Las imágenes iguales están juntas. La marcada con **Se queda** se conserva y las atenuadas se proponen para eliminar. Se prefiere un nombre sin añadidos como «(1)» y después el archivo más antiguo.
+- Con clic derecho en una imagen puede elegir **Conservar esta** o **Conservar todas las copias**. La aplicación lo recuerda.
+- **Mover las copias a la papelera…** pregunta primero. Cada archivo se compara una vez más, siempre queda uno de cada grupo y recibe las estrellas y los álbumes de sus copias. Deshacer lo recupera todo.
+
+Después de una búsqueda, la carpeta también avisa de sus duplicados encima de las imágenes. **Ocultar para esta carpeta** desactiva el aviso y una nueva búsqueda en la carpeta lo vuelve a activar.
+
 ## Copiar y arrastrar
 
 - «Copiar» pone los archivos en el portapapeles. Péguelos en una carpeta, un correo o un chat.

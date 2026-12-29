@@ -40,6 +40,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     let gallery: GalleryView, viewer: ViewerView
     private let root = FlippedView(), side = Frost(Frost.text), back = Frost(Frost.open), black = NSView()
     private let bar: Floating, note: QuietHost, empty: Floating
+    let copyBar: Floating
     private let panelStrip = DragStrip(), topStrip = DragStrip()
     private var bag: Set<AnyCancellable> = []
     private var panelHidden = false, panel = NSView()
@@ -51,6 +52,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         gallery = GalleryView(library: library, thumbs: thumbs)
         viewer = ViewerView(library: library, thumbs: thumbs)
         bar = Floating(SelectionBar(library: library).environmentObject(state))
+        copyBar = Floating(CopyBar(library: library).environmentObject(state))
         note = QuietHost(rootView: NoteView(state: state))
         empty = Floating(EmptyNote(library: library, state: state))
         super.init()
@@ -75,7 +77,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         side.addSubview(panel)
         panel.autoresizingMask = [.width, .height]
         side.addSubview(panelStrip)
-        [back, black, gallery, topStrip, empty, bar, side, edge, viewer, note].forEach(root.addSubview)
+        [back, black, gallery, topStrip, empty, bar, copyBar, side, edge, viewer, note].forEach(root.addSubview)
         black.wantsLayer = true
         black.layer?.backgroundColor = .black
         black.alphaValue = 0
@@ -99,10 +101,13 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
             a.informativeText = text
             a.beginSheetModal(for: self.window)
         }
+        state.trashCopies = { [weak self] in self?.askCopies() }
         state.trash = { [weak self] in self?.trash(nil) }
         state.undo = { [weak self] in self?.undoTrash() }
         library.onNews = { [weak self] in self?.tell($0) }
         library.$selection.map(\.count).removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
+        for p in [library.$copySearch, library.$comparing] { p.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag) }
+        for p in [library.$shownSpare, library.$copiesRead] { p.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag) }
         library.layoutChanged.sink { [weak self] in self?.root.needsLayout = true }.store(in: &bag)
         library.$scanning.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
         state.$note.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
@@ -153,10 +158,15 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         let s = bar.fittingSize, n = note.fittingSize, e = empty.fittingSize, middle = w + (b.width - w) / 2
         bar.isHidden = library.selection.isEmpty || viewer.active
         bar.frame = CGRect(x: (middle - s.width / 2).rounded(), y: b.height - s.height - (library.film ? 122 : 24), width: s.width, height: s.height)
+        let c = copyBar.fittingSize
+        copyBar.isHidden = !copyBarShown || viewer.active
+        copyBar.frame = CGRect(x: (middle - c.width / 2).rounded(), y: b.height - c.height - (library.film ? 122 : 24), width: c.width, height: c.height)
         note.frame = CGRect(x: ((viewer.active ? b.midX : middle) - n.width / 2).rounded(), y: b.height - 90 - viewer.lift - n.height, width: n.width, height: n.height)
         empty.isHidden = library.count > 0 || !library.cards.isEmpty
         empty.frame = CGRect(x: (middle - e.width / 2).rounded(), y: ((b.height - e.height) / 2).rounded(), width: e.width, height: e.height)
     }
+
+    private var copyBarShown: Bool { library.copiesShown && library.selection.isEmpty && (library.copySearch || library.comparing || library.shownSpare > 0) }
 
     // MARK: Viewer
 
@@ -171,6 +181,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         edge.isHidden = open
         gallery.busy = open
         bar.isHidden = open || library.selection.isEmpty
+        copyBar.isHidden = open || !copyBarShown
         if !open { side.isHidden = false; gallery.isHidden = false }
         NSAnimationContext.runAnimationGroup { c in
             c.duration = duration
@@ -197,6 +208,14 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
 
     private var pointed: Pointed { if let i = viewer.index { .one(i) } else { gallery.pointed } }
     func trash(_ index: Int?) { library.trash(index) }
+    private func askCopies() {
+        let a = NSAlert()
+        a.messageText = tr("Move the copies to the Trash?")
+        a.informativeText = tr("Copies to remove: %1 (%2)", String(library.shownSpare), library.spareSize) + "\n\n" + tr("One of each picture stays and gets the stars and albums of its copies. Every file is compared once more before it goes.")
+        a.addButton(withTitle: tr("Move to Trash"))
+        a.addButton(withTitle: tr("Cancel"))
+        a.beginSheetModal(for: window) { [weak self] r in if r == .alertFirstButtonReturn { self?.library.trashCopies() } }
+    }
     func undoTrash() { library.undo() }
     @objc func moveToTrash(_ s: Any?) { switch pointed { case .nothing: break; case .selection: trash(nil); case .one(let i): trash(i) } }
     func copyPictures() { switch pointed { case .nothing: break; case .selection: copy(nil); case .one(let i): copy(i) } }
@@ -257,6 +276,11 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         let m = NSMenu()
         func add(_ title: String, _ symbol: String, to: NSMenu? = nil, _ run: @escaping @MainActor () -> Void) { (to ?? m).addItem(ActionItem(title, symbol, run)) }
         if !open { add(tr("Open"), "arrow.up.left.and.arrow.down.right", one { $0.openPicture($1) }) }
+        if library.copiesShown {
+            add(tr("Keep This One"), "checkmark.circle", one { $0.library.keepCopy($1) })
+            add(tr("Keep All Copies"), "checkmark.rectangle.stack", one { $0.library.keepAllCopies($1) })
+            m.addItem(.separator())
+        }
         if library.scope != "opened" {      // what is not in the library has no stars and albums
         add(tr("Add or Remove Star"), "star", on { $0.library.star($1) })
         let item = NSMenuItem(title: tr("Add to Album"), action: nil, keyEquivalent: ""), albums = NSMenu()

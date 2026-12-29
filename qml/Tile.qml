@@ -18,6 +18,7 @@ Item {
     readonly property var pic: library.info(index, library.revision)
     readonly property bool marked: library.isSelected(index, library.marks + library.revision)
     readonly property bool hot: hover.hovered || cursor
+    readonly property string copy: pic.copy ?? "" // of the same files: stays, goes or nothing
     visible: index >= 0
     x: place.x; y: place.y; width: place.width; height: place.height
     Accessible.role: Accessible.Button
@@ -32,27 +33,35 @@ Item {
         aspect: root.pic.aspect ?? 1
         radius: root.line || root.strip ? 4 : root.library.radius
         source: root.index < 0 ? "" : root.library.thumb(root.index, Math.max(width, height * aspect, height, width / aspect) * Screen.devicePixelRatio, root.library.revision)
-        opacity: root.ghost ? 0 : root.strip && !root.current ? 0.72 : 1
+        opacity: root.ghost ? 0 : root.strip && !root.current ? 0.72 : root.copy === "goes" && !root.strip ? 0.6 : 1
     }
     Text { objectName: "unreadable"; visible: !root.line && !root.strip && (art.failed || root.pic.readable === false); anchors.centerIn: parent; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("Cannot be read"); color: Theme.dim; font.pixelSize: 12 }
 
     Row {
         visible: root.line
-        anchors { left: parent.left; leftMargin: art.width + 18; right: parent.right; rightMargin: 40; verticalCenter: parent.verticalCenter }
+        anchors { left: parent.left; leftMargin: art.width + 18; right: parent.right; rightMargin: root.copy !== "" ? 50 + keep.width : 40; verticalCenter: parent.verticalCenter }
         component Cell: Text { color: Theme.dim; font.pixelSize: 13; elide: Text.ElideMiddle; rightPadding: 14; textFormat: Text.PlainText }
         Cell { width: parent.width * 0.36; text: root.pic.name ?? ""; color: Theme.ink; font.weight: Font.DemiBold }
         Cell { width: parent.width * 0.36; text: root.pic.folder ?? "" }
         Cell { width: parent.width * 0.28; text: root.pic.moment ?? ""; elide: Text.ElideRight }
     }
     Rectangle {
-        visible: root.hot && !root.line && !root.strip && !root.ghost && root.width > 70
+        visible: (root.hot || root.copy !== "") && !root.line && !root.strip && !root.ghost && root.width > 70 // the folder is what tells copies apart
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: 52; color: "#c20c1010"
         bottomLeftRadius: art.radius; bottomRightRadius: art.radius
         Text { x: 10; y: 8; width: parent.width - 20; text: root.pic.name ?? ""; color: "white"; elide: Text.ElideMiddle; font { pixelSize: 13; weight: Font.DemiBold } textFormat: Text.PlainText }
         Text { x: 10; y: 27; width: parent.width - 20; text: root.pic.folder ?? ""; color: "#d3dad7"; elide: Text.ElideMiddle; font.pixelSize: 12; textFormat: Text.PlainText }
     }
-    Glyph { visible: root.pic.starred === true && !root.line && !root.strip && !root.ghost && root.width > 70; x: 9; y: 9; name: "starFull"; color: "#ffffff" }
+    Rectangle {
+        id: keep
+        objectName: "keep"
+        visible: root.copy === "stays" && !root.strip && !root.ghost && root.width > 70
+        x: root.line ? parent.width - width - 40 : 8; y: root.line ? (parent.height - height) / 2 : 8
+        width: keepText.implicitWidth + 16; height: 22; radius: 11; color: Theme.accent
+        Text { id: keepText; anchors.centerIn: parent; text: qsTr("Stays"); color: Theme.accentInk; font { pixelSize: 12; weight: Font.DemiBold } }
+    }
+    Glyph { visible: root.pic.starred === true && !root.line && !root.strip && !root.ghost && root.width > 70; x: keep.visible ? keep.width + 14 : 9; y: 9; name: "starFull"; color: "#ffffff" }
     Rectangle {
         visible: (root.marked && !root.line || root.strip && root.current || root.cursor) && !root.ghost
         anchors { fill: parent; margins: root.strip ? -3 : 0 }

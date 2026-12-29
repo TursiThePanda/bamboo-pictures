@@ -25,6 +25,7 @@ final class WindowState: ObservableObject {
     var setRowSize: (Double) -> Void = { _ in }
     var openSettings: () -> Void = {}
     var trash: () -> Void = {}
+    var trashCopies: () -> Void = {}
     var undo: () -> Void = {}
     private var fading: Task<Void, Never>?
 
@@ -97,6 +98,7 @@ enum PlaceMenu {
             }
             var out: [Item?] = [rename, nil, star, start, hide, nil]
             out.append(Item(title: tr("Scan Folder"), symbol: "arrow.clockwise") { library.scanFolder(path) })
+            out.append(Item(title: tr("Find Duplicates"), symbol: "square.on.square") { library.findCopies(path) })
             out.append(Item(title: tr("Show in Finder"), symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) })
             if library.roots.contains(path) { out += [nil, Item(title: tr("Remove from Library"), symbol: "minus.circle") { library.removeFolder(path) }] }
             return out
@@ -296,9 +298,10 @@ struct Panel: View {
                 }
             }
             .padding(.horizontal, 12)
-            List(selection: Binding(get: { library.scope }, set: { if let s = $0 { library.scope = s } })) {
+            List(selection: Binding(get: { library.copiesShown ? "duplicates" : library.scope }, set: { if let s = $0 { if s == "duplicates" { library.findCopies() } else { library.scope = s } } })) {
                 row(tr("All Pictures"), "photo.on.rectangle", library.total).tag("all")
                 row(tr("Starred"), "star", library.starredCount).tag("starred")
+                row(library.copiesFolder.isEmpty ? tr("Duplicates") : tr("Duplicates in %1", (library.copiesFolder as NSString).lastPathComponent), "square.on.square", library.spare).tag("duplicates")
                 if !library.guest.isEmpty {
                     HStack(spacing: 6) {
                         row(FileManager.default.displayName(atPath: library.guest), "folder", library.guestCount)
@@ -438,6 +441,38 @@ struct SelectionBar: View {
     }
 }
 
+/// What can be done with all copies at once, and how far the search for them is.
+struct CopyBar: View {
+    @ObservedObject var library: Library
+    @EnvironmentObject private var state: WindowState
+    var body: some View {
+        HStack(spacing: 14) {
+            Text(library.comparing ? tr("Comparing the copies…") : library.copySearch ? tr("Looking for copies: %1 of %2", String(library.copiesRead), String(library.copiesToRead)) : tr("Copies to remove: %1 (%2)", String(library.shownSpare), library.spareSize))
+                .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+            if !library.comparing && !library.copySearch { Button(tr("Move Copies to Trash…")) { state.trashCopies() }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large) }
+        }
+        .padding(.leading, 18).padding(.trailing, library.comparing || library.copySearch ? 18 : 7).frame(height: 44).fixedSize()
+        .glassEffect(.regular, in: Capsule())
+    }
+}
+
+/// Above the pictures of a folder: copies in it that an earlier search found. Beside the first title, or in a line of its own.
+struct CopyLine: View {
+    struct Look: Equatable { var count: Int, beside: Bool, short: Bool }
+    let library: Library, look: Look
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(look.short ? tr("Duplicates") + ": \(look.count)" : tr("There are duplicates in this folder: %1", String(look.count))).lineLimit(1).foregroundStyle(look.beside ? .secondary : .primary)
+            if !look.beside { Spacer(minLength: 8) }
+            Button(tr("Show")) { library.findCopies(String(library.scope.dropFirst(7))) }
+            Button(tr("Hide for This Folder")) { library.hideCopies() }
+        }
+        .font(.system(size: 13)).controlSize(look.beside ? .small : .regular)
+        .padding(.leading, look.beside ? 0 : 14).padding(.trailing, look.beside ? 0 : 7).frame(maxWidth: look.beside ? nil : .infinity).frame(height: look.beside ? 24 : 38)
+        .background(.primary.opacity(look.beside ? 0 : 0.07), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
 struct NoteView: View {
     @ObservedObject var state: WindowState
     @State private var last = ""
@@ -470,6 +505,7 @@ struct EmptyNote: View {
         if library.roots.isEmpty { return tr("Add a folder with pictures") }
         if library.scanning && library.total == 0 { return tr("Reading pictures…") }
         if library.scope == "albums" { return library.search.isEmpty ? tr("No albums yet") : tr("No album has that name") }
+        if library.copiesShown && library.search.isEmpty && library.limits.active == 0 { return library.copySearch ? tr("Looking for copies…") : tr("No duplicates") }
         return library.search.isEmpty && library.limits.active == 0 ? tr("No pictures here") : tr("Nothing found")
     }
     private var text: String {
@@ -477,6 +513,7 @@ struct EmptyNote: View {
         if library.roots.isEmpty { return tr("Pictures stay where they are. Bamboo Pictures only remembers them.") }
         if library.scope == "albums" { return "" }
         if library.limits.active > 0 { return tr("Filters are on. They are in the search field.") }
+        if library.search.isEmpty && library.copiesShown { return library.copySearch ? "" : tr("Every picture is in the library only once.") }
         if library.search.isEmpty && library.scope.hasPrefix("folder:") && !library.settings.subfolders { return tr("Pictures in its subfolders are left out. Include Subfolders is in the menu Sort and Group.") }
         return library.search.isEmpty && library.album(library.scopeAlbum)?.rule != nil ? tr("Nothing in the library fits the search of this album.") : library.search.isEmpty && library.scopeAlbum != 0 ? tr("Select pictures and choose Add to Album.") : ""
     }

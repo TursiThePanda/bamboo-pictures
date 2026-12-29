@@ -60,6 +60,10 @@
    "1 picture moved to Trash",
    "%n pictures moved to Trash"
   ],
+  "%n pictures stay, because their copies could not be confirmed": [
+   "1 picture stays, because its copy could not be confirmed",
+   "%n pictures stay, because their copies could not be confirmed"
+  ],
   "Delete %n pictures permanently?": [
    "Delete 1 picture permanently?",
    "Delete %n pictures permanently?"

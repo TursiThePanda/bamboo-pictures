@@ -74,6 +74,10 @@
    "%n image mise à la corbeille",
    "%n images mises à la corbeille"
   ],
+  "%n pictures stay, because their copies could not be confirmed": [
+   "%n image reste, car sa copie n’a pas pu être confirmée",
+   "%n images restent, car leurs copies n’ont pas pu être confirmées"
+  ],
   "Delete %n pictures permanently?": [
    "Supprimer %n image définitivement ?",
    "Supprimer %n images définitivement ?"
@@ -316,6 +320,25 @@
   "Files are being moved. Try again in a moment.": "Des fichiers sont en cours de déplacement. Réessayez dans un instant.",
   "Renamed to %1": "Renommé en %1",
   "The folder could not be renamed": "Le dossier n’a pas pu être renommé",
-  "“%1” is already there": "« %1 » existe déjà à cet endroit"
+  "“%1” is already there": "« %1 » existe déjà à cet endroit",
+  "Duplicates": "Doublons",
+  "Keep This One": "Garder celle-ci",
+  "Keep All Copies": "Garder toutes les copies",
+  "Stays": "Reste",
+  "Copies to remove: %1 (%2)": "Copies à retirer : %1 (%2)",
+  "Looking for copies: %1 of %2": "Recherche des copies : %1 sur %2",
+  "Looking for copies…": "Recherche des copies…",
+  "Comparing the copies…": "Comparaison des copies…",
+  "Move Copies to Trash…": "Mettre les copies à la corbeille…",
+  "Move the copies to the Trash?": "Mettre les copies à la corbeille ?",
+  "One of each picture stays and gets the stars and albums of its copies. Every file is compared once more before it goes.": "Une image de chaque groupe reste et reçoit les étoiles et les albums de ses copies. Chaque fichier est comparé encore une fois avant de partir.",
+  "No duplicates": "Aucun doublon",
+  "Every picture is in the library only once.": "Chaque image n’est qu’une fois dans la bibliothèque.",
+  "%1 stays, because its copy could not be confirmed": "%1 reste, car sa copie n’a pas pu être confirmée",
+  "Find Duplicates": "Rechercher les doublons",
+  "Duplicates in %1": "Doublons dans %1",
+  "There are duplicates in this folder: %1": "Il y a des doublons dans ce dossier : %1",
+  "Show": "Afficher",
+  "Hide for This Folder": "Masquer pour ce dossier"
  }
 }

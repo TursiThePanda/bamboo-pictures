@@ -6,6 +6,16 @@
 
 **Usuń z tego albumu** nie rusza pliku.
 
+## Szukanie duplikatów
+
+Kliknij folder prawym przyciskiem i wybierz **Znajdź duplikaty** albo otwórz **Duplikaty** w lewym panelu, aby przeszukać całą bibliotekę. Aplikacja znajduje pliki o dokładnie takiej samej zawartości, bez względu na nazwę. Podobnych zdjęć nie szuka.
+
+- Takie same zdjęcia stoją obok siebie. To z oznaczeniem **Zostaje** jest zachowane, a przyciemnione są proponowane do usunięcia. Pierwszeństwo ma nazwa bez dodatku takiego jak „(1)”, a potem starszy plik.
+- Prawym przyciskiem na zdjęciu możesz wybrać **Zachowaj tę** albo **Zachowaj wszystkie kopie**. Aplikacja to zapamięta.
+- **Przenieś kopie do kosza…** najpierw pyta. Każdy plik jest porównywany jeszcze raz, z każdej grupy zawsze jeden zostaje i dostaje gwiazdki oraz albumy swoich kopii. Cofnij przywraca wszystko.
+
+Po wyszukiwaniu folder też informuje o duplikatach nad zdjęciami. **Ukryj dla tego folderu** wyłącza tę informację, a nowe wyszukiwanie w folderze znów ją włącza.
+
 ## Kopiowanie i przeciąganie
 
 - „Kopiuj” umieszcza pliki w schowku. Wklej je do folderu, e-maila lub czatu.

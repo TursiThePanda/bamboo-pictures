@@ -86,6 +86,26 @@ ApplicationWindow {
         }
     }
 
+    Popup {
+        id: copies
+        objectName: "copies"
+        popupType: Popup.Item
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true; focus: true; width: 420; padding: 20
+        background: Rectangle { radius: 14; color: Theme.popup }
+        onClosed: gallery.forceActiveFocus()
+        contentItem: Column {
+            spacing: 12
+            Text { width: parent.width; wrapMode: Text.Wrap; color: Theme.ink; font { pixelSize: 16; weight: Font.DemiBold } text: qsTr("Move the copies to the Trash?") }
+            Text { width: parent.width; color: Theme.ink; font.pixelSize: 13; text: qsTr("Copies to remove: %1 (%2)").arg(app.library.shownSpare).arg(app.library.spareSize) }
+            Text { width: parent.width; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 13; text: qsTr("One of each picture stays and gets the stars and albums of its copies. Every file is compared once more before it goes.") }
+            Row {
+                anchors.right: parent.right; spacing: 8
+                TextButton { text: qsTr("Cancel"); onClicked: copies.close() }
+                TextButton { text: qsTr("Move to Trash"); main: true; onClicked: { app.library.trashCopies(); copies.close() } }
+            }
+        }
+    }
+
     FolderDialog { id: folders; title: qsTr("Choose a folder with pictures"); onAccepted: app.library.addFolder(selectedFolder) }
 
     Sidebar {
@@ -142,6 +162,13 @@ ApplicationWindow {
         onTrash: app.trash(-1)
         onAskAlbum: { albumMenu.take(-1); albumMenu.popup(app.contentItem, x + width / 2 - 110, y - albumMenu.tall - 8) }
     }
+    CopyBar {
+        library: app.library
+        visible: !viewer.active && app.library.copiesShown && app.library.selected === 0 && (busy || app.library.shownSpare > 0)
+        x: app.panel + (parent.width - app.panel - width) / 2
+        anchors { bottom: parent.bottom; bottomMargin: gallery.film ? 122 : 26 }
+        onRemove: copies.open()
+    }
     HelpWindow { id: help; library: app.library }
     Settings { id: settings; library: app.library; onAskFolder: app.askFolder(settings) }
     Viewer {
@@ -179,6 +206,8 @@ ApplicationWindow {
         MenuRow { glyph: "actual"; text: qsTr("Actual Size"); visible: viewer.active; chosen: app.library.pictureSize === "actual"; onTriggered: viewer.setSize("actual") }
         MenuRow { glyph: "info"; text: viewer.details ? qsTr("Hide Details") : qsTr("Show Details"); visible: viewer.active; onTriggered: viewer.toggleDetails() }
         MenuRow { glyph: "film"; text: app.library.viewerFilm ? qsTr("Hide Film Strip") : qsTr("Show Film Strip"); visible: viewer.active; onTriggered: viewer.toggleFilm() }
+        MenuRow { glyph: "check"; text: qsTr("Keep This One"); visible: app.library.copiesShown; onTriggered: app.library.keepCopy(pictureMenu.index) }
+        MenuRow { glyph: "all"; text: qsTr("Keep All Copies"); visible: app.library.copiesShown; onTriggered: app.library.keepAllCopies(pictureMenu.index) }
         MenuRow { glyph: "trash"; text: qsTr("Move to Trash"); onTriggered: app.trash(pictureMenu.target) }
     }
 

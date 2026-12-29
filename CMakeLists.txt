@@ -12,6 +12,7 @@ qt_standard_project_setup(REQUIRES 6.9)
 
 add_library(core STATIC
   src/Picture.h src/Cards.h
+  src/Copies.h src/Copies.cpp
   src/Filter.h src/Filter.cpp
   src/Words.h src/Words.cpp
   src/Grouping.h src/Grouping.cpp
@@ -42,7 +43,7 @@ qt_add_qml_module(bamboo-pictures
   QML_FILES qml/Main.qml qml/Sidebar.qml qml/NavRow.qml qml/SectionHeader.qml qml/Gallery.qml qml/Tile.qml
             qml/Viewer.qml
             qml/WheelGlide.qml qml/TitleBar.qml qml/Glyph.qml qml/IconButton.qml qml/TextButton.qml qml/Picture.qml
-            qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/Theme.qml qml/ActionMenu.qml qml/MenuRow.qml qml/OrderMenu.qml qml/FilterPopup.qml qml/Toggle.qml
+            qml/Settings.qml qml/SelectionBar.qml qml/CopyBar.qml qml/AlbumMenu.qml qml/Theme.qml qml/ActionMenu.qml qml/MenuRow.qml qml/OrderMenu.qml qml/FilterPopup.qml qml/Toggle.qml
             qml/CardTile.qml qml/PlaceMenu.qml qml/Picker.qml qml/HelpWindow.qml)
 qt_add_shaders(bamboo-pictures "shaders" PREFIX "/" FILES shaders/picture.frag)
 file(GLOB texts RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS i18n/*.json docs/help/*.md docs/help/*/*.md)

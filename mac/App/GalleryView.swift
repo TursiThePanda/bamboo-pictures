@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SwiftUI
 
 @MainActor
 protocol GalleryHost: AnyObject {
@@ -76,6 +77,8 @@ final class TileCanvas: NSView {
     private var tiles: [Int: Tile] = [:], spare: [Tile] = [], titles: [(CATextLayer, CATextLayer)] = []
     private var cards: [String: CardTile] = [:], hotCard: String?, pressedCard: String?, target: String?
     private let mark = StillLayer()
+    let line = Floating(EmptyView())        // tells of duplicates above the pictures
+    private var lineLook: CopyLine.Look?, lineWidth = 0.0
     private var hot: Int?, pressed: Int?, pressedAt = CGPoint.zero
     private var lib: Library { gallery.library }
 
@@ -129,11 +132,21 @@ final class TileCanvas: NSView {
                 var f = l.rects[i]
                 if strip { f.origin.y += 4 }
                 t.show(i, p, frame: f, look: .init(kind: strip ? .strip : lib.mode == .list ? .line : .tile, radius: lib.radius, marked: !strip && lib.isSelected(i), hot: hot == i,
-                                                   cursor: !strip && gallery.keys && gallery.current == i, current: gallery.current == i, ghost: !strip && gallery.opened == i, scale: scale, moment: lib.moment(p)), thumbs: gallery.thumbs)
+                                                   cursor: !strip && gallery.keys && gallery.current == i, current: gallery.current == i, ghost: !strip && gallery.opened == i, scale: scale, moment: lib.moment(p), copy: strip ? .none : lib.copyState(p)), thumbs: gallery.thumbs)
             }
+            placeLine()
             showTitles(from, to, scale)
             showCards(from, to, scale)
         }
+    }
+    private func placeLine() {
+        guard !strip, lib.folderCopies > 0 else { if line.superview != nil { line.removeFromSuperview() }; return }
+        let title = lib.input.grouped ? lib.layout.headings.first : nil, x = max(12, lib.margin)
+        let look = CopyLine.Look(count: lib.folderCopies, beside: title != nil, short: title != nil && bounds.width < 800)
+        if look != lineLook { lineLook = look; line.rootView = AnyView(CopyLine(library: lib, look: look)); lineWidth = line.fittingSize.width }
+        if line.superview == nil { addSubview(line) }
+        let f = title.map { CGRect(x: bounds.width - x - lineWidth, y: $0.pos - 2, width: lineWidth, height: 24) } ?? CGRect(x: x, y: lib.copyLine, width: bounds.width - 2 * x, height: 38)
+        if line.frame != f { line.frame = f }
     }
     private func showCards(_ from: Double, _ to: Double, _ scale: Double) {
         var used: Set<String> = []
@@ -148,7 +161,7 @@ final class TileCanvas: NSView {
         for (k, t) in cards where !used.contains(k) { t.clear(); cards[k] = nil }
         if let h = hotCard, !used.contains(h) { hotCard = nil }
     }
-    private func clear() { for t in cards.values { t.clear() }; cards = [:]; hotCard = nil; for t in tiles.values { t.clear(); spare.append(t) }; tiles = [:]; hot = nil; titles.forEach { $0.0.isHidden = true; $0.1.isHidden = true } }
+    private func clear() { if !strip, line.superview != nil { line.removeFromSuperview() }; for t in cards.values { t.clear() }; cards = [:]; hotCard = nil; for t in tiles.values { t.clear(); spare.append(t) }; tiles = [:]; hot = nil; titles.forEach { $0.0.isHidden = true; $0.1.isHidden = true } }
 
     private func showTitles(_ from: Double, _ to: Double, _ scale: Double) {
         let h = lib.input.grouped ? lib.layout.headings : []
@@ -171,7 +184,7 @@ final class TileCanvas: NSView {
                     let room = max(30, (i + 1 < h.count ? h[i + 1].pos : lib.layout.length) - h[i].pos - 10)
                     let w = min(room, ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width) + 2)
                     a.frame = CGRect(x: max(h[i].pos, min(from + 4, h[i].pos + room - w)), y: 2, width: w, height: 16)
-                } else { place(a, b, text, h[i].count, y: h[i].pos) }
+                } else { place(a, b, text, h[i].count, y: h[i].pos, before: i == 0 && line.superview != nil ? line.frame.minX - 16 : .infinity) }
                 used += 1
                 i += 1
             }
@@ -179,8 +192,8 @@ final class TileCanvas: NSView {
         for t in titles[used...] { t.0.isHidden = true; t.1.isHidden = true }
     }
 
-    private func place(_ a: CATextLayer, _ b: CATextLayer, _ text: String, _ count: Int, y: Double) {
-        let x = max(16, lib.margin), w = ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 15, weight: .semibold)]).width) + 2
+    private func place(_ a: CATextLayer, _ b: CATextLayer, _ text: String, _ count: Int, y: Double, before end: Double = .infinity) {
+        let x = max(16, lib.margin), w = min(max(40, end - x - 100), ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 15, weight: .semibold)]).width) + 2)
         a.frame = CGRect(x: x, y: y, width: w, height: 20)
         b.string = trn("%n pictures", count)
         b.frame = CGRect(x: x + w + 10, y: y + 3, width: 160, height: 17)
@@ -292,11 +305,12 @@ final class TileCanvas: NSView {
             e.press = { [weak self] in self?.lib.scope = c.key }
             return e
         }
-        return shown + tiles.keys.sorted().compactMap { i in
+        return (!strip && line.superview != nil ? [line] : []) + shown + tiles.keys.sorted().compactMap { i in
             guard let p = lib.picture(i), let t = tiles[i], let window else { return nil }
             let e = TileElement()
             e.setAccessibilityRole(.button)
-            e.setAccessibilityLabel(p.starred ? p.name + ", " + tr("starred") : p.name)
+            let copy = lib.copyState(p) == .stays ? ", " + tr("Stays") : ""
+            e.setAccessibilityLabel((p.starred ? p.name + ", " + tr("starred") : p.name) + copy)
             e.setAccessibilityHelp(p.shownFolder)
             e.setAccessibilitySelected(lib.isSelected(i))
             e.setAccessibilityParent(self)

@@ -74,6 +74,10 @@
    "1 immagine spostata nel cestino",
    "%n immagini spostate nel cestino"
   ],
+  "%n pictures stay, because their copies could not be confirmed": [
+   "%n immagine resta, perché la sua copia non è stata confermata",
+   "%n immagini restano, perché le loro copie non sono state confermate"
+  ],
   "Delete %n pictures permanently?": [
    "Eliminare 1 immagine per sempre?",
    "Eliminare %n immagini per sempre?"
@@ -316,6 +320,25 @@
   "Files are being moved. Try again in a moment.": "Sono in corso spostamenti di file. Riprova tra poco.",
   "Renamed to %1": "Rinominata in %1",
   "The folder could not be renamed": "Impossibile rinominare la cartella",
-  "“%1” is already there": "«%1» esiste già"
+  "“%1” is already there": "«%1» esiste già",
+  "Duplicates": "Duplicati",
+  "Keep This One": "Tieni questa",
+  "Keep All Copies": "Tieni tutte le copie",
+  "Stays": "Resta",
+  "Copies to remove: %1 (%2)": "Copie da rimuovere: %1 (%2)",
+  "Looking for copies: %1 of %2": "Ricerca delle copie: %1 di %2",
+  "Looking for copies…": "Ricerca delle copie…",
+  "Comparing the copies…": "Confronto delle copie…",
+  "Move Copies to Trash…": "Sposta le copie nel cestino…",
+  "Move the copies to the Trash?": "Spostare le copie nel cestino?",
+  "One of each picture stays and gets the stars and albums of its copies. Every file is compared once more before it goes.": "Di ogni immagine ne resta una, che riceve le stelle e gli album delle sue copie. Ogni file viene confrontato ancora una volta prima di essere spostato.",
+  "No duplicates": "Nessun duplicato",
+  "Every picture is in the library only once.": "Ogni immagine è nella libreria una sola volta.",
+  "%1 stays, because its copy could not be confirmed": "%1 resta, perché la sua copia non è stata confermata",
+  "Find Duplicates": "Trova duplicati",
+  "Duplicates in %1": "Duplicati in %1",
+  "There are duplicates in this folder: %1": "In questa cartella ci sono duplicati: %1",
+  "Show": "Mostra",
+  "Hide for This Folder": "Nascondi per questa cartella"
  }
 }

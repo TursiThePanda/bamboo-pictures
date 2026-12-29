@@ -659,11 +659,125 @@ do {
     same(l.total, 3); try! fm.removeItem(at: pics.appendingPathComponent("1.png")); l.rescan(); until { !l.scanning && l.total == 2 }
     same(l.starredCount, 0)
 }
+// Files with the same content
+@MainActor func bytes(_ path: String, _ what: Data, _ age: Double = 0) {
+    let u = URL(fileURLWithPath: path)
+    try! fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try! what.write(to: u)
+    try! fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -age * 86400)], ofItemAtPath: path)
+}
+/// With something behind the picture, to choose its size.
+@MainActor func png(_ w: Int, _ size: Int) -> Data {
+    let u = temp.appendingPathComponent("one.png"); picture(u, w)
+    var d = try! Data(contentsOf: u); try! fm.removeItem(at: u)
+    d.append(Data(repeating: 120, count: size - d.count)); return d
+}
+@MainActor func searched(_ l: Library) { until(20) { !l.scanning && !l.copySearch && !l.comparing && !l.moving } }
+@MainActor func state(_ l: Library, _ n: String) -> String { l.picture(find(l, n)).map { "\(l.copyState($0))" } ?? "none" }
+do {
+    let root = folder("copies/pics").path, data = folder("copies/data"), one = png(60, 300_000)
+    var end = one, begin = one
+    end[end.count - 1] = 121; begin[begin.count / 100] = 121      // the same size, and once the same beginning
+    bytes(root + "/A/one.png", one, 5); bytes(root + "/B/one (1).png", one, 9)      // older, but its name says what it is
+    bytes(root + "/B/other.png", one, 3); bytes(root + "/end.png", end, 5); bytes(root + "/begin.png", begin, 5)
+    bytes(root + "/small.png", png(50, 4000), 2); bytes(root + "/small copy.png", png(50, 4000), 2)
+    do {
+        let l = Library(data: data, reader: LocalReader()); l.addFolder(URL(fileURLWithPath: root)); searched(l)
+        same(l.spare, 0)        // nothing is read before anybody asks
+        l.scope = "duplicates"; searched(l)
+        same(l.spare, 3); same(l.count, 5); same(l.layout.headings.count, 2)
+        same(state(l, "one.png"), "stays"); same(state(l, "one (1).png"), "goes"); same(state(l, "other.png"), "goes"); same(state(l, "small.png"), "stays"); same(state(l, "end.png"), "none")
+        same(l.headingTitle(l.layout.headings[0]), l.picture(0)!.name)
+        l.search = "other"; same(l.count, 3); same(l.shownSpare, 2); l.search = ""      // a search shows the whole group
+        l.keepCopy(find(l, "other.png")); same(state(l, "other.png"), "stays"); same(state(l, "one.png"), "goes")
+        l.keepAllCopies(find(l, "small.png")); same(state(l, "small copy.png"), "stays"); same(l.spare, 2)
+        l.setSort(.name); check(names(l).last!.hasPrefix("small"), "those that stay whole are at the end: \(names(l))")
+        same(l.settings.last, "all"); check(!l.canSaveRule, "not a smart album"); l.stop()
+    }
+    let l = Library(data: data, reader: LocalReader()); same(l.spare, 2)       // remembered, without reading again
+    l.scope = "duplicates"; same(state(l, "other.png"), "stays"); searched(l)
+    bytes(root + "/B/other.png", png(61, 300_000), 1); l.rescan(); searched(l)      // changed: not a copy any more
+    same(state(l, "other.png"), "none"); same(l.spare, 1); same(state(l, "one.png"), "stays")
+}
+// Those of one folder, and the line above its pictures
+do {
+    let root = folder("copies2/pics").path, data = folder("copies2/data")
+    for n in ["A/a.png", "B/a.png"] { bytes(root + "/" + n, png(60, 200_000), 5) }
+    for n in ["B/b.png", "C/b.png"] { bytes(root + "/" + n, png(61, 210_000), 5) }
+    do {
+        let l = Library(data: data, reader: LocalReader()); l.addFolder(URL(fileURLWithPath: root)); searched(l)
+        l.scope = "folder:" + root + "/A"; same(l.folderCopies, 0); let top = l.layout.rects[0].minY
+        l.findCopies(root + "/A"); searched(l)
+        same(l.scope, "duplicates:" + root + "/A"); same(l.count, 2); same(l.spare, 1)      // also the one that lies elsewhere, and nothing else was read
+        l.scope = "folder:" + root + "/A"; same(l.folderCopies, 1); check(l.layout.rects[0].minY >= max(top, 58), "room for the line")
+        l.setGroup(.folder); let titled = l.layout.rects[0].minY; l.hideCopies(); same(l.layout.rects[0].minY, titled)      // beside a title it takes none
+        l.findCopies(root + "/A"); searched(l); l.scope = "folder:" + root + "/A"; l.setGroup(.none); same(l.folderCopies, 1)
+        l.hideCopies(); same(l.folderCopies, 0); same(l.layout.rects[0].minY, top)
+        l.scope = "folder:" + root + "/B"; same(l.folderCopies, 1)      // hidden only there
+        l.findCopies(); searched(l); same(l.spare, 2)
+        l.scope = "folder:" + root; same(l.folderCopies, 2)
+        l.renameFolder(root + "/A", "Z"); until { l.picture(find(l, "a.png")) != nil && (0..<l.count).contains { l.picture($0)!.path == root + "/Z/a.png" } }; searched(l)
+        l.stop(); l.saveSettings()
+    }
+    let l = Library(data: data, reader: LocalReader()); l.scope = "folder:" + root + "/Z"
+    same(l.count, 1); same(l.folderCopies, 0)       // still hidden, under the new name
+    l.findCopies(root + "/Z"); searched(l); l.scope = "folder:" + root + "/Z"; same(l.folderCopies, 1)      // looking for them brings the line back
+    l.scope = "duplicates"; l.keepAllCopies(find(l, "a.png"))
+    l.scope = "folder:" + root + "/C"; same(l.folderCopies, 1); l.scope = "folder:" + root + "/Z"; same(l.folderCopies, 0)
+}
+// Two paths to one file are not a copy
+do {
+    let root = folder("copies3").path, a = root + "/a.png", b = root + "/b.png"
+    bytes(a, png(60, 200_000), 5); bytes(b, png(60, 200_000), 5); bytes(root + "/real/c.png", png(60, 200_000), 5)
+    check(Copies.certain(a, b), "two files"); check(!Copies.certain(a, a) && !Copies.certain(a, root + "/none.png"), "one file")
+    try! fm.createSymbolicLink(atPath: root + "/again", withDestinationPath: root + "/real"); check(!Copies.certain(root + "/real/c.png", root + "/again/c.png"), "a link to the folder")
+    try! fm.linkItem(atPath: a, toPath: root + "/hard.png"); check(!Copies.certain(a, root + "/hard.png"), "a second name of the file")
+    let l = Library(data: folder("copies3data"), reader: LocalReader()); l.addFolder(URL(fileURLWithPath: root)); quiet(l); l.scope = "duplicates"; searched(l)
+    check(l.count > 0 && !(names(l).contains("hard.png") && names(l).contains("a.png")), "the search leaves the second path out: \(names(l))")
+    // One share connected at two places: BAMBOO_TWO_PATHS=<file there>|<the same file here>
+    if let two = ProcessInfo.processInfo.environment["BAMBOO_TWO_PATHS"]?.split(separator: "|").map(String.init), two.count == 2 {
+        check(fm.contentsEqual(atPath: two[0], andPath: two[1]) && !Copies.certain(two[0], two[1]), "two paths to one file"); print("two paths tried")
+    }
+}
+// They go to the Trash, one always stays, and what they had goes to it and back
+do {
+    let root = folder("copies4/pics").path, l = Library(data: folder("copies4/data"), reader: LocalReader())
+    for n in ["a.png", "In/a (1).png", "In/a (2).png"] { bytes(root + "/" + n, png(60, 200_000), 5) }
+    for n in ["b.png", "In/b (1).png"] { bytes(root + "/" + n, png(61, 3000), 5) }
+    picture(URL(fileURLWithPath: root + "/c.png"))
+    func there(_ n: String) -> Bool { fm.fileExists(atPath: root + "/" + n) }
+    var trashed: [Int] = [], failed: [String] = [], restored = 0
+    l.onNews = { switch $0 { case .trashed(let n, _): trashed.append(n); case .failed(let t): failed.append(t); case .restored: restored += 1; default: check(false, "\($0)") } }
+    l.addFolder(URL(fileURLWithPath: root)); searched(l)
+    let album = l.createAlbum("Kept", parent: 0), both = l.createAlbum("Both", parent: 0)
+    l.addToAlbum(album, find(l, "a (1).png")); l.addToAlbum(both, find(l, "a.png")); l.addToAlbum(both, find(l, "a (2).png")); l.star(find(l, "a (2).png"))
+    l.scope = "album:\(album)"; l.setCover(album, 0); let gone = l.picture(0)!.id
+    l.scope = "duplicates"; searched(l); let kept = l.picture(find(l, "a.png"))!.id
+    same(l.shownSpare, 3); l.trashCopies(); until { trashed.count == 1 }
+    same(trashed, [3]); check(there("a.png") && there("b.png") && there("c.png"), "one of each"); same(try! fm.contentsOfDirectory(atPath: root + "/In"), []); same(l.count, 0); same(l.spare, 0)
+    func inside(_ a: Int) -> [String] { l.scope = "album:\(a)"; return names(l).sorted() }
+    same(inside(album), ["a.png"]); same(inside(both), ["a.png"]); same(l.starredCount, 1); same(l.album(album)?.cover, kept)      // what the copies had
+    do { let again = Library(data: l.data, reader: LocalReader()); same(again.starredCount, 1); same(again.albumTree.map(\.count), [1, 1]); again.stop() }     // written down
+    l.undo(); until { restored == 1 }
+    same(l.total, 6); same(l.starredCount, 1); same(inside(album), ["a (1).png"]); same(inside(both), ["a (2).png", "a.png"]); same(l.album(album)?.cover, gone)       // each has its own again
+    // Everything selected: one of each still stays.
+    l.scope = "duplicates"; searched(l); same(l.count, 5); l.selectAll(); l.trash(); until { trashed.count == 2 }
+    same(trashed[1], 3); check(there("a.png") && there("b.png"), "one of each again"); l.undo(); until { restored == 2 }; searched(l)
+    // The proposed one itself can go; another one stays then.
+    l.trash(find(l, "b.png")); until { trashed.count == 3 }; check(!there("b.png") && there("In/b (1).png"), "the other one stays"); l.undo(); until { restored == 3 }; searched(l)
+    // Changed behind the back of the index, with the same size and time: only reading it again can tell.
+    same(l.shownSpare, 3); let path = root + "/In/a (1).png", time = try! fm.attributesOfItem(atPath: path)[.modificationDate]!
+    let h = FileHandle(forWritingAtPath: path)!; try! h.seek(toOffset: 150_000); h.write(Data([121])); try! h.close(); try! fm.setAttributes([.modificationDate: time], ofItemAtPath: path)
+    try! fm.removeItem(atPath: root + "/b.png")     // and here the one that should stay is gone
+    l.trashCopies(); until { trashed.count == 4 }
+    same(trashed[3], 1); same(failed.count, 1); check(there("In/a (1).png") && there("a.png") && there("In/b (1).png") && !there("In/a (2).png"), "what is not certain stays: \(failed)")
+    searched(l); l.undo(); until { restored == 4 }
+}
 // Every setting comes back from the disk
 do {
     var s = Library.Settings()
     s.mode = "film"; s.group = "day"; s.theme = "dark"; s.sort = "name"; s.ascending = true; s.gap = 1; s.tileSize = 2; s.rowSize = 3; s.glass = 0.1; s.wheel = "zoom"; s.viewerFilm = true
-    s.pictureSize = "fill"; s.autoLook = false; s.slides = false; s.panelWidth = 300; s.hiddenSections = ["x"]; s.subfolders = false; s.flipped = ["y"]; s.start = "last"; s.last = "starred"
+    s.pictureSize = "fill"; s.autoLook = false; s.slides = false; s.panelWidth = 300; s.hiddenSections = ["x"]; s.subfolders = false; s.flipped = ["y"]; s.start = "last"; s.last = "starred"; s.quietCopies = ["/z"]
     let plain = Mirror(reflecting: Library.Settings()).children.map { "\($0.value)" }
     for (n, c) in Mirror(reflecting: s).children.enumerated() { check("\(c.value)" != plain[n], "\(c.label!) is not tested here") }
     same(try! JSONDecoder().decode(Library.Settings.self, from: JSONEncoder().encode(s)), s)

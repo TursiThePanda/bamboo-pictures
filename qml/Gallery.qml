@@ -214,7 +214,10 @@ FocusScope {
                 readonly property var head: root.library.heading(which, root.library.revision)
                 visible: head.pos !== undefined && which !== sticky.which
                 x: Math.max(16, root.margin); y: head.pos ?? 0; height: 21; spacing: 10
-                Text { text: parent.head.title ?? ""; color: Theme.ink; font { pixelSize: 15; weight: Font.DemiBold } }
+                Text {
+                    text: parent.head.title ?? ""; color: Theme.ink; font { pixelSize: 15; weight: Font.DemiBold } elide: Text.ElideRight
+                    width: parent.which === 0 && copyLine.visible ? Math.min(implicitWidth, copyLine.x - parent.x - parent.children[1].width - 26) : implicitWidth
+                }
                 Text { anchors.baseline: parent.children[0].baseline; text: qsTr("%n pictures", "", parent.head.count ?? 0); color: Theme.dim; font.pixelSize: 12 }
             }
         }
@@ -226,6 +229,30 @@ FocusScope {
                 near: y + height > pane.contentY - 600 && y < pane.contentY + pane.height + 600
                 cursor: root.keys && root.activeFocus && root.card === index; target: root.overCard === index
                 onOpened: root.openCard(index); onMenu: root.placeMenu(card.key)
+            }
+        }
+        // Tells about copies in this folder that an earlier search found: beside the first title, or in a line of its own.
+        Rectangle {
+            id: copyLine
+            objectName: "folderCopies"
+            readonly property bool beside: root.library.grouped && root.library.headingCount > 0
+            readonly property real edge: Math.max(12, root.margin)
+            visible: root.library.folderCopies > 0
+            x: beside ? pane.width - edge - width : edge; y: beside ? root.library.heading(0, root.library.revision).pos - 9 : 10
+            width: beside ? Math.ceil(toldSize.advanceWidth) + 2 + lines.width + 10 : pane.width - 2 * edge
+            height: 38; radius: 10; color: beside ? "transparent" : Theme.veil(Theme.ink, 0.07)
+            Text {
+                id: told
+                anchors { left: parent.left; leftMargin: copyLine.beside ? 0 : 14; right: lines.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                text: copyLine.beside && pane.width < 800 ? qsTr("Duplicates") + ": " + root.library.folderCopies : qsTr("There are duplicates in this folder: %1").arg(root.library.folderCopies)
+                color: copyLine.beside ? Theme.dim : Theme.ink; elide: Text.ElideRight; font.pixelSize: 13
+            }
+            TextMetrics { id: toldSize; font: told.font; text: told.text }
+            Row {
+                id: lines
+                anchors { right: parent.right; rightMargin: copyLine.beside ? 0 : 5; verticalCenter: parent.verticalCenter } spacing: 6
+                TextButton { implicitHeight: copyLine.beside ? 24 : 28; text: qsTr("Show"); onClicked: root.library.findCopies(root.library.scope.slice(7)) }
+                TextButton { implicitHeight: copyLine.beside ? 24 : 28; text: qsTr("Hide for This Folder"); onClicked: root.library.hideCopies() }
             }
         }
         Item { Pool { from: pane.contentY; window: root.film ? 0 : pane.height; line: root.library.mode === "list" } }
@@ -347,9 +374,9 @@ FocusScope {
         component Line: Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 13 }
         Line {
             color: Theme.ink; font { pixelSize: 16; weight: Font.DemiBold }
-            text: root.library.problem !== "" ? qsTr("The library cannot be opened") : parent.fresh ? qsTr("Add a folder with pictures") : root.library.scanning && root.library.total === 0 ? qsTr("Reading pictures…") : parent.overview ? (root.library.search !== "" ? qsTr("No album has that name") : qsTr("No albums yet")) : root.library.search !== "" || root.library.filters > 0 ? qsTr("Nothing found") : root.library.scope.startsWith("album:") ? qsTr("This album is empty") : root.library.scope === "starred" ? qsTr("No starred pictures") : qsTr("No pictures here")
+            text: root.library.problem !== "" ? qsTr("The library cannot be opened") : parent.fresh ? qsTr("Add a folder with pictures") : root.library.scanning && root.library.total === 0 ? qsTr("Reading pictures…") : parent.overview ? (root.library.search !== "" ? qsTr("No album has that name") : qsTr("No albums yet")) : root.library.search !== "" || root.library.filters > 0 ? qsTr("Nothing found") : root.library.scope.startsWith("album:") ? qsTr("This album is empty") : root.library.scope === "starred" ? qsTr("No starred pictures") : root.library.copiesShown ? (root.library.copySearch ? qsTr("Looking for copies…") : qsTr("No duplicates")) : qsTr("No pictures here")
         }
-        Line { text: root.library.problem !== "" ? root.library.problem : parent.fresh ? qsTr("Pictures stay where they are. Bamboo Pictures only remembers them.") : parent.overview ? "" : root.library.scopeSmart ? qsTr("Nothing in the library fits the search of this album.") : root.library.filters > 0 ? qsTr("Filters are on. They are in the search field.") : root.library.search === "" && root.library.scope.startsWith("album:") ? qsTr("Select pictures and use Add to Album.") : root.library.search === "" && root.library.scope.startsWith("folder:") && !root.library.subfolders ? qsTr("Pictures in its subfolders are left out. Include subfolders is in the menu Sort and group.") : "" ; visible: text !== "" }
+        Line { text: root.library.problem !== "" ? root.library.problem : parent.fresh ? qsTr("Pictures stay where they are. Bamboo Pictures only remembers them.") : parent.overview ? "" : root.library.scopeSmart ? qsTr("Nothing in the library fits the search of this album.") : root.library.filters > 0 ? qsTr("Filters are on. They are in the search field.") : root.library.search === "" && root.library.scope.startsWith("album:") ? qsTr("Select pictures and use Add to Album.") : root.library.search === "" && root.library.scope.startsWith("folder:") && !root.library.subfolders ? qsTr("Pictures in its subfolders are left out. Include subfolders is in the menu Sort and group.") : root.library.search === "" && root.library.copiesShown && !root.library.copySearch ? qsTr("Every picture is in the library only once.") : "" ; visible: text !== "" }
         TextButton { anchors.horizontalCenter: parent.horizontalCenter; visible: parent.fresh && root.library.problem === ""; text: qsTr("Add Folder…"); main: true; onClicked: root.askFolder() }
         TextButton { anchors.horizontalCenter: parent.horizontalCenter; visible: parent.overview && !parent.fresh && root.library.search === "" && root.library.problem === ""; text: qsTr("New Album…"); onClicked: root.newAlbum() }
     }

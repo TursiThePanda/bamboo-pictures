@@ -1,9 +1,11 @@
 #include "Grouping.h"
+#include "Copies.h"
 #include "Library.h"
 #include <utility>
 #include "Metadata.h"
 #include "Thumbnails.h"
 #include "Words.h"
+#include <QBuffer>
 #include <QClipboard>
 #include <QDateTime>
 #include <QDirIterator>
@@ -20,6 +22,9 @@
 #include <QTest>
 #include <QTimeZone>
 #include <exiv2/exiv2.hpp>
+#ifndef Q_OS_WIN
+#include <unistd.h>
+#endif
 
 static qint64 ms(int y, int m, int d, int h = 12) { return QDateTime(QDate(y, m, d), QTime(h, 5), QTimeZone::UTC).toMSecsSinceEpoch(); }
 
@@ -73,7 +78,7 @@ private slots:
                     if (k != "Bamboo Pictures") (k.contains("%n") ? plurals : texts) << k;
                 }
             }
-        QVERIFY2(files > 40 && texts.size() > 180 && plurals.size() == 11, qPrintable(QString("%1 %2 %3").arg(files).arg(texts.size()).arg(plurals.size())));
+        QVERIFY2(files > 40 && texts.size() > 180 && plurals.size() == 12, qPrintable(QString("%1 %2 %3").arg(files).arg(texts.size()).arg(plurals.size())));
         for (const QString &code : Words::codes()) {
             QFile f(":/i18n/" + code + ".json");
             QVERIFY(f.open(QIODevice::ReadOnly));
@@ -574,6 +579,258 @@ private slots:
         l.undo();
         QTRY_COMPARE(failed.size(), 1);
         QCOMPARE(QImage(root + "/b.png").width(), 10);
+    }
+
+    // ---- copies
+
+    static void bytes(const QString &path, const QByteArray &what, qint64 age = 0)
+    {
+        QDir().mkpath(QFileInfo(path).path());
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadWrite | QIODevice::Truncate) && f.write(what) == what.size() && f.flush());
+        QVERIFY(f.setFileTime(QDateTime::currentDateTime().addDays(-age), QFileDevice::FileModificationTime));
+    }
+    static QByteArray png(int w, QColor c, qsizetype size) // with something behind the picture, to choose its size
+    {
+        QImage i(w, 40, QImage::Format_RGB32);
+        i.fill(c);
+        QByteArray out;
+        QBuffer b(&out);
+        b.open(QIODevice::WriteOnly);
+        i.save(&b, "PNG");
+        return out.leftJustified(size, 'x');
+    }
+    static void searched(Library &l) { settle(l); QTRY_VERIFY_WITH_TIMEOUT(!l.copySearch() && !l.comparing(), 20000); }
+    static QString state(Library &l, const QString &name) { const int i = find(l, name); return i < 0 ? QStringLiteral("none") : l.info(i).value("copy").toString(); }
+
+    void copiesAreFound()
+    {
+        QTemporaryDir pics, data;
+        const QString root = QDir(pics.path()).canonicalPath();
+        const QByteArray one = png(60, Qt::red, 300000);
+        QByteArray end = one, begin = one;
+        end[end.size() - 1] = 'y'; // the same size and the same beginning
+        begin[begin.size() / 100] = 'y';
+        bytes(root + "/A/one.png", one, 5);
+        bytes(root + "/B/one (1).png", one, 9); // older, but its name says what it is
+        bytes(root + "/B/other.png", one, 3);
+        bytes(root + "/end.png", end, 5);
+        bytes(root + "/begin.png", begin, 5);
+        bytes(root + "/small.png", png(50, Qt::blue, 4000), 2);
+        bytes(root + "/small copy.png", png(50, Qt::blue, 4000), 2);
+        QVERIFY(QFile::link(root + "/end.png", root + "/link.png"));
+        {
+            Library l(data.path());
+            l.addFolder(QUrl::fromLocalFile(root));
+            searched(l);
+            QCOMPARE(l.spare(), 0); // nothing is read before anybody asks
+            l.setScope("duplicates");
+            searched(l);
+            QCOMPARE(l.spare(), 3);
+            QCOMPARE(l.count(), 5);
+            QCOMPARE(l.headingCount(), 2);
+            QCOMPARE(state(l, "one.png"), "stays");
+            QCOMPARE(state(l, "one (1).png"), "goes");
+            QCOMPARE(state(l, "other.png"), "goes");
+            QCOMPARE(state(l, "small.png"), "stays");
+            QCOMPARE(state(l, "end.png"), "none");
+            QCOMPARE(l.heading(0).value("pos").toDouble() < l.rect(0).y(), true);
+            l.setSearch("other"); // a search shows the whole group, not a copy without the one that stays
+            QCOMPARE(l.count(), 3);
+            QCOMPARE(l.shownSpare(), 2);
+            l.setSearch({});
+            l.keepCopy(find(l, "other.png"));
+            QCOMPARE(state(l, "other.png"), "stays");
+            QCOMPARE(state(l, "one.png"), "goes");
+            l.keepAllCopies(find(l, "small.png"));
+            QCOMPARE(state(l, "small copy.png"), "stays");
+            QCOMPARE(l.spare(), 2);
+            l.setSort("name");
+            QCOMPARE(l.info(l.count() - 1).value("name").toString().startsWith("small"), true); // those that stay whole are at the end
+        }
+        Library l(data.path()); // remembered, without reading again
+        QCOMPARE(l.spare(), 2);
+        l.setScope("duplicates");
+        QCOMPARE(state(l, "other.png"), "stays");
+        searched(l);
+        bytes(root + "/B/other.png", png(60, Qt::green, 300000), 1); // changed: not a copy any more
+        l.rescan();
+        searched(l);
+        QCOMPARE(state(l, "other.png"), "none");
+        QCOMPARE(l.spare(), 1);
+        QCOMPARE(state(l, "one.png"), "stays");
+    }
+
+    void copiesOfAFolder()
+    {
+        QTemporaryDir pics, data;
+        const QString root = QDir(pics.path()).canonicalPath();
+        for (const char *n : {"A/a.png", "B/a.png"}) bytes(root + "/" + n, png(60, Qt::red, 200000), 5);
+        for (const char *n : {"B/b.png", "C/b.png"}) bytes(root + "/" + n, png(60, Qt::blue, 210000), 5);
+        const QString a = "folder:" + root + "/A", b = "folder:" + root + "/B", c = "folder:" + root + "/C";
+        {
+            Library l(data.path());
+            l.addFolder(QUrl::fromLocalFile(root));
+            settle(l);
+            l.setScope(a);
+            QCOMPARE(l.folderCopies(), 0);
+            const double top = l.rect(0).y();
+            l.findCopies(root + "/A");
+            searched(l);
+            QCOMPARE(l.scope(), "duplicates:" + root + "/A");
+            QCOMPARE(l.count(), 2); // also the one that lies elsewhere
+            QCOMPARE(l.spare(), 1); // nothing else was read
+            l.setScope(a);
+            QCOMPARE(l.folderCopies(), 1);
+            QVERIFY(l.rect(0).y() > top && l.rect(0).y() >= 58);
+            l.setGroup("folder");
+            const double titled = l.rect(0).y();
+            l.hideCopies();
+            QCOMPARE(l.rect(0).y(), titled); // beside a title it takes no room
+            l.findCopies(root + "/A");
+            searched(l);
+            l.setScope(a);
+            l.setGroup("none");
+            QCOMPARE(l.folderCopies(), 1);
+            l.hideCopies();
+            QCOMPARE(l.folderCopies(), 0);
+            QCOMPARE(l.rect(0).y(), top);
+            l.setScope(b);
+            QCOMPARE(l.folderCopies(), 1); // hidden only there
+            l.findCopies();
+            searched(l);
+            QCOMPARE(l.spare(), 2);
+            l.setScope("folder:" + root);
+            QCOMPARE(l.folderCopies(), 2);
+            QSignalSpy renamed(&l, &Library::folderRenamed);
+            l.renameFolder(root + "/A", "Z");
+            QTRY_COMPARE(renamed.size(), 1);
+            settle(l);
+        }
+        Library l(data.path());
+        l.setScope("folder:" + root + "/Z");
+        QCOMPARE(l.count(), 1);
+        QCOMPARE(l.folderCopies(), 0); // still hidden, under the new name
+        l.findCopies(root + "/Z"); // looking for them brings the line back
+        searched(l);
+        l.setScope("folder:" + root + "/Z");
+        QCOMPARE(l.folderCopies(), 1);
+        l.setScope("duplicates");
+        l.keepAllCopies(find(l, "a.png"));
+        l.setScope(c);
+        QCOMPARE(l.folderCopies(), 1);
+        l.setScope("folder:" + root + "/Z");
+        QCOMPARE(l.folderCopies(), 0);
+    }
+
+    void onePathIsNotACopy()
+    {
+        QTemporaryDir pics;
+        const QString root = QDir(pics.path()).canonicalPath();
+        bytes(root + "/a.png", png(60, Qt::red, 200000), 5);
+        bytes(root + "/b.png", png(60, Qt::red, 200000), 5);
+        QVERIFY(Copies::certain(root + "/a.png", root + "/b.png"));
+        QVERIFY(!Copies::certain(root + "/a.png", root + "/a.png"));
+        QVERIFY(!Copies::certain(root + "/a.png", root + "/none.png"));
+#ifndef Q_OS_WIN
+        QVERIFY(QDir().mkpath(root + "/real") && QFile::link(root + "/real", root + "/again"));
+        bytes(root + "/real/c.png", png(60, Qt::red, 200000), 5);
+        QVERIFY(!Copies::certain(root + "/real/c.png", root + "/again/c.png"));
+        QVERIFY(!link((root + "/a.png").toUtf8(), (root + "/hard.png").toUtf8()));
+        QVERIFY(!Copies::certain(root + "/a.png", root + "/hard.png"));
+        QTemporaryDir data; // the search leaves the second path out too
+        Library l(data.path());
+        l.addFolder(QUrl::fromLocalFile(root));
+        settle(l);
+        l.setScope("duplicates");
+        searched(l);
+        for (int i = 0; i < l.count(); ++i) QVERIFY(!(find(l, "hard.png") >= 0 && find(l, "a.png") >= 0));
+#endif
+        // One share connected at two places: BAMBOO_TWO_PATHS=<file there>|<the same file here>
+        if (const QStringList two = qEnvironmentVariable("BAMBOO_TWO_PATHS").split('|'); two.size() == 2) {
+            QVERIFY(text(two[0]).size() > 0 && text(two[0]) == text(two[1]));
+            QVERIFY(!Copies::certain(two[0], two[1]));
+            qInfo("two paths to one file are told apart from a copy");
+        }
+    }
+
+    void copiesGo()
+    {
+        QTemporaryDir pics(QDir::homePath() + "/.bamboo-test-XXXXXX"), data;
+        const QString root = QDir(pics.path()).absolutePath();
+        for (const char *n : {"a.png", "In/a (1).png", "In/a (2).png"}) bytes(root + "/" + n, png(60, Qt::red, 200000), 5);
+        for (const char *n : {"b.png", "In/b (1).png"}) bytes(root + "/" + n, png(60, Qt::blue, 3000), 5);
+        picture(root + "/c.png");
+        Library l(data.path());
+        QSignalSpy trashed(&l, &Library::trashed), failed(&l, &Library::failed), restored(&l, &Library::restored);
+        l.addFolder(QUrl::fromLocalFile(root));
+        settle(l);
+        const int album = l.createAlbum("Kept", 0), both = l.createAlbum("Both", 0);
+        l.addToAlbum(album, find(l, "a (1).png"));
+        l.addToAlbum(both, find(l, "a.png"));
+        l.addToAlbum(both, find(l, "a (2).png"));
+        l.star(find(l, "a (2).png"));
+        l.setScope(QStringLiteral("album:%1").arg(album));
+        l.setCover(album, 0);
+        l.setScope("duplicates");
+        searched(l);
+        const int kept = l.info(find(l, "a.png")).value("id").toInt(), gone = l.info(find(l, "a (1).png")).value("id").toInt();
+        QCOMPARE(l.shownSpare(), 3);
+        l.trashCopies();
+        QTRY_COMPARE(trashed.size(), 1);
+        QCOMPARE(trashed[0][0].toInt(), 3);
+        QVERIFY(QFile::exists(root + "/a.png") && QFile::exists(root + "/b.png") && QFile::exists(root + "/c.png"));
+        QVERIFY(QDir(root + "/In").entryList(QDir::Files).isEmpty());
+        QCOMPARE(l.count(), 0);
+        QCOMPARE(l.spare(), 0);
+        const auto in = [&](int a) { l.setScope(QStringLiteral("album:%1").arg(a)); QSet<QString> s; for (int i = 0; i < l.count(); ++i) s << l.info(i).value("name").toString(); return s; };
+        QCOMPARE(in(album), QSet<QString>{"a.png"}); // what the copies had
+        QCOMPARE(in(both), QSet<QString>{"a.png"});
+        QCOMPARE(l.starredCount(), 1);
+        QCOMPARE(l.place(QStringLiteral("album:%1").arg(album)).value("cover").toInt(), kept);
+        { Library again(data.path()); QCOMPARE(again.starredCount(), 1); QCOMPARE(again.albumTree()[1].toMap()["count"].toInt(), 1); } // written down
+        l.undo();
+        QTRY_COMPARE(restored.size(), 1);
+        QCOMPARE(l.total(), 6);
+        QCOMPARE(l.starredCount(), 1);
+        QCOMPARE(in(album), QSet<QString>{"a (1).png"}); // and each has its own again
+        QCOMPARE(in(both), (QSet<QString>{"a.png", "a (2).png"}));
+        QCOMPARE(l.place(QStringLiteral("album:%1").arg(album)).value("cover").toInt(), gone);
+
+        // Everything selected: one of each still stays.
+        l.setScope("duplicates");
+        searched(l);
+        QCOMPARE(l.count(), 5);
+        l.selectAll();
+        l.trash();
+        QTRY_COMPARE(trashed.size(), 2);
+        QCOMPARE(trashed[1][0].toInt(), 3);
+        QVERIFY(QFile::exists(root + "/a.png") && QFile::exists(root + "/b.png"));
+        l.undo();
+        QTRY_COMPARE(restored.size(), 2);
+        // The proposed one itself can go; another one stays then.
+        searched(l);
+        l.trash(find(l, "b.png"));
+        QTRY_COMPARE(trashed.size(), 3);
+        QVERIFY(!QFile::exists(root + "/b.png") && QFile::exists(root + "/In/b (1).png"));
+        l.undo();
+        QTRY_COMPARE(restored.size(), 3);
+
+        // Changed behind the back of the index, with the same size and time: only reading it again can tell.
+        searched(l);
+        QCOMPARE(l.shownSpare(), 3);
+        const QString path = root + "/In/a (1).png";
+        QByteArray other = png(60, Qt::red, 200000);
+        other[150000] = 'y';
+        const QDateTime time = QFileInfo(path).lastModified();
+        { QFile f(path); QVERIFY(f.open(QIODevice::ReadWrite) && f.write(other) == other.size() && f.flush() && f.setFileTime(time, QFileDevice::FileModificationTime)); }
+        QVERIFY(QFile::remove(root + "/b.png")); // and here the one that should stay is gone
+        l.trashCopies();
+        QTRY_COMPARE(trashed.size(), 4);
+        QCOMPARE(trashed[3][0].toInt(), 1);
+        QCOMPARE(failed.size(), 1);
+        QVERIFY2(QFile::exists(path) && QFile::exists(root + "/a.png") && QFile::exists(root + "/In/b (1).png") && !QFile::exists(root + "/In/a (2).png"), qPrintable(failed[0][0].toString()));
+        searched(l);
     }
 
     // ---- what must never be lost

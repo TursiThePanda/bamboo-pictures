@@ -6,6 +6,16 @@
 
 **Odebrat z tohoto alba** se souboru nedotkne.
 
+## Hledání duplicit
+
+Klikněte na složku pravým tlačítkem a zvolte **Najít duplicity**, nebo pro celou knihovnu otevřete **Duplicity** v levém panelu. Aplikace najde soubory s přesně stejným obsahem, ať se jmenují jakkoli. Podobné obrázky nehledá.
+
+- Stejné obrázky stojí u sebe. Ten s označením **Zůstane** se ponechá, ztlumené jsou navržené k odstranění. Přednost má název bez přídavku jako „(1)“ a pak starší soubor.
+- Pravým tlačítkem na obrázku můžete zvolit **Ponechat tuto** nebo **Ponechat všechny kopie**. Aplikace si to pamatuje.
+- **Přesunout kopie do koše…** se nejdřív zeptá. Každý soubor se ještě jednou porovná, z každé skupiny vždy jeden zůstane a dostane hvězdičky a alba svých kopií. Vrátit zpět obnoví všechno.
+
+Po hledání na duplicity upozorní i samotná složka nad svými obrázky. **Skrýt pro tuto složku** upozornění vypne, nové hledání ve složce ho zase zapne.
+
 ## Kopírování a přetahování
 
 - Kopírovat dá soubory do schránky. Vložíte je do složky, e-mailu nebo chatu.
