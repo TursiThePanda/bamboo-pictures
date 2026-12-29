@@ -31,8 +31,8 @@ of Bamboo Files, not a replacement for its picture viewer.
 - Several pictures at once: rotate, and resize by percent.
 - Grouping by date (hour, day, week, month, year) or by folder.
 - Default view: tiles laid out by each picture's shape, with a thin gap. Other views can be chosen.
-- Icon: a picture in a bamboo frame. On Windows and Linux only the frame on a transparent background; the rounded
-  tile behind it is for macOS alone.
+- Icon: a mosaic of photos with one large picture (sun and mountains) and a sprout, on an orange rounded tile on all three
+  systems (David, 2026-12-29; before that a picture in a bamboo frame, with a tile only on the Mac).
 - Colours and font follow the system: the KDE colour scheme, the Windows accent colour, the macOS appearance.
   The bamboo green stays only in the icon; the fixed greens and greys of the mock-up are not used.
 - Pointing at a picture shows its file name and path.
@@ -262,9 +262,13 @@ and so can the phone helper built on libmtp. On a Mac the app will not look full
 
 ## Look
 
-Icon: a picture in a bamboo frame (David, 2026-12-28), with the sprout, shades and background of the Bamboo
-Files icon. Drafts, light and dark: icon-drafts/. The final Mac icon should be a layered .icon like the one of
-Bamboo Files.
+Icon (David, 2026-12-29): a mosaic of photos cut like bamboo stalks, with one large picture (sun and mountains) and a
+sprout, a pair with the icon of Bamboo Files: the same outline, gaps and sprout. The large picture and the shades keep
+the two apart in the clear and tinted styles of macOS too, where colours are lost. Mac: #FFFFFF, #FFE6D3 and #FFC9A3
+on orange #E8641B; dark mode #FFD29A, #F58A2E and #D9540F on black #161616; sprout #A8E063, layered in
+mac/AppIcon.icon. Windows and Linux: the same colours on a flat orange tile, in the .ico up to 24 px without the sun
+and with wider gaps. Rejected there: the drawing in orange without a tile (looks like a pumpkin) and in green (too
+dark on a dark taskbar, too close to Bamboo Files). The first icon, a picture in a bamboo frame, is in icon-drafts/.
 
 Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (private to David).
 
