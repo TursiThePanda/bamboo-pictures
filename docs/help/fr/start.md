@@ -11,7 +11,7 @@ L’app retient seulement où sont les images. Elle ne les copie pas, ne les dé
 - **Albums** : vos propres collections. Un clic sur le mot Albums les montre tous.
 - **Dossiers** : les dossiers ajoutés. La flèche montre ceux qu’ils contiennent.
 
-L’œil barré à côté d’Albums ou de Dossiers masque toute la section. Elle se trouve alors tout en bas sous **Masqué** ; un clic la fait revenir.
+L’œil barré à côté d’Albums ou de Dossiers masque toute la section. Elle se trouve alors tout en bas sous **Masqué** ; un clic la fait revenir. Un seul album ou un seul dossier se masque depuis son menu. Ses images restent dans Toutes les images.
 
 Faites glisser le bord droit du panneau pour l’élargir ou le rétrécir. Un double-clic sur le bord rétablit la largeur habituelle.
 

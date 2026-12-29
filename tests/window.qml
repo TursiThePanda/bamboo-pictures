@@ -62,6 +62,11 @@ TestCase {
         mouseClick(app.contentItem, 300, 400); wait(500); check(view.bare && view.room === app.width, "a click hides the details too"); mouseClick(app.contentItem, 300, 400); wait(500); check(view.room < app.width, "and brings them back")
         mouseClick(app.contentItem, 300, 400, Qt.RightButton); wait(250); shot("viewer-menu"); const starred = lib.starredCount; press("Add or Remove Star"); wait(200)
         check(lib.starredCount !== starred && view.active && !view.bare, "the menu of the open picture gives or takes the star"); key(Qt.Key_S)
+        const size0 = lib.pictureSize; lib.pictureSize = "fill"; view.zoomAt(4, 600, 400); wait(500)
+        const under = () => { const g = grabImage(app.contentItem), out = []; for (let x = -150; x <= 150; x += 10) for (const y of [27, 64]) { const c = g.pixel(Math.round(view.room / 2) + x, app.height - y); out.push(c.r + c.g + c.b) } return out }
+        const withBar = under(); view.bare = true; wait(400); const noBar = under(); view.bare = false; wait(400)
+        check(noBar.some(v => v > 0.5) && withBar.filter((v, i) => Math.abs(v - noBar[i]) > 0.1).length > 20, "the controls lie over a large picture: " + withBar.filter((v, i) => Math.abs(v - noBar[i]) > 0.1).length + " of " + noBar.length)
+        lib.pictureSize = size0; view.goHome(); wait(300)
         key(Qt.Key_F); wait(900); shot("viewer-film")
         const row = named(app.contentItem, "viewerStrip"), at = view.index; check(lib.viewerFilm && view.tall === app.height - 96 && row.count === lib.count, "F shows the film strip under the picture")
         const other = row.itemAtIndex(at + 1); mouseClick(other, other.width / 2, 30); wait(400); check(view.index === at + 1 && row.currentIndex === at + 1, "a click in it opens that picture"); key(Qt.Key_Left)
@@ -107,9 +112,16 @@ TestCase {
         app.gallery.resizeTiles(2.5, 400, 200); wait(400); shot("list-large"); check(lib.rect(1).height > low * 2 && lib.tileSize === 1, "pinch makes the rows of the list larger: " + low + " " + lib.rect(1).height)
         lib.rowSize = 1; wait(200); const pane = named(app.gallery, "pane"); pane.contentY = 0
         for (let n = 0; n < 3; ++n) { mouseWheel(app.contentItem, 700, 400, 0, -120); wait(230) }
-        check(near(pane.contentY, 0.6 * pane.height), "three slow notches go three fifths of the window: " + pane.contentY + " of " + pane.height); pane.contentY = 0
+        check(near(pane.contentY, pane.height), "three slow notches go one window: " + pane.contentY + " of " + pane.height); pane.contentY = 0
         for (let n = 0; n < 6; ++n) { mouseWheel(app.contentItem, 700, 400, 0, -120); wait(20) }
-        wait(250); check(pane.contentY > 1.5 * pane.height, "six fast ones much further: " + pane.contentY); pane.contentY = 0
+        wait(250); const one = Math.min(pane.contentY, pane.contentHeight - pane.height); check(one > 3 * pane.height || pane.atYEnd, "six fast ones much further: " + one / pane.height); pane.contentY = 0
+        // On a long list: strokes of six notches with a pause between them, as a finger turns the wheel
+        pane.contentHeight = 500 * pane.height; const far = []
+        wait(750); for (let s = 0; s < 4; ++s) { const from = pane.contentY; for (let n = 0; n < 6; ++n) { mouseWheel(app.contentItem, 700, 400, 0, -120); wait(20) } wait(250); far.push((pane.contentY - from) / pane.height) }
+        check(far[1] > 1.5 * far[0] && far[3] > far[1] && far[0] + far[1] + far[2] + far[3] > 40, "strokes go on faster: " + far.map(f => f.toFixed(1)))
+        const slow0 = pane.contentY; for (let n = 0; n < 3; ++n) { wait(230); mouseWheel(app.contentItem, 700, 400, 0, -120) } wait(250); check(near(pane.contentY - slow0, pane.height), "slow notches are exact at once: " + (pane.contentY - slow0) / pane.height)
+        wait(750); const fine0 = pane.contentY; for (let n = 0; n < 24; ++n) { mouseWheel(app.contentItem, 700, 400, 0, -15); wait(25) } wait(250); check(Math.abs((pane.contentY - fine0) / pane.height - 1) < 0.35, "a wheel with fine steps goes as far: " + (pane.contentY - fine0) / pane.height)
+        wait(750); mouseWheel(app.contentItem, 700, 400, 0, 120); wait(250); check(app.gallery.wheel.boost === 1, "turning back starts slowly"); pane.contentHeight = Qt.binding(() => Math.max(pane.height, lib.length)); pane.contentY = 0; wait(100)
         lib.mode = "tiles"; wait(200)
         lib.scope = "folder:" + lib.roots[0]; wait(200); const deep = lib.count, order = named(app.sidebar, "order"), rowCount = lib.folderRows[0].count
         mouseClick(order, 16, 16); wait(300); shot("order"); pick("Include subfolders")
@@ -128,6 +140,8 @@ TestCase {
         const eye = part("albumsHeader"); check(!part("hiddenHeader").visible, "nothing is hidden"); hit(named(eye, "hide")); check(!eye.visible && part("hiddenHeader").visible && part("hidden-albums") !== null && lib.hiddenSections.join() === "albums", "the eye hides the albums")
         hit(named(part("foldersHeader"), "hide")); check(lib.hiddenSections.join() === "albums,folders" && !part("foldersHeader").visible, "and the folders"); shot("panel-hidden")
         hit(part("hidden-folders")); check(part("foldersHeader").visible && lib.hiddenSections.join() === "albums", "a click brings them back")
+        const k1 = lib.folderRows[0].key; app.sidebar.placeMenu(k1); wait(250); press("Hide"); wait(150)
+        check(!lib.folderRows.some(r => r.key === k1) && part("hidden-" + k1) !== null && lib.count > 0, "one folder can be hidden, its pictures stay"); shot("folder-hidden"); hit(part("hidden-" + k1)); check(lib.folderRows[0].key === k1, "and comes back")
         app.sidebar.newAlbum(0); wait(100); check(eye.visible && !part("hiddenHeader").visible, "a new album brings the albums back"); app.sidebar.endNaming(false, ""); wait(100)
         const helpIcon = part("helpButton"), gearRow = part("settingsRow"), a1 = helpIcon.mapToItem(app.contentItem, 0, 0), b1 = gearRow.mapToItem(app.contentItem, 0, 0)
         check(a1.y === b1.y && helpIcon.height === gearRow.height && a1.x >= b1.x + gearRow.width && a1.x + helpIcon.width <= app.panel, "help is an icon beside Settings")
@@ -140,6 +154,7 @@ TestCase {
         mouseDoubleClickSequence(app.contentItem, app.panel, 500); wait(150); check(app.panel === 232, "a double click brings the usual width back: " + app.panel)
         wait(200)
         const narrow = named(app.sidebar, "filters"); mouseClick(narrow, 12, 12); wait(300); shot("filters-empty")
+        const lastX = n => { const f = named(app.Overlay.overlay, "filter-" + n); return f.mapToItem(app.contentItem, f.width, 0).x }; check(["maxSize", "maxMp", "to", "camera", "shape"].every(n => lastX(n) === lastX("kind")), "the fields end at one edge")
         for (const k of [Qt.Key_2, Qt.Key_0, Qt.Key_2]) keyClick(k)
         wait(100); check(lib.filters === 0 && lib.wrongFilters.length === 1 && lib.count === lib.total, "half a date is marked and hides nothing"); shot("filters-wrong")
         lib.filter = { shape: "portrait" }; wait(100); const upright = lib.count; check(upright > 0 && upright < lib.total && lib.filters === 1, "only portraits: " + upright)
@@ -205,7 +220,9 @@ TestCase {
         g.forceActiveFocus(); key(Qt.Key_Right); check(g.card === 0, "arrows go to the albums"); key(Qt.Key_Right); wait(150); shot("albums-cursor"); const at = lib.cards[g.card].key; key(Qt.Key_Return); check(lib.scope === at, "Return opens the album")
         lib.scope = "albums"; lib.mode = "film"; wait(100); check(!g.film && pane.visible && lib.cards.length === 4, "also in the film strip"); lib.mode = "tiles"; wait(100)
         const p = mid("Mountains"); mouseClick(app.contentItem, p.x, p.y, Qt.RightButton); wait(250); shot("album-menu"); press("Add Star"); check(lib.place("album:" + a).starred, "a star for an album")
-        app.sidebar.placeMenu(lib.folderRows[0].key); wait(250); shot("folder-menu"); press("Scan Folder"); for (let n = 0; n < 100 && (lib.scanning || !app.note.visible); ++n) wait(50)
+        app.sidebar.placeMenu(lib.folderRows[0].key); wait(250); shot("folder-menu")
+        const bare = m => { const out = []; const f = i => { if (i.glyph !== undefined && i.inset !== undefined && i.visible && !i.glyph) out.push(i.text); for (const c of i.children ?? []) f(c) }; f(m); return out }
+        check(bare(app.Overlay.overlay).length === 0, "every row of the menu has an icon: " + bare(app.Overlay.overlay)); press("Scan Folder"); for (let n = 0; n < 100 && (lib.scanning || !app.note.visible); ++n) wait(50)
         check(app.note.text.startsWith("No new pictures in"), "one folder is scanned: " + app.note.text); wait(200)
         // What the system calls while pictures are dragged
         app.held = lib.dragIds(-1); lib.scope = "album:" + made[1]; app.held = [id(1), id(2)]; lib.scope = "albums"; wait(100)
@@ -229,7 +246,7 @@ TestCase {
     }
     // Going through pictures: at no moment is the window empty or a picture drawn into the frame of another one.
     function flicker(lib, view) {
-        const seen = () => { const out = []; const f = i => { for (const c of i.children ?? []) { if (c.visible && c.held !== undefined && c.wanted !== undefined && c.ready) out.push(c) } }; f(view); return out }
+        const seen = () => { const out = []; const f = i => { for (const c of i.children ?? []) { if (c.visible && c.held !== undefined && c.wanted !== undefined && c.ready) out.push(c) } }; f(named(view, "reel")); return out }
         const good = i => lib.info(i).readable !== false
         const empty = [], wrong = [], look = what => { const s = seen(); if (!s.length) empty.push(what); for (const p of s) if (p.sharp && p.held !== p.source) wrong.push(what) }
         const both = what => { const s = seen(); if (s.length !== 2 || Math.abs(Math.abs(s[0].x + s[0].width / 2 - s[1].x - s[1].width / 2) - view.pitch) > 2) wrong.push("not side by side " + what + " " + s.length) }

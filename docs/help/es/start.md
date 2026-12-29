@@ -11,7 +11,7 @@ La app solo recuerda dónde están las imágenes. No las copia, ni las mueve, ni
 - **Álbumes** son sus propias colecciones. Un clic en la palabra Álbumes los muestra todos.
 - **Carpetas** son las que añadió. La flecha muestra las que hay dentro.
 
-El ojo tachado junto a Álbumes o Carpetas oculta toda la sección. Queda abajo del todo, en **Oculto**; un clic la devuelve.
+El ojo tachado junto a Álbumes o Carpetas oculta toda la sección. Queda abajo del todo, en **Oculto**; un clic la devuelve. Un solo álbum o una sola carpeta se oculta desde su menú. Sus imágenes siguen en Todas las imágenes.
 
 Arrastre el borde derecho del panel para hacerlo más ancho o más estrecho. Un doble clic en el borde devuelve el ancho habitual.
 

@@ -11,7 +11,7 @@ Aplikace si jen pamatuje, kde obrázky jsou. Nekopíruje je, nepřesouvá ani ne
 - **Alba** jsou vaše vlastní sbírky. Kliknutím na slovo Alba je zobrazíte všechna.
 - **Složky** jsou ty, které jste přidali. Šipka ukáže složky uvnitř.
 
-Přeškrtnuté oko vedle slova Alba nebo Složky celou část skryje. Najdete ji úplně dole pod **Skryté** a kliknutím ji vrátíte.
+Přeškrtnuté oko vedle slova Alba nebo Složky celou část skryje. Najdete ji úplně dole pod **Skryté** a kliknutím ji vrátíte. Jedno album nebo jednu složku skryjete v její nabídce. Obrázky z ní zůstanou ve Všech obrázcích.
 
 Tažením za pravý okraj panel rozšíříte nebo zúžíte. Dvojklik na okraj vrátí obvyklou šířku.
 

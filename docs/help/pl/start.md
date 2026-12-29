@@ -11,7 +11,7 @@ Aplikacja tylko pamięta, gdzie są obrazy. Nie kopiuje ich, nie przenosi ani ni
 - **Albumy** to własne zbiory. Kliknięcie słowa Albumy pokazuje je wszystkie.
 - **Foldery** to dodane foldery. Strzałka pokazuje foldery w środku.
 
-Przekreślone oko obok słowa Albumy lub Foldery ukrywa całą sekcję. Jest wtedy na samym dole w **Ukryte**; kliknięcie ją przywraca.
+Przekreślone oko obok słowa Albumy lub Foldery ukrywa całą sekcję. Jest wtedy na samym dole w **Ukryte**; kliknięcie ją przywraca. Pojedynczy album lub folder można ukryć w jego menu. Obrazy pozostają we Wszystkich obrazach.
 
 Przeciągnij prawą krawędź panelu, aby go poszerzyć lub zwęzić. Dwukrotne kliknięcie krawędzi przywraca zwykłą szerokość.
 

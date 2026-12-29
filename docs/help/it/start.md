@@ -11,7 +11,7 @@ L’app ricorda soltanto dove sono le immagini. Non le copia, non le sposta e no
 - **Album** sono le tue raccolte. Un clic sulla parola Album le mostra tutte.
 - **Cartelle** sono quelle che hai aggiunto. La freccia mostra le cartelle all’interno.
 
-L’occhio barrato accanto ad Album o Cartelle nasconde l’intera sezione. La trovi in fondo sotto **Nascosti**; un clic la riporta.
+L’occhio barrato accanto ad Album o Cartelle nasconde l’intera sezione. La trovi in fondo sotto **Nascosti**; un clic la riporta. Un singolo album o una singola cartella si nasconde dal suo menu. Le immagini restano in Tutte le immagini.
 
 Trascina il bordo destro del pannello per allargarlo o restringerlo. Un doppio clic sul bordo ripristina la larghezza abituale.
 

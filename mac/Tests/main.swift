@@ -210,6 +210,10 @@ do {
             try! f.removeItem(atPath: root + "/Deep/other.jpg"); try! f.removeItem(atPath: root + "/Twin"); l.scanFolder(root + "/Twin"); until { said.count == 4 }
             same(said[3], .scanned("Twin", 0, false)); check(has("second.jpg"), "a folder that cannot be read stays as it was")
             l.onNews = old2; l.setAutoLook(true); l.rescan(); until { l.total == n }; l.setGroup(.none); l.scope = old
+            let nested = l.albumTree.first { $0.name == "Inner" }!.album
+            l.hideSection("album:\(nested)", true); l.hideSection("folder:" + root + "/Deep", true)
+            check(!l.albumRows.contains { $0.album == nested } && l.albumRows.contains { $0.album == top } && l.albumTree.contains { $0.album == nested } && !l.folderRows.contains { $0.path.hasSuffix("/Deep") }, "single ones are hidden"); same(l.hiddenRows.count, 2)
+            l.unfold(nested); check(l.albumRows.contains { $0.album == nested }, "unfolding shows it"); l.hideSection("folder:" + root + "/Deep", false); check(l.hiddenRows.isEmpty, "all is back")
             l.setPanelWidth(1000); same(l.settings.panelWidth, 480); l.setPanelWidth(10); same(l.settings.panelWidth, 180); l.setPanelWidth(232)
         }
 

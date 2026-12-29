@@ -273,7 +273,12 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
   it found (David, 2026-12-29). Looking through all folders by hand stays in Settings.
 - A crossed out eye beside the plus of Albums and Folders hides that part of the panel. It moves to the very bottom under Hidden,
   where a click brings it back (David, 2026-12-29). What needs it, a new album or an added folder, also brings it back.
+  One album or folder can be hidden from its menu too; its pictures stay in All Pictures and it stays in the overview of albums.
 - Linux and Windows: Help is an icon right of Settings, as high as that row (David, 2026-12-29). The Mac has the Help menu.
+- Filters: the unit stands small in brackets after the name, "File size (MB)", and all fields end at the right edge (David,
+  2026-12-29).
+- Every item of the context menus has an icon, one colour and one size. The menu for sorting and grouping has none, only the
+  check marks (David, 2026-12-29).
 - Groups by folder (David, 2026-12-29) go from A to Z by the name of the folder, whatever the sorting inside them. Two folders
   with the same name also show the folder they are in: "Trip / Raw".
 - Views: Tiles (default), Squares, List, Film strip (David, 2026-12-28). The panel can be hidden.
@@ -328,8 +333,9 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
   part off (David, 2026-12-28). On by default. The numbers beside the folders follow it.
 - New pictures are looked for automatically (David, 2026-12-28): folders are watched and also read every five minutes,
   because network folders do not report changes made elsewhere. "Look for New Pictures" is shown only when this is off.
-- Linux and Windows: a notch of the wheel moves a fifth of the window, up to six times that when it turns fast
-  (David found the plain Qt step too slow, 2026-12-28).
+- Linux and Windows: a notch of the wheel moves a third of the window and more when it turns fast, 6 to 40 times
+  that by the length of the list. The speed outlasts the pause in which the finger goes back (David, 2026-12-29: a fifth and
+  six times was still far too slow, because each stroke began slowly again).
 - One button next to the view switch holds the order: sort by date taken, created or modified, added to the library,
   name, size, kind or dimensions; ascending or descending; Group by; Include subfolders (David, 2026-12-28). Choosing a
   key turns it the usual way: names and kinds up, the rest down. Groups go by date also when the sorting does not;
@@ -356,7 +362,9 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
 - Windows and Linux: normal window header (David, 2026-12-28).
 - The window buttons on the Mac are placed by macOS, never by hand (David, 2026-12-29: "as the Apple guidelines say"). An empty
   toolbar of the unified style makes it put them 19 points from both edges, as in windows of Apple with a sidebar. The bar of the
-  viewer is in one line with them. On the full screen the toolbar goes away, or it would be a bar above the pictures.
+  viewer is in one line with them: only a small round button to go back stands beside them, and the name with its folder is
+  one line in the middle of the top (David, 2026-12-29; two lines beside the buttons were pressed to the edge). Windows and
+  Linux keep the name and path at the left, where nothing is in the way. On the full screen the toolbar goes away, or it would be a bar above the pictures.
 - On the Mac, with no header, the window is moved by the empty part of the panel, and by the gap at the top edge.
 - Editor: neutral grey around the picture instead of glass, so colours are judged right.
 - Bamboo green only for selection and the main action.

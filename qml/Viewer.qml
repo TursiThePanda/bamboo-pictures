@@ -219,43 +219,48 @@ FocusScope {
         }
     }
 
-    Repeater {
-        id: places
-        model: 4
-        Picture {
-            id: place
-            property int index: -1
-            property int pictureId: 0
-            readonly property bool now: root.active && index === root.index
-            readonly property bool last: !now && index >= 0 && index === root.former
-            readonly property var pic: root.library.info(index, root.library.revision)
-            readonly property size fit: now ? root.fit : root.fitOf(aspect)
-            readonly property real home: root.homeOf(pic, fit)
-            readonly property real zoom: now ? root.zoom : last ? root.leftZoom : home
-            readonly property point shift: now ? root.shift : last ? root.leftShift : Qt.point(0, 0)
-            readonly property real t: root.grow
-            readonly property real aside: now ? root.pull : root.jump ? (last ? root.pull - root.side : 2) : index - root.index + root.pull
-            // The former one stays under a new one that is not ready yet, so the window is never empty in between.
-            readonly property bool waits: root.cut && last && !(root.art?.ready || root.art?.failed || root.pic.readable === false)
-            visible: root.active && index >= 0 && (now || t === 1 && (waits || root.pull !== 0 && Math.abs(aside) < 1))
-            z: now ? 1 : 0
-            // On whole points of the screen, or a picture at its actual size would be blurred.
-            function whole(v) { return t === 1 ? Math.round(v * Screen.devicePixelRatio) / Screen.devicePixelRatio : v }
-            x: whole(root.from.x * (1 - t) + ((root.room - width) / 2 + shift.x + (waits ? 0 : aside * root.pitch)) * t)
-            y: whole(root.from.y * (1 - t) + ((root.tall - height) / 2 + shift.y) * t)
-            width: root.from.width * (1 - t) + fit.width * zoom * t
-            height: root.from.height * (1 - t) + fit.height * zoom * t
-            aspect: pic.aspect ?? 1
-            radius: root.library.radius * (1 - t)
-            source: root.active && index >= 0 ? root.library.thumb(index, 640, root.library.revision) : ""
-            // The large picture waits for the end of the animation, so decoding cannot disturb it. Neighbours wait for the open one.
-            property bool wanted: false
-            readonly property bool may: root.active && t === 1 && index >= 0 && root.pull === 0 && (now || root.art?.sharp === true && large < 8192)
-            onMayChanged: if (may) wanted = true
-            onIndexChanged: wanted = may
-            Connections { target: root; function onActiveChanged() { if (!root.active) { place.index = -1; place.pictureId = 0; place.wanted = false; root.former = -1 } } }
-            better: wanted && index >= 0 ? root.library.full(index, large, root.library.revision) : ""
-            readonly property int large: zoom > 1.2 || zoom > 1 && root.library.pictureSize === "actual" ? 8192 : Math.max(1024, Math.ceil(Math.max(root.width, root.height) * Screen.devicePixelRatio / 512) * 512)
+    // In an item of their own: the open one lies over the others, but not over the controls.
+    Item {
+        objectName: "reel"
+        anchors.fill: parent
+        Repeater {
+            id: places
+            model: 4
+            Picture {
+                id: place
+                property int index: -1
+                property int pictureId: 0
+                readonly property bool now: root.active && index === root.index
+                readonly property bool last: !now && index >= 0 && index === root.former
+                readonly property var pic: root.library.info(index, root.library.revision)
+                readonly property size fit: now ? root.fit : root.fitOf(aspect)
+                readonly property real home: root.homeOf(pic, fit)
+                readonly property real zoom: now ? root.zoom : last ? root.leftZoom : home
+                readonly property point shift: now ? root.shift : last ? root.leftShift : Qt.point(0, 0)
+                readonly property real t: root.grow
+                readonly property real aside: now ? root.pull : root.jump ? (last ? root.pull - root.side : 2) : index - root.index + root.pull
+                // The former one stays under a new one that is not ready yet, so the window is never empty in between.
+                readonly property bool waits: root.cut && last && !(root.art?.ready || root.art?.failed || root.pic.readable === false)
+                visible: root.active && index >= 0 && (now || t === 1 && (waits || root.pull !== 0 && Math.abs(aside) < 1))
+                z: now ? 1 : 0
+                // On whole points of the screen, or a picture at its actual size would be blurred.
+                function whole(v) { return t === 1 ? Math.round(v * Screen.devicePixelRatio) / Screen.devicePixelRatio : v }
+                x: whole(root.from.x * (1 - t) + ((root.room - width) / 2 + shift.x + (waits ? 0 : aside * root.pitch)) * t)
+                y: whole(root.from.y * (1 - t) + ((root.tall - height) / 2 + shift.y) * t)
+                width: root.from.width * (1 - t) + fit.width * zoom * t
+                height: root.from.height * (1 - t) + fit.height * zoom * t
+                aspect: pic.aspect ?? 1
+                radius: root.library.radius * (1 - t)
+                source: root.active && index >= 0 ? root.library.thumb(index, 640, root.library.revision) : ""
+                // The large picture waits for the end of the animation, so decoding cannot disturb it. Neighbours wait for the open one.
+                property bool wanted: false
+                readonly property bool may: root.active && t === 1 && index >= 0 && root.pull === 0 && (now || root.art?.sharp === true && large < 8192)
+                onMayChanged: if (may) wanted = true
+                onIndexChanged: wanted = may
+                Connections { target: root; function onActiveChanged() { if (!root.active) { place.index = -1; place.pictureId = 0; place.wanted = false; root.former = -1 } } }
+                better: wanted && index >= 0 ? root.library.full(index, large, root.library.revision) : ""
+                readonly property int large: zoom > 1.2 || zoom > 1 && root.library.pictureSize === "actual" ? 8192 : Math.max(1024, Math.ceil(Math.max(root.width, root.height) * Screen.devicePixelRatio / 512) * 512)
+            }
         }
     }
     Text { x: (root.room - width) / 2; y: (root.tall - height) / 2; visible: root.grow === 1 && (root.pic.readable === false || root.art?.failed); text: qsTr("This picture cannot be read"); color: Theme.dim; font.pixelSize: 15 }

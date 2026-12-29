@@ -18,9 +18,9 @@ ActionMenu {
     }
     Instantiator {
         model: root.names
-        delegate: MenuRow { required property var modelData; text: modelData.name; onTriggered: { root.library.addToAlbum(modelData.id, root.index); root.added(modelData.name) } }
+        delegate: MenuRow { required property var modelData; glyph: "album"; text: modelData.name; onTriggered: { root.library.addToAlbum(modelData.id, root.index); root.added(modelData.name) } }
         onObjectAdded: (i, o) => root.insertItem(i, o)
         onObjectRemoved: (i, o) => root.removeItem(o)
     }
-    MenuRow { text: qsTr("New Album…"); onTriggered: root.newAlbum(root.index) }
+    MenuRow { glyph: "plus"; text: qsTr("New Album…"); onTriggered: root.newAlbum(root.index) }
 }

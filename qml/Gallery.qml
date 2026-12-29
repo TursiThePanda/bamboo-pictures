@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 
 FocusScope {
     id: root
+    readonly property alias wheel: glide
     required property Library library
     property int hiddenIndex: -1
     property int current: 0         // the picture of the film strip and of the arrow keys
@@ -181,23 +182,7 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         ScrollBar.vertical: ScrollBar { width: 14; padding: 3; policy: ScrollBar.AsNeeded; minimumSize: 0.06; onPressedChanged: if (pressed) glide.stop() }
-        // A notch of the wheel goes a fifth of the window, and further the faster the wheel turns.
-        NumberAnimation { id: glide; target: pane; property: "contentY"; duration: 170; easing.type: Easing.OutCubic }
-        WheelHandler {
-            property real boost: 1
-            property real last: 0
-            acceptedDevices: PointerDevice.Mouse
-            acceptedModifiers: Qt.NoModifier
-            onWheel: event => {
-                const now = Date.now(), turns = event.angleDelta.y / 120, on = glide.running && (glide.to - pane.contentY) * turns < 0
-                boost = on && now - last < 90 ? Math.min(6, boost + 0.35 * Math.abs(turns)) : 1
-                last = now
-                const y = (on ? glide.to : pane.contentY) - turns * pane.height * 0.2 * boost
-                glide.stop()
-                glide.to = Math.max(0, Math.min(pane.contentHeight - pane.height, y))
-                glide.start()
-            }
-        }
+        WheelGlide { id: glide; view: pane }
         Repeater {
             model: root.film ? 0 : Math.min(root.library.headingCount, 40)
             Row {
@@ -293,7 +278,7 @@ FocusScope {
                 }
             }
             Item { y: 4; Pool { from: strip.contentX; window: root.film ? strip.width : 0; strip: true } }
-            WheelHandler { acceptedDevices: PointerDevice.Mouse; onWheel: event => strip.contentX = Math.max(0, Math.min(Math.max(0, strip.contentWidth - strip.width), strip.contentX - event.angleDelta.y)) }
+            WheelGlide { view: strip; across: true }
         }
     }
 

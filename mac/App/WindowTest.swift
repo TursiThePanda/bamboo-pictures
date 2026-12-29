@@ -70,17 +70,24 @@ final class WindowTest {
             let h = m.window.frame.height, f = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].map { b in let v = m.window.standardWindowButton(b)!; return v.convert(v.bounds, to: nil) }
             check(f[0].minX == h - f[0].maxY && f[0].minX > 15 && abs(h - f[0].midY - 26) < 1, "the window buttons are where macOS puts them: \(f[0].minX) \(h - f[0].maxY)")
             let r = l.layout.rects[0]; click(c, CGPoint(x: r.midX, y: 24)); await until("a click at the top opens the picture") { v.active && !v.moving }
-            await wait(0.4); let b = v.bars[0].frame; check(b.minX > f[2].maxX + 8 && abs(b.midY - 26) < 1, "the bar of the viewer is in line with them: \(b)"); if CGPreflightScreenCaptureAccess() { m.window.alphaValue = 1; await shot("viewer-buttons", 0.2); m.window.alphaValue = 0 }
+            await wait(0.4); let b = v.bars[0].frame; check(b.minX > f[2].maxX + 8 && abs(b.midY - 26) < 1, "the back button of the viewer is in line with them: \(b)"); let title = v.bars[2].frame; check(abs(title.midX - v.area.midX) < 1 && abs(title.midY - 26) < 1 && title.minY >= 10 && title.minX > b.maxX, "the name is in the middle and not at the edge: \(title)"); if CGPreflightScreenCaptureAccess() { m.window.alphaValue = 1; await shot("viewer-buttons", 0.2); m.window.alphaValue = 0 }
             click(v, CGPoint(x: b.minX + 20, y: b.midY)); await until("the back button works") { !v.active }; await wait(0.3)
         }
         await l.setGroupForTest(.month); await picture("tiles-month")
         for mode in [TileLayout.Mode.squares, .list, .film] { l.setMode(mode); await picture("\(mode.rawValue)") }
         let scanItem = PlaceMenu.items("folder:" + l.roots[0], l, m.state).compactMap { $0 }.first { $0.title == "Scan Folder" }
+        do {    // every item of the menus has an icon
+            func bare(_ m: NSMenu) -> [String] { m.items.flatMap { i in (i.isSeparatorItem || i.image != nil ? [] : [i.title]) + (i.submenu.map(bare) ?? []) } }
+            let id = l.createAlbum("Icons", parent: 0), folder = NSMenu(); for k in ["album:\(id)", "folder:" + l.roots[0]] { for i in PlaceMenu.items(k, l, m.state).compactMap({ $0 }) { folder.addItem(ActionItem(i.title, i.symbol, i.run)) } }
+            check(bare(m.menu(for: 0)).isEmpty && bare(folder).isEmpty && folder.items.count > 8, "every item has an icon: \(bare(m.menu(for: 0)) + bare(folder))"); l.deleteAlbum(id)
+        }
         await until("ready") { !l.scanning }; scanItem?.run(); await until("one folder is scanned") { m.state.note.hasPrefix("No new pictures in") }
         l.setMode(.tiles); l.setGroup(.folder); check(l.layout.headings.count > 1, "groups by folder"); await picture("tiles-folder"); l.setGroup(.none)
         do {    // hiding a part of the panel
             l.hideSection("albums", true); m.state.hiddenOpen = true; check(l.settings.hiddenSections == ["albums"], "the albums are hidden"); l.hideSection("folders", true); await picture("panel-hidden")
-            l.hideSection("folders", false); m.state.newAlbum(); check(l.settings.hiddenSections.isEmpty, "a new album brings the albums back"); m.state.naming = nil; m.state.hiddenOpen = false; await wait(0.2)
+            l.hideSection("folders", false); let k = l.folderRows[0].key; PlaceMenu.items(k, l, m.state).compactMap { $0 }.first { $0.title == "Hide" }?.run()
+            check(!l.folderRows.contains { $0.key == k } && l.hiddenRows.map(\.key) == ["albums", k] && l.count > 0, "one folder can be hidden, its pictures stay"); await picture("folder-hidden"); l.hideSection(k, false); check(l.folderRows.first?.key == k, "and comes back")
+            m.state.newAlbum(); check(l.settings.hiddenSections.isEmpty, "a new album brings the albums back"); m.state.naming = nil; m.state.hiddenOpen = false; await wait(0.2)
         }
         do {    // the edge of the panel
             let e = m.edge
@@ -160,7 +167,7 @@ final class WindowTest {
         check(v.controls && g.isHidden, "the controls are there, the tiles are away")
         await picture("viewer")
         check(hit(104, 14).map { $0.isDescendant(of: v) && $0 !== v } ?? false, "Back takes clicks: \(String(describing: hit(104, 14)))")
-        check(hit(640, 24) === v && hit(640, 4) is DragStrip, "the picture takes clicks at the top")
+        check(hit(400, 24) === v && hit(640, 4) is DragStrip, "the picture takes clicks at the top")
         click(v, CGPoint(x: 640, y: 400)); check(v.bare, "a click hides the controls")
         await picture("viewer-bare")
         click(v, CGPoint(x: 640, y: 400)); check(!v.bare, "the second brings them back")

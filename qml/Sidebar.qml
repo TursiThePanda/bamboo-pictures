@@ -21,7 +21,7 @@ Rectangle {
     readonly property bool noFolders: library.hiddenSections.includes("folders")
     function openAlbums() { library.hideSection("albums", false); albums.open = true }
     function hide(section) { library.hideSection(section, true); hidden.open = true }
-    function newAlbum(parent) { openAlbums(); naming = { parent: parent, rename: 0, text: "" } }
+    function newAlbum(parent) { openAlbums(); if (parent) library.unfold(parent); naming = { parent: parent, rename: 0, text: "" } }
     function find() { search.forceActiveFocus(); search.selectAll() }
     function clearSearch() { search.text = ""; wait.stop() }
     function endNaming(save, text) {
@@ -73,6 +73,7 @@ Rectangle {
         library: root.library
         onNewAlbum: parent => root.newAlbum(parent)
         onRename: (id, name) => { root.openAlbums(); root.library.unfold(id); root.naming = { parent: -1, rename: id, text: name } }
+        onHide: key => root.hide(key)
         onChangeRule: id => root.editRule(id)
         onRemove: place => remove.ask(place)
     }
@@ -159,6 +160,8 @@ Rectangle {
         }
     }
     Flickable {
+        id: lists
+        WheelGlide { view: lists }
         anchors { top: top.bottom; topMargin: 9; left: parent.left; right: parent.right; bottom: bottom.top; bottomMargin: 6 }
         contentHeight: list.height; clip: true; boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { width: 6; policy: ScrollBar.AsNeeded }
@@ -208,15 +211,15 @@ Rectangle {
             }
             // What was put away, and the way back
             Item { visible: hidden.visible && !root.noFolders; width: 1; height: 9 }
-            SectionHeader { id: hidden; objectName: "hiddenHeader"; visible: root.library.hiddenSections.length > 0; open: false; text: qsTr("Hidden") }
+            SectionHeader { id: hidden; objectName: "hiddenHeader"; visible: root.library.hiddenRows.length > 0; open: false; text: qsTr("Hidden") }
             Repeater {
-                model: hidden.open ? root.library.hiddenSections : []
+                model: hidden.open ? root.library.hiddenRows : []
                 NavRow {
-                    required property string modelData
-                    objectName: "hidden-" + modelData
-                    glyph: modelData === "albums" ? "album" : "folder"; text: modelData === "albums" ? qsTr("Albums") : qsTr("Folders")
+                    required property var modelData
+                    objectName: "hidden-" + modelData.key
+                    glyph: modelData.glyph; text: modelData.name
                     canAdd: true; addGlyph: "eye"; addAlways: true; addTip: qsTr("Show Again")
-                    onGo: root.library.hideSection(modelData, false); onAdd: root.library.hideSection(modelData, false)
+                    onGo: root.library.hideSection(modelData.key, false); onAdd: root.library.hideSection(modelData.key, false)
                 }
             }
         }

@@ -308,6 +308,11 @@ private slots:
                 QVERIFY(QFile::remove(root + "/Deep/other.jpg")); QVERIFY(QDir(root + "/Twin").removeRecursively());
                 l.scanFolder(root + "/Twin"); QTRY_COMPARE(said.size(), 4); QCOMPARE(said[3], QVariantList({"Twin", 0, false})); QVERIFY(find(l, "second.jpg") >= 0); // cannot be read: stays as it was
                 l.setAutoLook(true); settle(l); l.rescan(); settle(l); l.setGroup("none"); l.setScope(old);
+                l.hideSection(QStringLiteral("album:%1").arg(inner), true); l.hideSection("folder:" + root + "/Deep", true);
+                const auto keys = [](const QVariantList &rows) { QStringList k; for (const QVariant &r : rows) k << r.toMap()["key"].toString(); return k; };
+                QVERIFY(!keys(l.albumRows()).contains(QStringLiteral("album:%1").arg(inner)) && keys(l.albumRows()).contains(QStringLiteral("album:%1").arg(top))); QCOMPARE(l.hiddenRows().size(), 2); QVERIFY(!keys(l.folderRows()).join(' ').contains("/Deep"));
+                QCOMPARE(l.albumTree().size(), 3); // menus still offer it
+                l.unfold(inner); QVERIFY(keys(l.albumRows()).contains(QStringLiteral("album:%1").arg(inner))); QCOMPARE(l.hiddenRows().size(), 1); l.hideSection("folder:" + root + "/Deep", false); QVERIFY(l.hiddenRows().isEmpty());
                 l.setPanelWidth(1000); QCOMPARE(l.panelWidth(), 480.0); l.setPanelWidth(10); QCOMPARE(l.panelWidth(), 180.0); l.setPanelWidth(232);
             }
 

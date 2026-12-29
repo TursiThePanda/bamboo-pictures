@@ -244,35 +244,36 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     func menu(for index: Int) -> NSMenu {
         let open = viewer.active, many = !open && library.isSelected(index) && library.selection.count > 1, target: Int? = many ? nil : index
         let m = NSMenu()
-        func add(_ title: String, _ to: NSMenu? = nil, _ run: @escaping @MainActor () -> Void) { (to ?? m).addItem(ActionItem(title, run)) }
-        if !open { add(tr("Open")) { [weak self] in self?.openPicture(index) } }
+        func add(_ title: String, _ symbol: String, _ to: NSMenu? = nil, _ run: @escaping @MainActor () -> Void) { (to ?? m).addItem(ActionItem(title, symbol, run)) }
+        if !open { add(tr("Open"), "arrow.up.left.and.arrow.down.right") { [weak self] in self?.openPicture(index) } }
         if library.scope != "opened" {      // what is not in the library has no stars and albums
-        add(tr("Add or Remove Star")) { [weak self] in self?.library.star(target) }
+        add(tr("Add or Remove Star"), "star") { [weak self] in self?.library.star(target) }
         let item = NSMenuItem(title: tr("Add to Album"), action: nil, keyEquivalent: ""), albums = NSMenu()
         let targets = library.albumTree.filter { !$0.smart }
         for a in targets {
-            add(a.name, albums) { [weak self] in if let self { AlbumMenu.add(self.library, self.state, a.album, target) } }
+            add(a.name, "rectangle.stack", albums) { [weak self] in if let self { AlbumMenu.add(self.library, self.state, a.album, target) } }
             albums.items.last!.indentationLevel = a.depth
         }
         if !targets.isEmpty { albums.addItem(.separator()) }
-        add(tr("New Album…"), albums) { [weak self] in if let self { AlbumMenu.create(self.library, self.state, target) } }
+        add(tr("New Album…"), "plus", albums) { [weak self] in if let self { AlbumMenu.create(self.library, self.state, target) } }
         item.submenu = albums
+        item.image = NSImage(systemSymbolName: "rectangle.stack.badge.plus", accessibilityDescription: nil)
         m.addItem(item)
-        if library.scopeAlbum != 0 { add(tr("Use as Album Cover")) { [weak self] in if let self { self.library.setCover(self.library.scopeAlbum, index); self.state.say(tr("This is the cover of %1 now", self.library.albumName(self.library.scopeAlbum))) } } }
-        if library.album(library.scopeAlbum)?.rule == nil, library.scopeAlbum != 0 { add(tr("Remove from This Album")) { [weak self] in if let self { self.library.removeFromAlbum(self.library.scopeAlbum, target) } } }
+        if library.scopeAlbum != 0 { add(tr("Use as Album Cover"), "photo") { [weak self] in if let self { self.library.setCover(self.library.scopeAlbum, index); self.state.say(tr("This is the cover of %1 now", self.library.albumName(self.library.scopeAlbum))) } } }
+        if library.album(library.scopeAlbum)?.rule == nil, library.scopeAlbum != 0 { add(tr("Remove from This Album"), "minus.circle") { [weak self] in if let self { self.library.removeFromAlbum(self.library.scopeAlbum, target) } } }
         }
         m.addItem(.separator())
-        add(tr("Show in Finder")) { [weak self] in if let p = self?.library.picture(index) { NSWorkspace.shared.activateFileViewerSelecting([p.url]) } }
-        add(tr("Copy")) { [weak self] in self?.copy(target) }
-        add(tr("Copy Path")) { [weak self] in if let p = self?.library.picture(index) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.path, forType: .string) } }
+        add(tr("Show in Finder"), "folder") { [weak self] in if let p = self?.library.picture(index) { NSWorkspace.shared.activateFileViewerSelecting([p.url]) } }
+        add(tr("Copy"), "doc.on.doc") { [weak self] in self?.copy(target) }
+        add(tr("Copy Path"), "link") { [weak self] in if let p = self?.library.picture(index) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.path, forType: .string) } }
         if open {
             m.addItem(.separator())
-            add(library.settings.pictureSize == "actual" ? tr("Fit in the Window") : tr("Actual Size")) { [weak self] in self?.viewer.toggleActual() }
-            add(viewer.model.details ? tr("Hide Details") : tr("Show Details")) { [weak self] in self?.viewer.toggleDetails() }
-            add(library.settings.viewerFilm ? tr("Hide Film Strip") : tr("Show Film Strip")) { [weak self] in self?.viewer.toggleFilm() }
+            add(library.settings.pictureSize == "actual" ? tr("Fit in the Window") : tr("Actual Size"), "1.magnifyingglass") { [weak self] in self?.viewer.toggleActual() }
+            add(viewer.model.details ? tr("Hide Details") : tr("Show Details"), "info.circle") { [weak self] in self?.viewer.toggleDetails() }
+            add(library.settings.viewerFilm ? tr("Hide Film Strip") : tr("Show Film Strip"), "film") { [weak self] in self?.viewer.toggleFilm() }
         }
         m.addItem(.separator())
-        add(tr("Move to Trash")) { [weak self] in self?.trash(target) }
+        add(tr("Move to Trash"), "trash") { [weak self] in self?.trash(target) }
         return m
     }
 
@@ -280,7 +281,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     func menu(for c: Card) -> NSMenu {
         let m = NSMenu()
         for i in PlaceMenu.items(c.key, library, state) {
-            if let i { m.addItem(ActionItem(i.title, i.run)) } else { m.addItem(.separator()) }
+            if let i { m.addItem(ActionItem(i.title, i.symbol, i.run)) } else { m.addItem(.separator()) }
         }
         return m
     }
@@ -342,8 +343,9 @@ final class CopiedPicture: NSObject, NSPasteboardItemDataProvider, @unchecked Se
 
 final class ActionItem: NSMenuItem {
     private var run: (@MainActor () -> Void)?
-    init(_ title: String, _ run: @escaping @MainActor () -> Void) {
+    init(_ title: String, _ symbol: String, _ run: @escaping @MainActor () -> Void) {
         super.init(title: title, action: #selector(go), keyEquivalent: "")
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         self.run = run
         target = self
     }

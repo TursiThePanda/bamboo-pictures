@@ -83,23 +83,24 @@ final class WindowState: ObservableObject {
 /// What can be done with an album or a folder, for the panel and for the tiles. nil = a line between.
 @MainActor
 enum PlaceMenu {
-    struct Item { let title: String; let run: @MainActor () -> Void }
+    struct Item { let title: String, symbol: String; let run: @MainActor () -> Void }
     static func items(_ key: String, _ library: Library, _ state: WindowState) -> [Item?] {
-        let star = Item(title: library.isStarred(key) ? tr("Remove Star") : tr("Add Star")) { library.starPlace(key) }
-        let start = library.settings.start == key ? Item(title: tr("Do Not Show After Start")) { library.setStart("all") } : Item(title: tr("Show After Start")) { library.setStart(key) }
+        let star = Item(title: library.isStarred(key) ? tr("Remove Star") : tr("Add Star"), symbol: library.isStarred(key) ? "star.slash" : "star") { library.starPlace(key) }
+        let start = library.settings.start == key ? Item(title: tr("Do Not Show After Start"), symbol: "house") { library.setStart("all") } : Item(title: tr("Show After Start"), symbol: "house") { library.setStart(key) }
+        let hide = library.hides(key) ? Item(title: tr("Show Again"), symbol: "eye") { library.hideSection(key, false) } : Item(title: tr("Hide"), symbol: "eye.slash") { library.hideSection(key, true); state.hiddenOpen = true }
         if key.hasPrefix("folder:") {
             let path = String(key.dropFirst(7))
-            var out: [Item?] = [star, start, nil]
-            out.append(Item(title: tr("Scan Folder")) { library.scanFolder(path) })
-            out.append(Item(title: tr("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) })
-            if library.roots.contains(path) { out += [nil, Item(title: tr("Remove from Library")) { library.removeFolder(path) }] }
+            var out: [Item?] = [star, start, hide, nil]
+            out.append(Item(title: tr("Scan Folder"), symbol: "arrow.clockwise") { library.scanFolder(path) })
+            out.append(Item(title: tr("Show in Finder"), symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) })
+            if library.roots.contains(path) { out += [nil, Item(title: tr("Remove from Library"), symbol: "minus.circle") { library.removeFolder(path) }] }
             return out
         }
         guard let id = Int(key.dropFirst(6)), let a = library.album(id) else { return [] }
-        let first = a.rule == nil ? Item(title: tr("New Album Inside…")) { state.newAlbum(in: id) } : Item(title: tr("Change Search…")) { state.editRule(id, library) }
-        var out: [Item?] = [first, Item(title: tr("Rename…")) { state.albumsOpen = true; library.unfold(id); state.naming = .init(parent: -1, rename: id, text: a.name) }, nil, star, start]
-        if a.cover != 0 { out.append(Item(title: tr("Choose Cover Automatically")) { library.setCover(id, nil) }) }
-        out += [nil, Item(title: tr("Delete Album…")) { if let r = library.albumTree.first(where: { $0.album == id }) { state.askDelete(r) } }]
+        let first = a.rule == nil ? Item(title: tr("New Album Inside…"), symbol: "rectangle.stack.badge.plus") { library.unfold(id); state.newAlbum(in: id) } : Item(title: tr("Change Search…"), symbol: "magnifyingglass") { state.editRule(id, library) }
+        var out: [Item?] = [first, Item(title: tr("Rename…"), symbol: "pencil") { state.albumsOpen = true; library.unfold(id); state.naming = .init(parent: -1, rename: id, text: a.name) }, nil, star, start, hide]
+        if a.cover != 0 { out.append(Item(title: tr("Choose Cover Automatically"), symbol: "photo") { library.setCover(id, nil) }) }
+        out += [nil, Item(title: tr("Delete Album…"), symbol: "trash") { if let r = library.albumTree.first(where: { $0.album == id }) { state.askDelete(r) } }]
         return out
     }
 }
@@ -107,7 +108,7 @@ struct PlaceItems: View {
     let key: String, library: Library, state: WindowState
     var body: some View {
         ForEach(Array(PlaceMenu.items(key, library, state).enumerated()), id: \.offset) { _, i in
-            if let i { Button(i.title) { i.run() } } else { Divider() }
+            if let i { Button { i.run() } label: { Label(i.title, systemImage: i.symbol).labelStyle(.titleAndIcon) } } else { Divider() }
         }
     }
 }
@@ -185,6 +186,7 @@ struct FilterForm: View {
             GridRow {
                 Color.clear.frame(width: 1, height: 1)
                 Text(tr("2024, 2024-07 or 2024-07-15")).font(.system(size: 11)).foregroundStyle(wrong.contains("from") || wrong.contains("to") ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    .frame(width: 2 * Self.box + 20, alignment: .leading).frame(maxWidth: .infinity, alignment: .trailing)
             }
             range(tr("File size"), $library.filter.minSize, $library.filter.maxSize, tr("MB"), wrong.contains("minSize"), wrong.contains("maxSize"))
             range(tr("Resolution"), $library.filter.minMp, $library.filter.maxMp, tr("MP"), wrong.contains("minMp"), wrong.contains("maxMp"))
@@ -193,7 +195,7 @@ struct FilterForm: View {
             pick(tr("Shape"), $library.filter.shape, ["landscape", "portrait", "square"]) { tr($0) }
             GridRow {
                 Text(tr("Starred only")).foregroundStyle(.secondary)
-                Toggle(tr("Starred only"), isOn: $library.filter.starred).toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                Toggle(tr("Starred only"), isOn: $library.filter.starred).toggleStyle(.switch).controlSize(.mini).labelsHidden().frame(maxWidth: .infinity, alignment: .trailing)
             }
             Divider()
             HStack {
@@ -209,7 +211,7 @@ struct FilterForm: View {
             }
             .gridCellColumns(2)
         }
-        .font(.system(size: 13)).padding(16).frame(width: 390).presentationBackground(.thickMaterial)
+        .font(.system(size: 13)).padding(16).frame(width: 370).presentationBackground(.thickMaterial)
         .onAppear { kinds = library.present(\.kind); cameras = library.present(\.camera) }
     }
     private var hint: String {
@@ -219,13 +221,13 @@ struct FilterForm: View {
     }
     private func range(_ name: String, _ low: Binding<String>, _ high: Binding<String>, _ unit: String, _ lowWrong: Bool, _ highWrong: Bool) -> some View {
         GridRow {
-            Text(name).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 4) { Text(name); if !unit.isEmpty { Text("(\(unit))").font(.system(size: 11)) } }.foregroundStyle(.secondary)
             HStack(spacing: 6) {
                 field(tr("from"), name + " " + tr("from"), low, lowWrong)
                 Text("–").foregroundStyle(.secondary).frame(width: 8)
                 field(tr("to"), name + " " + tr("to"), high, highWrong)
-                Text(unit).foregroundStyle(.secondary).frame(width: 30, alignment: .leading)
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
     private func field(_ hint: String, _ label: String, _ text: Binding<String>, _ wrong: Bool) -> some View {
@@ -240,6 +242,7 @@ struct FilterForm: View {
                 ForEach(all, id: \.self) { Text(verbatim: show($0)).tag($0) }
             }
             .buttonSizing(.flexible).labelsHidden().frame(width: 2 * Self.box + 20)     // as wide as two fields and the dash
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 }
@@ -328,12 +331,12 @@ struct Panel: View {
                 } header: { header(tr("Folders"), tr("Add Folder"), $state.foldersOpen, "folders") { state.addFolder() } }
                 }
                 // What was put away, and the way back
-                if !library.settings.hiddenSections.isEmpty {
+                if !library.hiddenRows.isEmpty {
                     Section {
                         if state.hiddenOpen {
-                            ForEach(library.settings.hiddenSections, id: \.self) { s in
-                                Button { withAnimation(.easeOut(duration: 0.15)) { library.hideSection(s, false) } } label: {
-                                    HStack { Label(s == "albums" ? tr("Albums") : tr("Folders"), systemImage: s == "albums" ? "rectangle.stack" : "folder"); Spacer(); Image(systemName: "eye").foregroundStyle(.secondary).frame(width: 18) }.contentShape(Rectangle())
+                            ForEach(library.hiddenRows, id: \.key) { s in
+                                Button { withAnimation(.easeOut(duration: 0.15)) { library.hideSection(s.key, false) } } label: {
+                                    HStack { Label { Text(verbatim: s.name).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName: s.smart ? "sparkles.rectangle.stack" : s.key.hasPrefix("album") ? "rectangle.stack" : "folder") }; Spacer(); Image(systemName: "eye").foregroundStyle(.secondary).frame(width: 18) }.contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain).help(tr("Show Again"))
                             }

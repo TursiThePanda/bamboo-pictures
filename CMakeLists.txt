@@ -36,7 +36,8 @@ qt_add_qml_module(bamboo-pictures
   NO_PLUGIN
   SOURCES src/Library.h src/Library.cpp src/Glyphs.h src/Glyphs.cpp src/Help.h src/Help.cpp
   QML_FILES qml/Main.qml qml/Sidebar.qml qml/NavRow.qml qml/SectionHeader.qml qml/Gallery.qml qml/Tile.qml
-            qml/Viewer.qml qml/Glyph.qml qml/IconButton.qml qml/TextButton.qml qml/Picture.qml
+            qml/Viewer.qml
+            qml/WheelGlide.qml qml/Glyph.qml qml/IconButton.qml qml/TextButton.qml qml/Picture.qml
             qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/Theme.qml qml/ActionMenu.qml qml/MenuRow.qml qml/OrderMenu.qml qml/FilterPopup.qml qml/Toggle.qml
             qml/CardTile.qml qml/PlaceMenu.qml qml/Picker.qml qml/HelpWindow.qml)
 qt_add_shaders(bamboo-pictures "shaders" PREFIX "/" FILES shaders/picture.frag)

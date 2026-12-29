@@ -79,8 +79,7 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     m_pictureSize = m_settings->value("pictureSize", "fit").toString();
     m_autoLook = m_settings->value("autoLook", true).toBool();
     m_slides = m_settings->value("slides", true).toBool();
-    for (const QString &s : {QStringLiteral("albums"), QStringLiteral("folders")})
-        if (m_settings->value("hiddenSections").toStringList().contains(s)) m_hiddenSections << s;
+    m_hiddenSections = m_settings->value("hiddenSections").toStringList();
     m_panelWidth = std::clamp(m_settings->value("panelWidth", 232).toDouble(), 180.0, 480.0);
     m_in.gap = std::clamp(m_settings->value("gap", 6).toDouble(), 0.0, 24.0);
     m_in.row = std::clamp(m_settings->value("rowSize", 1).toDouble(), 0.7, 5.0);
@@ -580,12 +579,29 @@ void Library::setPanelWidth(double w)
 
 void Library::hideSection(const QString &name, bool hide)
 {
-    if (m_hiddenSections.contains(name) == hide || (name != u"albums" && name != u"folders")) return;
+    if (m_hiddenSections.contains(name) == hide) return;
     if (hide) m_hiddenSections << name;
     else m_hiddenSections.removeAll(name);
-    m_hiddenSections.sort(); // in the order they have above
+    rebuildTrees();
     emit hiddenSectionsChanged();
     m_save.start();
+}
+
+// The two parts of the panel first, then single albums and folders. What is no longer there is left out.
+QVariantList Library::hiddenRows() const
+{
+    QVariantList out;
+    if (m_hiddenSections.contains(u"albums")) out << QVariantMap{{"key", "albums"}, {"name", tr("Albums")}, {"glyph", "album"}};
+    if (m_hiddenSections.contains(u"folders")) out << QVariantMap{{"key", "folders"}, {"name", tr("Folders")}, {"glyph", "folder"}};
+    for (const QString &k : m_hiddenSections) {
+        if (k.startsWith(u"folder:")) {
+            const QString f = k.mid(7);
+            if (std::any_of(m_roots.begin(), m_roots.end(), [&](const QString &r) { return r == f || under(f, r); })) out << QVariantMap{{"key", k}, {"name", f.section(u'/', -1)}, {"glyph", "folder"}};
+        } else if (const Album *a = k.startsWith(u"album:") ? album(k.mid(6).toInt()) : nullptr) {
+            out << QVariantMap{{"key", k}, {"name", a->name}, {"glyph", a->rule ? "smart" : "album"}};
+        }
+    }
+    return out;
 }
 
 void Library::setSlides(bool on)
@@ -701,10 +717,11 @@ void Library::rebuildTrees()
             if (cover) newest.insert(key, m_byId.value(cover));
             else for (int id : std::as_const(in)) offer(key, m_byId.value(id));
             const bool open = !m_flipped.contains(key); // albums start open
-            const QVariantMap row{{"key", key}, {"id", a.id}, {"name", a.name}, {"count", in.size()}, {"depth", depth}, {"kids", all.size() > 1}, {"open", open}, {"smart", a.rule.has_value()}};
+            const QVariantMap row{{"key", key}, {"id", a.id}, {"name", a.name}, {"count", in.size()}, {"depth", depth}, {"kids", std::any_of(m_albums.begin(), m_albums.end(), [&](const Album &b) { return b.parent == a.id && !m_hiddenSections.contains(QStringLiteral("album:%1").arg(b.id)); })}, {"open", open}, {"smart", a.rule.has_value()}};
             m_albumTree << row;
-            if (seen) m_albumRows << row;
-            albums(a.id, depth + 1, seen && open);
+            const bool shown = seen && !m_hiddenSections.contains(key);
+            if (shown) m_albumRows << row;
+            albums(a.id, depth + 1, shown && open);
         }
     };
     albums(0, 0, true);
@@ -726,7 +743,9 @@ void Library::rebuildTrees()
         for (const QString &f : std::as_const(m_starredFolders))
             if (sum.contains(f)) m_folderCounts.insert(f, m_subfolders ? sum.value(f) : inFolder.value(f));
         std::function<void(const QString &, int)> folders = [&](const QString &f, int depth) {
+            if (m_hiddenSections.contains(QStringLiteral("folder:") + f)) return;
             QStringList inside(kids[f].begin(), kids[f].end());
+            inside.removeIf([&](const QString &k) { return m_hiddenSections.contains(QStringLiteral("folder:") + k); });
             std::sort(inside.begin(), inside.end(), [](const QString &a, const QString &b) { return a.compare(b, Qt::CaseInsensitive) < 0; });
             const QString key = QStringLiteral("folder:") + f;
             const bool open = m_flipped.contains(key); // folders start closed
@@ -784,7 +803,9 @@ void Library::deleteAlbum(int id)
 {
     const auto gone = albumAndInside(id);
     m_store.deleteAlbums(gone);
-    for (int a : gone) { m_inAlbum.remove(a); m_ownOrder.remove(a); }
+    for (int a : gone) { m_inAlbum.remove(a); m_ownOrder.remove(a); m_hiddenSections.removeAll(QStringLiteral("album:%1").arg(a)); }
+    emit hiddenSectionsChanged();
+    m_save.start();
     m_albums = m_store.albums();
     if (m_scope.startsWith(u"album:") && std::find(gone.begin(), gone.end(), m_scope.mid(6).toInt()) != gone.end()) setScope(QStringLiteral("all"));
     rebuildTrees();
@@ -853,7 +874,7 @@ void Library::star(int index)
 
 QVariantMap Library::place(const QString &key) const
 {
-    QVariantMap out{{"key", key}};
+    QVariantMap out{{"key", key}, {"hidden", m_hiddenSections.contains(key)}};
     if (key.startsWith(u"folder:")) {
         const QString f = key.mid(7);
         out.insert({{"path", f}, {"starred", m_starredFolders.contains(f)}, {"root", m_roots.contains(f)}});
@@ -890,8 +911,13 @@ void Library::setCover(int album, int index)
 
 void Library::unfold(int id)
 {
-    for (const Album *a = album(id); a && a->parent; a = album(a->parent)) m_flipped.remove(QStringLiteral("album:%1").arg(a->parent));
+    const auto hidden = m_hiddenSections.size();
+    for (const Album *a = album(id); a; a = album(a->parent)) {
+        m_hiddenSections.removeAll(QStringLiteral("album:%1").arg(a->id));
+        if (a->parent) m_flipped.remove(QStringLiteral("album:%1").arg(a->parent));
+    }
     rebuildTrees();
+    if (m_hiddenSections.size() != hidden) emit hiddenSectionsChanged();
     m_save.start();
 }
 
@@ -1144,6 +1170,7 @@ void Library::addFolder(const QUrl &url)
     if (path.isEmpty() || !QFileInfo(path).isDir()) return;
     if (!m_roots.contains(path)) {
         hideSection(QStringLiteral("folders"), false);
+        hideSection(QStringLiteral("folder:") + path, false);
         m_store.setRoot(path, true);
         m_roots = m_store.roots();
         refresh();

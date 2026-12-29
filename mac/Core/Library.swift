@@ -15,7 +15,7 @@ final class Library: ObservableObject {
         var autoLook = true         // for new pictures
         var slides = true           // the next picture comes from the side
         var panelWidth = 232.0      // of the left panel
-        var hiddenSections: [String] = []   // of the left panel: albums, folders
+        var hiddenSections: [String] = []   // of the left panel: albums, folders, and single ones as album:3 or folder:/path
         var subfolders = true       // a folder shows also what is in its subfolders
         var flipped: Set<String> = []
         var start = "all"         // shown after the start: all, last, albums, starred, album:3 or folder:/path
@@ -354,7 +354,20 @@ final class Library: ObservableObject {
     func hides(_ section: String) -> Bool { settings.hiddenSections.contains(section) }
     func hideSection(_ name: String, _ hide: Bool) {
         guard hides(name) != hide else { return }
-        set { $0.hiddenSections = ["albums", "folders"].filter { $0 == name ? hide : hides($0) } }
+        set { if hide { $0.hiddenSections.append(name) } else { $0.hiddenSections.removeAll { $0 == name } } }
+        rebuildTrees()
+    }
+    /// The two parts of the panel first, then single albums and folders. What is no longer there is left out.
+    var hiddenRows: [(key: String, name: String, smart: Bool)] {
+        let h = settings.hiddenSections
+        return ["albums", "folders"].filter(h.contains).map { ($0, tr($0), false) } + h.compactMap { k in
+            if k.hasPrefix("folder:") {
+                let f = String(k.dropFirst(7))
+                return roots.contains { $0 == f || isUnder(f, $0) } ? (k, FileManager.default.displayName(atPath: f), false) : nil
+            }
+            guard k.hasPrefix("album:"), let a = album(Int(k.dropFirst(6)) ?? 0) else { return nil }
+            return (k, a.name, a.rule != nil)
+        }
     }
     func setSlides(_ on: Bool) { set { $0.slides = on } }
     func setViewerFilm(_ on: Bool) { set { $0.viewerFilm = on } }
@@ -408,10 +421,11 @@ final class Library: ObservableObject {
                 else if a.ownOrder, let first = order(of: a.id).first(where: { pictures.contains($0) && all[byId[$0]!].readable }) { newest[key] = byId[first] }
                 else { for p in pictures { offer(key, byId[p]!) } }
                 let open = !settings.flipped.contains(key)     // albums start open
-                let row = TreeRow(key: key, album: a.id, name: a.name, count: pictures.count, depth: depth, kids: inside.count > 1, open: open, smart: a.rule != nil, starred: a.starred)
+                let row = TreeRow(key: key, album: a.id, name: a.name, count: pictures.count, depth: depth, kids: albums.contains { $0.parent == a.id && !hides("album:\($0.id)") }, open: open, smart: a.rule != nil, starred: a.starred)
                 tree.append(row)
-                if seen { rows.append(row) }
-                addAlbums(a.id, depth + 1, seen && open)
+                let shown = seen && !hides(key)
+                if shown { rows.append(row) }
+                addAlbums(a.id, depth + 1, shown && open)
             }
         }
         addAlbums(0, 0, true)
@@ -431,7 +445,8 @@ final class Library: ObservableObject {
             }
             for f in starredFolders { if let n = (settings.subfolders ? sum : inFolder)[f] { counts[f] = n } }
             func addFolders(_ f: String, _ depth: Int) {
-                let inside = (kids[f] ?? []).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                if hides("folder:" + f) { return }
+                let inside = (kids[f] ?? []).filter { !hides("folder:" + $0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
                 let key = "folder:" + f, open = settings.flipped.contains(key)     // folders start closed
                 folders.append(TreeRow(key: key, path: f, name: FileManager.default.displayName(atPath: f), count: (settings.subfolders ? sum : inFolder)[f] ?? 0, depth: depth, kids: !inside.isEmpty, open: open, starred: starredFolders.contains(f)))
                 if open { for k in inside { addFolders(k, depth + 1) } }
@@ -452,7 +467,8 @@ final class Library: ObservableObject {
     /// So that the row of an album is seen.
     func unfold(_ album: Int) {
         var up = self.album(album)?.parent ?? 0
-        while up != 0 { let key = "album:\(up)"; set { $0.flipped.remove(key) }; up = self.album(up)?.parent ?? 0 }
+        set { $0.hiddenSections.removeAll { $0 == "album:\(album)" } }
+        while up != 0 { let key = "album:\(up)"; set { $0.flipped.remove(key); $0.hiddenSections.removeAll { $0 == key } }; up = self.album(up)?.parent ?? 0 }
         rebuildTrees()
     }
     func flip(_ key: String) {
@@ -492,6 +508,7 @@ final class Library: ObservableObject {
         let gone = albumAndInside(id)
         guard write({ try $0.deleteAlbums(gone) }) else { return }
         for a in gone { inAlbum[a] = nil; ownOrder[a] = nil }
+        set { $0.hiddenSections.removeAll { k in gone.contains { k == "album:\($0)" } } }
         let wasShown = gone.contains(scopeAlbum)
         albumsEdited()
         if wasShown { scope = "all" }
@@ -715,6 +732,7 @@ final class Library: ObservableObject {
             guard write({ try $0.setRoot(path, true); roots = try $0.roots() }) else { return }
             rootsChanged()
             hideSection("folders", false)
+            hideSection("folder:" + path, false)
         }
         rescan()
     }

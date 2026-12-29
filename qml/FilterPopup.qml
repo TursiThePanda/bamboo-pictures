@@ -15,7 +15,13 @@ Popup {
     onAboutToShow: { kinds.model = [""].concat(library.present("kind")); cameras.model = [""].concat(library.present("camera")) }
     onOpened: first.box.forceActiveFocus()
 
-    component Name: Text { width: 104; anchors.verticalCenter: parent?.verticalCenter; color: Theme.dim; font.pixelSize: 13; elide: Text.ElideRight }
+    component Name: Item {
+        property alias text: name.text
+        property string unit
+        width: 138; height: 28 // the fields reach the right edge
+        Text { id: name; width: Math.min(implicitWidth, parent.width - (unitText.visible ? unitText.width + 4 : 0)); anchors.verticalCenter: parent.verticalCenter; color: Theme.dim; font.pixelSize: 13; elide: Text.ElideRight }
+        Text { id: unitText; objectName: "unit"; visible: parent.unit !== ""; anchors { left: name.right; leftMargin: 4; baseline: name.baseline } color: Theme.dim; font.pixelSize: 11; text: "(" + parent.unit + ")" }
+    }
     component Box: TextField {
         id: box
         required property string field
@@ -37,11 +43,10 @@ Popup {
         property string hint
         property alias box: lowBox
         height: 28; spacing: 6
-        Name { text: range.label }
+        Name { text: range.label; unit: range.unit }
         Box { id: lowBox; field: range.low; placeholderText: range.hint || qsTr("from") }
         Text { width: 8; horizontalAlignment: Text.AlignHCenter; anchors.verticalCenter: parent.verticalCenter; text: "–"; color: Theme.dim; font.pixelSize: 13 }
         Box { field: range.high; placeholderText: range.hint || qsTr("to") }
-        Text { visible: text !== ""; anchors.verticalCenter: parent.verticalCenter; text: range.unit; color: Theme.dim; font.pixelSize: 12 }
     }
     component Pick: Row {
         id: pick
@@ -65,7 +70,7 @@ Popup {
     contentItem: Column {
         spacing: 9
         Range { id: first; label: qsTr("Taken"); low: "from"; high: "to" }
-        Text { x: 110; width: 222; wrapMode: Text.Wrap; color: root.library.wrongFilters.some(w => w === "from" || w === "to") ? "#e5484d" : Theme.dim; font.pixelSize: 11; text: qsTr("2024, 2024-07 or 2024-07-15") }
+        Text { x: 144; width: 188; wrapMode: Text.Wrap; color: root.library.wrongFilters.some(w => w === "from" || w === "to") ? "#e5484d" : Theme.dim; font.pixelSize: 11; text: qsTr("2024, 2024-07 or 2024-07-15") }
         Range { label: qsTr("File size"); low: "minSize"; high: "maxSize"; unit: qsTr("MB") }
         Range { label: qsTr("Resolution"); low: "minMp"; high: "maxMp"; unit: qsTr("MP") }
         Pick { id: kinds; label: qsTr("Kind"); field: "kind"; show: v => v.toUpperCase() }

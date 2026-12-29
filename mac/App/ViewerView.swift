@@ -81,7 +81,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         layer!.addSublayer(message)
         isHidden = true
         addSubview(strip)
-        bars = [Floating(ViewerTop(model: model, viewer: self)), Floating(ViewerBottom(model: model, library: library, viewer: self))]
+        bars = [Floating(ViewerBack(viewer: self)), Floating(ViewerBottom(model: model, library: library, viewer: self)), Floating(ViewerTitle(model: model))]
         let details = NSHostingView(rootView: ViewerDetails(model: model, close: { [weak self] in self?.toggleDetails() }))
         details.sizingOptions = []
         details.safeAreaRegions = []
@@ -164,12 +164,15 @@ final class ViewerView: NSView, NSMenuItemValidation {
         let sizes = bars.map(\.fittingSize)
         let full = window?.styleMask.contains(.fullScreen) ?? false, left = full ? 16.0 : 92
         // In one line with the window buttons, whose middle is 26 from the top.
-        bars[0].frame = CGRect(x: left, y: full ? 8 : (26 - sizes[0].height / 2).rounded(), width: min(sizes[0].width, a.width - left - 16), height: sizes[0].height)
+        bars[0].frame = CGRect(x: left, y: (26 - sizes[0].height / 2).rounded(), width: sizes[0].width, height: sizes[0].height)
+        // In the middle of the picture, as long as it does not touch the button.
+        let room = a.width - bars[0].frame.maxX - 32, wide = min(sizes[2].width, max(60, room))
+        bars[2].frame = CGRect(x: max(bars[0].frame.maxX + 16, ((a.width - wide) / 2).rounded()), y: (26 - sizes[2].height / 2).rounded(), width: wide, height: sizes[2].height)
         bars[1].frame = CGRect(x: ((a.width - sizes[1].width) / 2).rounded(), y: a.height - 22 - sizes[1].height, width: sizes[1].width, height: sizes[1].height)
     }
     /// Goes to the new places in one movement. What is added fades to nothing, so another change on the way does not jump.
     private func glide() {
-        let layers = [art, side.layer, film.layer, bars[1].layer].compactMap { $0 }.filter { $0 !== art || !moving }
+        let layers = [art, side.layer, film.layer, bars[1].layer, bars[2].layer].compactMap { $0 }.filter { $0 !== art || !moving }
         let old = layers.map { ($0.position, $0.bounds.size) }
         if filmed { film.on = true }
         arrange()
@@ -449,8 +452,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         let on = controls
         NSAnimationContext.runAnimationGroup { c in
             c.duration = 0.2
-            bars[0].animator().alphaValue = on ? 1 : 0
-            bars[1].animator().alphaValue = on ? 1 : 0
+            for b in bars { b.animator().alphaValue = on ? 1 : 0 }
         }
         if active && !leaving { host?.viewerControls(shown: !bare) }
     }
@@ -566,20 +568,28 @@ struct RoundButton: View {
     }
 }
 
-struct ViewerTop: View {
-    @ObservedObject var model: ViewerModel
+/// Alone beside the window buttons, in line with them.
+struct ViewerBack: View {
     let viewer: ViewerView
     var body: some View {
-        HStack(spacing: 6) {
-            RoundButton(symbol: "chevron.left", help: tr("Back to the pictures")) { viewer.close() }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: model.picture?.name ?? "").font(.system(size: 13, weight: .semibold))
-                Text(verbatim: model.picture?.shownFolder ?? "").font(.system(size: 12)).foregroundStyle(.secondary)
-            }
-            .lineLimit(1).truncationMode(.middle)
+        Button { viewer.close() } label: { Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30).contentShape(Circle()) }
+            .buttonStyle(.plain).help(tr("Back to the pictures")).accessibilityLabel(tr("Back to the pictures"))
+            .glassEffect(.regular, in: Circle())
+    }
+}
+/// The name in the middle of the top, one line. The whole path is in its tip and in the details.
+struct ViewerTitle: View {
+    @ObservedObject var model: ViewerModel
+    var body: some View {
+        let path = model.picture?.shownFolder ?? "", folder = (path as NSString).lastPathComponent
+        HStack(spacing: 8) {
+            Text(verbatim: model.picture?.name ?? "").font(.system(size: 13, weight: .semibold)).layoutPriority(1)
+            if !folder.isEmpty { Text(verbatim: folder).font(.system(size: 12)).foregroundStyle(.secondary) }
         }
-        .padding(.leading, 5).padding(.trailing, 18).frame(height: 46)
+        .lineLimit(1).truncationMode(.middle)
+        .padding(.horizontal, 14).frame(height: 30)
         .glassEffect(.regular, in: Capsule())
+        .help(path).accessibilityElement(children: .combine)
     }
 }
 

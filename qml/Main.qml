@@ -151,18 +151,18 @@ ApplicationWindow {
         readonly property int album: app.library.scopeAlbum
         readonly property bool guest: app.library.scope === "opened"
         function show(i) { index = -1; index = i; popup() }
-        MenuRow { text: qsTr("Open"); visible: !viewer.active; onTriggered: app.open(pictureMenu.index) }
-        MenuRow { text: qsTr("Add or Remove Star"); visible: !pictureMenu.guest; onTriggered: app.library.star(pictureMenu.target) }
-        MenuRow { text: qsTr("Add to Album…"); visible: !pictureMenu.guest; onTriggered: { albumMenu.index = pictureMenu.target; albumMenu.popup() } }
-        MenuRow { text: qsTr("Use as Album Cover"); visible: pictureMenu.album > 0; onTriggered: { app.library.setCover(pictureMenu.album, pictureMenu.index); note.show(qsTr("This is the cover of %1 now").arg(app.library.place(app.library.scope).name)) } }
-        MenuRow { text: qsTr("Remove from This Album"); visible: pictureMenu.album > 0 && !app.library.scopeSmart; onTriggered: app.library.removeFromAlbum(pictureMenu.album, pictureMenu.target) }
-        MenuRow { text: qsTr("Show in Folder"); onTriggered: app.library.showInFolder(pictureMenu.index) }
-        MenuRow { text: qsTr("Copy"); onTriggered: { app.library.copy(pictureMenu.target); note.show(pictureMenu.many ? qsTr("%n pictures copied", "", app.library.selected) : qsTr("Copied")) } }
-        MenuRow { text: qsTr("Copy Path"); onTriggered: app.library.copyPath(pictureMenu.index) }
-        MenuRow { text: app.library.pictureSize === "actual" ? qsTr("Fit in the Window") : qsTr("Actual Size"); visible: viewer.active; onTriggered: viewer.toggleActual() }
-        MenuRow { text: viewer.details ? qsTr("Hide Details") : qsTr("Show Details"); visible: viewer.active; onTriggered: viewer.toggleDetails() }
-        MenuRow { text: app.library.viewerFilm ? qsTr("Hide Film Strip") : qsTr("Show Film Strip"); visible: viewer.active; onTriggered: viewer.toggleFilm() }
-        MenuRow { text: qsTr("Move to Trash"); onTriggered: app.trash(pictureMenu.target) }
+        MenuRow { glyph: "open"; text: qsTr("Open"); visible: !viewer.active; onTriggered: app.open(pictureMenu.index) }
+        MenuRow { glyph: "star"; text: qsTr("Add or Remove Star"); visible: !pictureMenu.guest; onTriggered: app.library.star(pictureMenu.target) }
+        MenuRow { glyph: "album"; text: qsTr("Add to Album…"); visible: !pictureMenu.guest; onTriggered: { albumMenu.index = pictureMenu.target; albumMenu.popup() } }
+        MenuRow { glyph: "all"; text: qsTr("Use as Album Cover"); visible: pictureMenu.album > 0; onTriggered: { app.library.setCover(pictureMenu.album, pictureMenu.index); note.show(qsTr("This is the cover of %1 now").arg(app.library.place(app.library.scope).name)) } }
+        MenuRow { glyph: "minus"; text: qsTr("Remove from This Album"); visible: pictureMenu.album > 0 && !app.library.scopeSmart; onTriggered: app.library.removeFromAlbum(pictureMenu.album, pictureMenu.target) }
+        MenuRow { glyph: "folder"; text: qsTr("Show in Folder"); onTriggered: app.library.showInFolder(pictureMenu.index) }
+        MenuRow { glyph: "copy"; text: qsTr("Copy"); onTriggered: { app.library.copy(pictureMenu.target); note.show(pictureMenu.many ? qsTr("%n pictures copied", "", app.library.selected) : qsTr("Copied")) } }
+        MenuRow { glyph: "link"; text: qsTr("Copy Path"); onTriggered: app.library.copyPath(pictureMenu.index) }
+        MenuRow { glyph: "zoom"; text: app.library.pictureSize === "actual" ? qsTr("Fit in the Window") : qsTr("Actual Size"); visible: viewer.active; onTriggered: viewer.toggleActual() }
+        MenuRow { glyph: "info"; text: viewer.details ? qsTr("Hide Details") : qsTr("Show Details"); visible: viewer.active; onTriggered: viewer.toggleDetails() }
+        MenuRow { glyph: "film"; text: app.library.viewerFilm ? qsTr("Hide Film Strip") : qsTr("Show Film Strip"); visible: viewer.active; onTriggered: viewer.toggleFilm() }
+        MenuRow { glyph: "trash"; text: qsTr("Move to Trash"); onTriggered: app.trash(pictureMenu.target) }
     }
 
     Rectangle {

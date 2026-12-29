@@ -11,7 +11,7 @@ Das Programm merkt sich nur, wo die Bilder sind. Es kopiert, verschiebt und änd
 - **Alben** sind Ihre eigenen Sammlungen. Ein Klick auf das Wort Alben zeigt sie alle.
 - **Ordner** sind die hinzugefügten Ordner. Der Pfeil zeigt die Ordner darin.
 
-Das durchgestrichene Auge neben Alben oder Ordner blendet den ganzen Bereich aus. Er steht dann ganz unten unter **Ausgeblendet**; ein Klick holt ihn zurück.
+Das durchgestrichene Auge neben Alben oder Ordner blendet den ganzen Bereich aus. Er steht dann ganz unten unter **Ausgeblendet**; ein Klick holt ihn zurück. Ein einzelnes Album oder ein einzelner Ordner lässt sich über sein Menü ausblenden. Die Bilder bleiben unter Alle Bilder.
 
 Ziehen Sie am rechten Rand, um die Leiste breiter oder schmaler zu machen. Ein Doppelklick auf den Rand stellt die übliche Breite wieder her.
 
