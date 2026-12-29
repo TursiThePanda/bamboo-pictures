@@ -269,6 +269,8 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
   sight. The same on all systems; on the Mac the window buttons are at its top.
 - The right edge of the left panel can be dragged, 180 to 480 px, usual 232; a double click brings that back. The pictures
   always keep 480 px (David, 2026-12-29).
+- Linux: Qt says that the wheel of a mouse comes from a touchpad (6.11, Wayland), so the app looks at the phases and not at the
+  device (`RealWheel` in `src/main.cpp`). QtTest hides this, `tests/wheel.py` turns the wheel through KWin.
 - With groups on, the title of the group that is seen stays at the top of the view until the next one pushes it away (David,
   2026-12-29). The same in the film strip. A click on it does not reach the picture under it, and the arrow keys never leave a
   picture there. On the Mac it is frosted glass, elsewhere the colour of the background.

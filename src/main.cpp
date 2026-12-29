@@ -3,6 +3,8 @@
 #include "Metadata.h"
 #include "Thumbnails.h"
 #include "Words.h"
+#include <QWheelEvent>
+#include <QPointingDevice>
 #include <QCommandLineParser>
 #include <QCryptographicHash>
 #include <QDataStream>
@@ -31,6 +33,28 @@
 using App = QApplication;
 #else
 using App = QGuiApplication;
+#endif
+
+#ifdef Q_OS_LINUX
+// Qt on Wayland (6.11) registers a touchpad for the gestures and no mouse, and then gives the wheel of every mouse to that touchpad.
+// The wheel is known by having no phases, which fingers always have. It is sent on as what it is.
+class RealWheel : public QObject
+{
+    QPointingDevice m_mouse{QStringLiteral("mouse"), 2, QInputDevice::DeviceType::Mouse, QPointingDevice::PointerType::Generic,
+                            QInputDevice::Capability::Position | QInputDevice::Capability::Hover | QInputDevice::Capability::Scroll, 1, 3};
+public:
+    bool eventFilter(QObject *to, QEvent *event) override
+    {
+        if (event->type() != QEvent::Wheel || !to->isWindowType()) return false;
+        const auto *e = static_cast<QWheelEvent *>(event);
+        if (e->deviceType() != QInputDevice::DeviceType::TouchPad || e->phase() != Qt::NoScrollPhase || e->source() != Qt::MouseEventNotSynthesized) return false;
+        QWheelEvent wheel(e->position(), e->globalPosition(), e->pixelDelta(), e->angleDelta(), e->buttons(), e->modifiers(), e->phase(), e->inverted(), e->source(), &m_mouse);
+        wheel.setTimestamp(e->timestamp());
+        QCoreApplication::sendEvent(to, &wheel);
+        event->setAccepted(wheel.isAccepted());
+        return true;
+    }
+};
 #endif
 
 // Saves what the window shows. Only for test scripts.
@@ -191,6 +215,10 @@ int main(int argc, char *argv[])
     Shots shots;
 #ifdef Q_OS_WIN
     WinFrame frame; // has to outlive the window
+#endif
+#ifdef Q_OS_LINUX
+    RealWheel realWheel;
+    app.installEventFilter(&realWheel);
 #endif
     QQmlApplicationEngine engine;
     shots.engine = &engine;
