@@ -5,6 +5,7 @@
 
 class QImageReader;
 class QIODevice;
+class QFile;
 
 namespace Metadata {
 void init();                   // once, before any thread reads a picture
@@ -18,4 +19,5 @@ void prepare(QImageReader &reader, QIODevice &file, const QString &name);
 QSize size(const QImageReader &reader, QIODevice &file);
 // Reads size, date and camera. The picture data itself is not decoded.
 void read(Picture &p);
+void readFrom(QFile &file, Picture &p); // here, from an open file; of p.path only the name is used
 }

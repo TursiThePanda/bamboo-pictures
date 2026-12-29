@@ -19,6 +19,7 @@ add_library(core STATIC
   src/Words.h src/Words.cpp
   src/Grouping.h src/Grouping.cpp
   src/TileLayout.h src/TileLayout.cpp
+  src/Decoder.h src/Decoder.cpp
   src/Metadata.h src/Metadata.cpp
   src/Store.h src/Store.cpp
   src/Thumbnails.h src/Thumbnails.cpp)
@@ -61,7 +62,8 @@ endif()
 enable_testing()
 qt_add_executable(core-tests tests/core_tests.cpp src/Library.h src/Library.cpp)
 qt_add_resources(core-tests "texts" PREFIX "/" FILES ${texts})
-target_compile_definitions(core-tests PRIVATE SOURCES="${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(core-tests PRIVATE SOURCES="${CMAKE_CURRENT_SOURCE_DIR}" PROGRAM="$<TARGET_FILE:bamboo-pictures>")
+add_dependencies(core-tests bamboo-pictures) # which reads the pictures
 target_link_libraries(core-tests PRIVATE core Qt6::Test)
 add_test(NAME core COMMAND core-tests)
 

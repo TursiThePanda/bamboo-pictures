@@ -1,4 +1,5 @@
 #include "Thumbnails.h"
+#include "Decoder.h"
 #include "Metadata.h"
 #include <QColorSpace>
 #include <QCryptographicHash>
@@ -79,8 +80,13 @@ QImage Thumbnails::decode(const QString &path, int pixels, QString *error)
         if (error) *error = file.errorString();
         return {};
     }
+    return Decoder::on() ? Decoder::image(file, path.section(u'/', -1), pixels, error) : decodeFrom(file, path, pixels, error);
+}
+
+QImage Thumbnails::decodeFrom(QFile &file, const QString &name, int pixels, QString *error)
+{
     QImageReader reader;
-    Metadata::prepare(reader, file, path);
+    Metadata::prepare(reader, file, name);
     reader.setAutoTransform(true);
     QSize size = Metadata::size(reader, file);
     size.setHeight(std::abs(size.height())); // a BMP stored from the top down has it negative

@@ -5,6 +5,8 @@
 
 // image://picture/<t|f>/<pixels>/<file time>/<path in base64url>
 // t = small picture kept on disk, f = the picture itself, at most <pixels> on the longer side.
+class QFile;
+
 class Thumbnails : public QQuickAsyncImageProvider
 {
 public:
@@ -14,6 +16,7 @@ public:
 
     static QString url(bool full, int pixels, qint64 modified, const QString &path);
     static constexpr int sizes[] = {320, 640, 1280}; // of the small pictures, longer side
+    static QImage decodeFrom(QFile &file, const QString &name, int pixels, QString *error); // here, from an open file
     static QImage decode(const QString &path, int pixels, QString *error);
     // Keeps the folder under the limit, oldest files first.
     // The small pictures of files that have another path now.

@@ -1,5 +1,6 @@
 #include "Grouping.h"
 #include "Copies.h"
+#include "Decoder.h"
 #include "Library.h"
 #include <utility>
 #include "Metadata.h"
@@ -21,6 +22,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimeZone>
+#include <QtConcurrent>
 #include <exiv2/exiv2.hpp>
 #ifndef Q_OS_WIN
 #include <unistd.h>
@@ -1130,6 +1132,54 @@ private slots:
         QCOMPARE(ask(now), QSize()); // there is no such file
         Thumbnails::follow(cache.path(), old, now, 77);
         QCOMPARE(ask(now), QSize(320, 213)); // only from the disk
+    }
+
+    // Pictures are read in another process. One that breaks it must not take anything else along.
+    void anotherProcessReads()
+    {
+        QTemporaryDir d;
+        const QString in = d.path() + u'/';
+        const auto write = [&](const QString &name, const QByteArray &data) { QFile f(in + name); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(data); };
+        for (int i = 0; i < 24; ++i) picture(in + QString::number(i) + ".png", 90 + i, 60);
+        write("crash.jpg", "BAMBOO CRASH");
+        write("hang.jpg", "BAMBOO HANG");
+        write("bad.jpg", "\xff\xd8\xff\xe0 no picture");
+        write("secret.txt", "nobody else reads this");
+        write("look.jpg", "BAMBOO LOOK " + (in + "secret.txt").toUtf8());
+        qputenv("BAMBOO_TEST_DECODER", "3000");
+        Decoder::use(QStringLiteral(PROGRAM));
+        const auto off = qScopeGuard([] { Decoder::use({}); qunsetenv("BAMBOO_TEST_DECODER"); });
+
+        QString problem;
+        const QImage one = Thumbnails::decode(in + "3.png", 4096, &problem);
+        QVERIFY2(!one.isNull(), qPrintable(problem));
+        QFile same(in + "3.png");
+        QVERIFY(same.open(QIODevice::ReadOnly));
+        QCOMPARE(one, Thumbnails::decodeFrom(same, "3.png", 4096, nullptr)); // not a pixel differs
+        QCOMPARE(one.size(), QSize(93, 60));
+        QCOMPARE(Thumbnails::decode(in + "0.png", 45, nullptr).size(), QSize(45, 30));
+        QVERIFY(Thumbnails::decode(in + "bad.jpg", 100, &problem).isNull());
+        QVERIFY(!problem.isEmpty());
+
+        std::vector<Picture> all(27);
+        for (int i = 0; i < 24; ++i) all[i].path = in + QString::number(i) + ".png";
+        all[24].path = in + "crash.jpg";
+        all[25].path = in + "hang.jpg";
+        all[26].path = in + "bad.jpg";
+        QtConcurrent::blockingMap(all, Metadata::read);
+        for (int i = 0; i < 24; ++i) QCOMPARE(all[i].width, 90 + i);
+        for (int i = 24; i < 27; ++i) QVERIFY(!all[i].width && !all[i].shut); // asked, and not a picture
+
+        Picture look;
+        look.path = in + "look.jpg";
+        Metadata::read(look);
+        qInfo() << look.camera;
+#ifdef Q_OS_WIN
+        QVERIFY(look.camera == "can: read" || look.camera == "can: "); // Windows still lets it read
+#else
+        QCOMPARE(look.camera, "can: ");
+#endif
+        QVERIFY(!QFile::exists(in + "secret.txt.new"));
     }
 
     void formatFromTheFirstBytes()

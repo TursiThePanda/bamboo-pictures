@@ -1,4 +1,5 @@
 #include "Metadata.h"
+#include "Decoder.h"
 #include "Grouping.h"
 #include <QDateTime>
 #include <QFile>
@@ -89,10 +90,77 @@ QSize Metadata::size(const QImageReader &reader, QIODevice &file)
     return size;
 }
 
+// An open file for Exiv2, which otherwise wants a path. Only for reading.
+namespace {
+class Source : public Exiv2::BasicIo
+{
+public:
+    explicit Source(QFile &f) : m_file(f) { m_file.seek(0); }
+    ~Source() override { munmap(); }
+    int open() override { m_end = false; return m_file.seek(0) ? 0 : 1; }
+    int close() override { return munmap(); }
+    size_t write(const Exiv2::byte *, size_t) override { return 0; }
+    size_t write(BasicIo &) override { return 0; }
+    int putb(Exiv2::byte) override { return EOF; }
+    Exiv2::DataBuf read(size_t n) override
+    {
+        n = std::min(n, size());
+        Exiv2::DataBuf out(n);
+        out.resize(read(out.data(), n));
+        return out;
+    }
+    size_t read(Exiv2::byte *to, size_t n) override
+    {
+        const qint64 got = std::max<qint64>(0, m_file.read(reinterpret_cast<char *>(to), qint64(n)));
+        m_end = m_end || size_t(got) < n;
+        return size_t(got);
+    }
+    int getb() override { Exiv2::byte b; return read(&b, 1) == 1 ? b : EOF; }
+    void transfer(BasicIo &) override { throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage, "read only"); }
+    int seek(int64_t by, Position from) override
+    {
+        const qint64 to = by + (from == cur ? m_file.pos() : from == end ? m_file.size() : 0);
+        m_end = false;
+        return to >= 0 && m_file.seek(to) ? 0 : 1;
+    }
+    Exiv2::byte *mmap(bool) override
+    {
+        if (!m_map) m_map = m_file.map(0, m_file.size(), QFileDevice::MapPrivateOption);
+        if (!m_map) throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage, "not mapped");
+        return m_map;
+    }
+    int munmap() override { if (m_map) m_file.unmap(m_map); m_map = nullptr; return 0; }
+    size_t tell() const override { return size_t(m_file.pos()); }
+    size_t size() const override { return size_t(m_file.size()); }
+    bool isopen() const override { return true; }
+    int error() const override { return m_file.error() != QFileDevice::NoError; }
+    bool eof() const override { return m_end; }
+    const std::string &path() const noexcept override { static const std::string none; return none; }
+    void populateFakeData() override {}
+
+private:
+    QFile &m_file;
+    Exiv2::byte *m_map = nullptr;
+    bool m_end = false;
+};
+}
+
 void Metadata::read(Picture &p)
 {
     QFile file(p.path);
     p.shut = !file.open(QIODevice::ReadOnly);
+    p.width = p.height = 0;
+    p.camera.clear();
+    p.takenFromFile = true;
+    p.taken = Grouping::wallClock(p.modified);
+    if (p.shut) return;
+    if (!Decoder::on()) readFrom(file, p);
+    else if (Decoder::info(file, p) == Decoder::NotAsked) p.shut = true;
+    if (!p.width && !p.shut) p.shut = !QFileInfo::exists(p.path); // the disk went away meanwhile
+}
+
+void Metadata::readFrom(QFile &file, Picture &p)
+{
     QImageReader reader;
     prepare(reader, file, p.path);
     QSize size = Metadata::size(reader, file);
@@ -100,18 +168,14 @@ void Metadata::read(Picture &p)
     if (size.width() > 0 && size.height() < 0) size.setHeight(-size.height()); // a BMP stored from the top down
     p.width = size.isValid() ? size.width() : 0;
     p.height = size.isValid() ? size.height() : 0;
-    if (!p.width && !p.shut) p.shut = file.error() != QFileDevice::NoError || !QFileInfo::exists(p.path); // the disk went away meanwhile
-    file.close();
+    p.shut = !p.width && file.error() != QFileDevice::NoError;
     p.camera.clear();
     p.takenFromFile = true;
     p.taken = Grouping::wallClock(p.modified);
 
     try {
-#if defined(Q_OS_WIN)
-        auto image = Exiv2::ImageFactory::open(p.path.toUtf8().toStdString());
-#else
-        auto image = Exiv2::ImageFactory::open(QFile::encodeName(p.path).toStdString());
-#endif
+        auto image = Exiv2::ImageFactory::open(std::make_unique<Source>(file));
+        if (!image) return;
         image->readMetadata();
         const auto &exif = image->exifData();
         auto text = [&](const char *key) {

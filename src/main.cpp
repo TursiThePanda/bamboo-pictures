@@ -1,4 +1,5 @@
 #include "Glyphs.h"
+#include "Decoder.h"
 #include "Library.h"
 #include "Metadata.h"
 #include "Thumbnails.h"
@@ -186,6 +187,7 @@ int main(int argc, char *argv[])
     mallopt(M_MMAP_THRESHOLD, 512 * 1024);
     mallopt(M_ARENA_MAX, 4);
 #endif
+    if (argc > 1 && !qstrcmp(argv[1], "--decode")) return Decoder::serve(argc, argv);
     App app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("bamboo-pictures"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Bamboo Pictures"));
@@ -212,6 +214,8 @@ int main(int argc, char *argv[])
         printf("%s\n", qPrintable(Metadata::suffixes().join(u' ')));
         return 0;
     }
+
+    Decoder::use(QCoreApplication::applicationFilePath());
 
     const QString own = args.value(data);
     const QString dataFolder = own.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) : own;
@@ -274,6 +278,7 @@ int main(int argc, char *argv[])
     library.goToStart();
     take(files);
     const int code = app.exec();
+    Decoder::stop();
     door.close(); // a program started now has to open its own window
     pruning.waitForFinished();
     return code;
