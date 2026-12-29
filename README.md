@@ -1,33 +1,37 @@
 # Bamboo Pictures
 
-A photo library for the Mac that leaves your pictures in their own folders and edits them without touching the originals. Versions for Linux and Windows are being made.
+A photo library for the Mac. Your pictures stay in their own folders, and the editor does not change the original files. Versions for Linux and Windows will follow.
 
-I design Bamboo Pictures, decide what goes into it and test it. The code is written by an AI (Claude).
+I design Bamboo Pictures, decide what goes into it and test it. An AI (Claude) writes the code.
+
+If you like it, please give it a star. Stars help other people find the app, and they keep me going. If something is broken or missing, [open an issue](https://github.com/TursiThePanda/bamboo-pictures/issues/new) and tell me. You can also write what you would like to see in a future release.
+
+I also make [Bamboo Files](https://github.com/TursiThePanda/bamboo-files), a file manager for the Mac. Try it if you work with servers and network folders, or if you miss Windows Explorer.
 
 ![All pictures in groups by month, with albums and folders in the left panel](docs/screenshots/months.webp)
 
 ## Why another photo app
 
-Most photo apps want your pictures inside their own library, and what you did there stays there. Bamboo Pictures only remembers where the pictures are. You add a folder on the computer, on a USB disk or on a network drive, and the app shows it. Remove the folder from the app and nothing on the disk has changed.
+Most photo apps want your pictures in their own library, and the work you do there is hard to take elsewhere. Bamboo Pictures only remembers where the pictures are. You add a folder from the computer, a USB disk or a network drive, and the app shows what is in it. If you remove the folder from the app later, the files on the disk stay as they are.
 
-The Mac version is written in Swift for the Mac, the one for Linux and Windows in C++ with Qt. They share the design, the texts and the rules. The Mac app takes 8 MB.
+The Mac app is in Swift and takes 8 MB. The version for Linux and Windows is in C++ with Qt and shares the design, texts and rules with it.
 
-There is no account, and nothing about you or your pictures leaves the computer. Once a day the app asks GitHub whether there is a newer version; Settings can turn that off.
+You do not need an account, and nothing about you or your pictures leaves the computer. Once a day the app asks GitHub whether there is a newer version. You can turn that off in Settings.
 
 ## What it does
 
 **Looking through pictures**
 - Tiles in their own proportions, squares, a list, or one large picture over a film strip
-- Pinch, or Ctrl and the wheel, changes the size of the tiles; the gap between them goes down to none
-- Groups by hour, day, week, month, year or folder, with the title staying at the top while you scroll
+- Pinch, or Ctrl and the wheel, changes the size of the tiles, and you can set the gap between them down to zero
+- Groups by hour, day, week, month, year or folder. The title of the group stays at the top while you scroll
 - Sorting by date taken, created, modified or added, by name, size, kind or dimensions
-- A folder with or without what is in its subfolders
-- New pictures appear on their own
+- A folder shows its own pictures only, or also those in its subfolders
+- New pictures in a folder show up by themselves
 
 ![Tiles without any gap between them](docs/screenshots/no-gaps.webp)
 
 **One picture**
-- Everything but the picture goes away with a click and comes back with another
+- Click the picture to hide everything around it, and click again to bring it back
 - Zoom, actual size, fit or fill, a film strip, and a panel with the date, size, camera and folder
 - The background stays dark, also in the light theme
 
@@ -35,8 +39,8 @@ There is no account, and nothing about you or your pictures leaves the computer.
 
 **Albums**
 - One picture can be in many albums, and albums can be inside albums
-- Smart albums fill themselves by a saved search
-- A cover and an order of your own
+- A smart album is a saved search and fills itself
+- You choose the cover and the order
 - Stars for pictures, albums and folders
 
 ![The overview of all albums with their covers](docs/screenshots/albums.webp)
@@ -56,12 +60,12 @@ There is no account, and nothing about you or your pictures leaves the computer.
 ![Copies of the same picture in rows, each with a tick for the one that stays](docs/screenshots/duplicates.webp)
 
 **Editing**
-- Light, highlights, shadows, contrast, warmth, tint, saturation and sharpness, with an automatic proposal and presets of your own
+- Light, highlights, shadows, contrast, warmth, tint, saturation and sharpness, with automatic adjustment and your own presets
 - Crop in any shape, straighten, rotate and flip
 - Cover a face, a number plate or a text with black or large pixels
-- The original file is not changed. The edits are in a small readable file beside it, so they move with the folder, and you can go back at any time
+- The app saves the edits in a small readable file beside the picture and does not change the original. They move with the folder, and you can go back at any time
 - Copy the light and colour of one picture to many others
-- Rotate, resize and convert many pictures at once: JPEG, HEIC, AVIF, PNG and TIFF. As copies, or in place of the originals, which go to the Trash
+- Rotate, resize and convert many pictures at once, to JPEG, HEIC, AVIF, PNG or TIFF. The app makes copies, or replaces the originals and moves them to the Trash
 - Export for the web or an e-mail, without the place where the picture was taken
 
 ![The editor with sliders for light and colour](docs/screenshots/editor.webp)
@@ -73,7 +77,7 @@ There is no account, and nothing about you or your pictures leaves the computer.
 - Delete moves a picture to the Trash of the system, with Undo. On a disk without a Trash the app asks before it deletes for good
 - The app changes your files only when you delete, replace or rotate a picture or rename a folder. Rotating sets a mark in the file and leaves the picture data alone
 
-**Formats:** JPEG, PNG, HEIC, AVIF, WebP, TIFF, GIF, BMP, JPEG XL, and RAW files DNG, CR2, CR3, NEF, ARW, RAF, ORF and RW2. Of the RAW files only DNG and CR2 were tried with real pictures so far.
+**Formats:** JPEG, PNG, HEIC, AVIF, WebP, TIFF, GIF, BMP, JPEG XL, and RAW files DNG, CR2, CR3, NEF, ARW, RAF, ORF and RW2. Of the RAW files I have tried only DNG and CR2 with real pictures so far.
 
 The app is in English, Czech, German, French, Polish, Spanish and Italian, and it follows the light or dark theme and the colour of the system.
 
@@ -87,11 +91,11 @@ The app is in English, Czech, German, French, Polish, Spanish and Italian, and i
 | 0.5 AI | An MCP server, so an AI assistant can search and tag your pictures, and change something only after you approve it |
 | Later | Slideshow, also on a TV; a map; tags and ratings; similar pictures; RAW development; an Android app |
 
-The order can still change.
+I may still change the order.
 
 ## Install
 
-This is an early version. It has been tested on macOS 27.
+This is an early version. I have tested it on macOS 27.
 
 **Mac:** Apple Silicon with macOS 26 or newer. Download the DMG from the [latest release](https://github.com/TursiThePanda/bamboo-pictures/releases/latest) and drag Bamboo Pictures to Applications. The app is not signed with a paid Apple certificate, so the first launch needs System Settings > Privacy & Security > Open Anyway once.
 
