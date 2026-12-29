@@ -7,6 +7,7 @@ Las mismas páginas están en la app: en el Mac, en el menú Ayuda; en Linux y W
 - [Primeros pasos](start.md)
 - [Ver y buscar](browse.md)
 - [Una imagen abierta](viewer.md)
+- [Editar una imagen](edit.md)
 - [Álbumes y estrellas](albums.md)
 - [Archivos y papelera](files.md)
 - [Atajos de teclado](shortcuts.md)

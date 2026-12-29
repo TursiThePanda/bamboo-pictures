@@ -7,6 +7,7 @@ Te same strony są w aplikacji: na Macu w menu Pomoc, w Linuksie i Windows na do
 - [Pierwsze kroki](start.md)
 - [Przeglądanie i wyszukiwanie](browse.md)
 - [Otwarty obraz](viewer.md)
+- [Edycja obrazu](edit.md)
 - [Albumy i gwiazdki](albums.md)
 - [Pliki i kosz](files.md)
 - [Skróty klawiszowe](shortcuts.md)

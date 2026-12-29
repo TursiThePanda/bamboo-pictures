@@ -85,10 +85,12 @@ final class App: NSObject, NSApplicationDelegate {
         _ = top("Bamboo Pictures", [item(tr("About Bamboo Pictures"), #selector(NSApplication.orderFrontStandardAboutPanel(_:))), item(tr("Check for Updates…"), #selector(Updates.check(_:)), to: Updates.shared), line(), item(tr("Settings…"), #selector(MainWindow.openSettings(_:)), ",", to: w), line(),
                                     item(tr("Hide Bamboo Pictures"), #selector(NSApplication.hide(_:)), "h"), item(tr("Hide Others"), #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
                                     item(tr("Show All"), #selector(NSApplication.unhideAllApplications(_:))), line(), item(tr("Quit Bamboo Pictures"), #selector(NSApplication.terminate(_:)), "q")])
-        _ = top(tr("File"), [item(tr("Add Folder…"), #selector(MainWindow.addFolder(_:)), "o", to: w), item(tr("New Album"), #selector(MainWindow.newAlbum(_:)), "n", to: w), item(tr("Look for New Pictures"), #selector(MainWindow.rescan(_:)), "r", to: w), line(),
+        _ = top(tr("File"), [item(tr("Add Folder…"), #selector(MainWindow.addFolder(_:)), "o", to: w), item(tr("New Album"), #selector(MainWindow.newAlbum(_:)), "n", to: w), item(tr("Look for New Pictures"), #selector(MainWindow.rescan(_:)), "r", [.command, .shift], to: w), line(),
                          item(tr("Move to Trash"), #selector(MainWindow.moveToTrash(_:)), "\u{8}", to: w), line(), item(tr("Close"), #selector(NSWindow.performClose(_:)), "w")])
         _ = top(tr("Edit"), [item(tr("Undo"), Selector(("undo:")), "z"), item(tr("Redo"), Selector(("redo:")), "Z"), line(), item(tr("Cut"), #selector(NSText.cut(_:)), "x"), item(tr("Copy"), #selector(NSText.copy(_:)), "c"),
                          item(tr("Paste"), #selector(NSText.paste(_:)), "v"), item(tr("Select All"), #selector(NSResponder.selectAll(_:)), "a"), line(), item(tr("Find"), #selector(MainWindow.find(_:)), "f", to: w)])
+        _ = top(tr("Picture"), [item(tr("Edit"), #selector(MainWindow.editPicture(_:)), "e", to: w), line(), item(tr("Rotate Left"), #selector(MainWindow.rotateLeft(_:)), "l", to: w), item(tr("Rotate Right"), #selector(MainWindow.rotateRight(_:)), "r", to: w), line(),
+                            item(tr("Resize…"), #selector(MainWindow.resizePictures(_:)), to: w), item(tr("Convert…"), #selector(MainWindow.convertPictures(_:)), to: w), item(tr("Export…"), #selector(MainWindow.exportPictures(_:)), "e", [.command, .shift], to: w)])
         let group = NSMenuItem(title: tr("Group By"), action: nil, keyEquivalent: ""), groups = NSMenu()
         for (i, g) in Grouping.allCases.enumerated() { groups.addItem(item(tr(g.rawValue), #selector(MainWindow.setGroup(_:)), to: w, tag: i)) }
         group.submenu = groups

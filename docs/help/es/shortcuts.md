@@ -20,6 +20,9 @@
 - I: detalles
 - F: tira de película
 - S: estrella
+- E: editar (Mac)
+- R y Mayús+R: girar a la derecha y a la izquierda (Mac)
+- B al editar: el original un momento (Mac)
 - Esc: volver
 
 ## En todas partes
@@ -35,7 +38,10 @@
 
 - ⌘O: añadir una carpeta
 - ⌘N: nuevo álbum
-- ⌘R: buscar imágenes nuevas
+- ⌘E: editar
+- ⌘L y ⌘R: girar a la izquierda y a la derecha
+- ⇧⌘E: exportar
+- ⇧⌘R: buscar imágenes nuevas
 - ⌘1 a ⌘4: mosaico, cuadrados, lista, tira de película
 - ⌘+ y ⌘−: mosaicos más grandes y más pequeños
 - ⌃⌘F: pantalla completa

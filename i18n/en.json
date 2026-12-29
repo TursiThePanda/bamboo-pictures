@@ -67,6 +67,34 @@
   "Delete %n pictures permanently?": [
    "Delete 1 picture permanently?",
    "Delete %n pictures permanently?"
+  ],
+  "%n pictures changed": [
+   "1 picture changed",
+   "%n pictures changed"
+  ],
+  "%n pictures turned": [
+   "1 picture turned",
+   "%n pictures turned"
+  ],
+  "%n pictures saved": [
+   "1 picture saved",
+   "%n pictures saved"
+  ],
+  "%n pictures replaced. The originals are in the Trash.": [
+   "1 picture replaced. The original is in the Trash.",
+   "%n pictures replaced. The originals are in the Trash."
+  ],
+  "Resize %n pictures": [
+   "Resize 1 picture",
+   "Resize %n pictures"
+  ],
+  "Convert %n pictures": [
+   "Convert 1 picture",
+   "Convert %n pictures"
+  ],
+  "Export %n pictures": [
+   "Export 1 picture",
+   "Export %n pictures"
   ]
  },
  "texts": {}

@@ -20,6 +20,9 @@
 - I: details
 - F: film strip
 - S: star
+- E: edit (Mac)
+- R and Shift+R: rotate right and left (Mac)
+- B in the editor: the original for a moment (Mac)
 - Esc: back
 
 ## Everywhere
@@ -35,7 +38,10 @@
 
 - ⌘O: add a folder
 - ⌘N: new album
-- ⌘R: look for new pictures
+- ⌘E: edit
+- ⌘L and ⌘R: rotate left and right
+- ⇧⌘E: export
+- ⇧⌘R: look for new pictures
 - ⌘1 to ⌘4: tiles, squares, list, film strip
 - ⌘+ and ⌘−: larger and smaller tiles
 - ⌃⌘F: full screen

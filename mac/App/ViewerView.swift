@@ -8,6 +8,7 @@ final class ViewerModel: ObservableObject {
     @Published var index = 0
     @Published var count = 0
     @Published var details = false
+    @Published var editor: EditorModel?
 }
 
 @MainActor
@@ -22,6 +23,8 @@ protocol ViewerHost: AnyObject {
     func trash(_ index: Int?)
     func copyPictures()
     func undoTrash()
+    func make(_ kind: Making.Kind, _ index: Int?)
+    func say(_ text: String)
 }
 
 /// One picture over the whole window. It grows from its tile and goes back into it.
@@ -52,6 +55,14 @@ final class ViewerView: NSView, NSMenuItemValidation {
     private var swipe = 0.0, swiped = false, lastScroll = 0.0
     /// The details come in from the right, the small pictures from below. The picture gets the room that is left.
     let side = Plate(Frost.text), film: ViewerFilm
+    /// The editor has its panel at the same place. The picture then lies on a neutral grey, which does not change how its colours are seen.
+    let editSide = Plate(Frost.text), marks = EditorFrame()
+    private let grey = CALayer()
+    private var editPanel: NSView?, waiting: Int?      // edits that are being written: the time of those before
+    var editor: EditorModel? { model.editor }
+#if TESTING
+    var showing: CGImage? { art.contents.map { $0 as! CGImage } }
+#endif
     static let sideWidth = 290.0
     private(set) var bars: [NSView] = []
     private let strip = DragStrip()
@@ -77,6 +88,8 @@ final class ViewerView: NSView, NSMenuItemValidation {
             reel.addSublayer(l)
         }
         reel.addSublayer(art)
+        grey.opacity = 0
+        layer!.addSublayer(grey)
         layer!.addSublayer(reel)
         layer!.addSublayer(message)
         isHidden = true
@@ -88,7 +101,8 @@ final class ViewerView: NSView, NSMenuItemValidation {
         details.autoresizingMask = [.width, .height]
         side.addSubview(details)
         film.pick = { [weak self] i in if let self, let now = self.index { self.step(i - now); self.window?.makeFirstResponder(self) } }
-        addSubview(film); addSubview(side)
+        marks.isHidden = true
+        addSubview(marks); addSubview(film); addSubview(side); addSubview(editSide)
         for b in bars { b.alphaValue = 0; addSubview(b) }
         library.$settings.map(\.pictureSize).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.free = false; self?.shift = .zero; self?.showControls() }.store(in: &bag)
         library.$settings.map(\.viewerFilm).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.showControls() }.store(in: &bag)
@@ -107,21 +121,29 @@ final class ViewerView: NSView, NSMenuItemValidation {
 
     // MARK: Where the picture is
 
-    private var aside: Bool { active && !leaving && !bare && model.details }
-    private var filmed: Bool { active && !leaving && !bare && library.settings.viewerFilm }
+    private var aside: Bool { active && !leaving && !bare && model.details && editor == nil }
+    private var editing: Bool { active && !leaving && editor != nil }
+    private var filmed: Bool { active && !leaving && !bare && library.settings.viewerFilm && !editing }
     /// How much the small pictures take at the bottom.
     var lift: Double { filmed ? ViewerFilm.tall : 0 }
-    var area: CGRect { CGRect(x: 0, y: 0, width: max(1, bounds.width - (aside ? Self.sideWidth : 0)), height: max(1, bounds.height - lift)) }
-    private var fit: CGSize { fit(model.picture) }
+    /// In the editor nothing lies over the picture, its edges are needed there.
+    var area: CGRect { editing ? CGRect(x: 24, y: 60, width: max(1, bounds.width - Self.sideWidth - 48), height: max(1, bounds.height - 60 - 84)) : CGRect(x: 0, y: 0, width: max(1, bounds.width - (aside ? Self.sideWidth : 0)), height: max(1, bounds.height - lift)) }
+    /// The open picture with the size it is shown in now.
+    private var shape: Picture? {
+        guard let e = editor, var p = model.picture else { return model.picture }
+        p.width = max(1, Int(e.shown.width)); p.height = max(1, Int(e.shown.height))
+        return p
+    }
+    private var fit: CGSize { fit(shape) }
     private func fit(_ p: Picture?) -> CGSize {
         let a = p?.aspect ?? 1, h = min(area.height, area.width / a)
         return CGSize(width: h * a, height: h)
     }
     /// The zoom counts from the size that fits the window. Home is where a picture starts and where 0 goes back to:
     /// fit = the whole picture, never enlarged; fill = as large as the window; actual = one point of it is one point of the screen.
-    var home: Double { home(model.picture) }
+    var home: Double { home(shape) }
     private func home(_ p: Picture?) -> Double {
-        let size = library.settings.pictureSize, fit = fit(p)
+        let size = editing ? "fit" : library.settings.pictureSize, fit = fit(p)
         guard size != "fill", let p, p.width > 0, fit.width > 0 else { return 1 }
         let actual = Double(p.width) / (window?.backingScaleFactor ?? 2) / fit.width
         return size == "actual" ? actual : min(1, actual)
@@ -137,18 +159,19 @@ final class ViewerView: NSView, NSMenuItemValidation {
         let w = fit.width * zoom, h = fit.height * zoom, scale = window?.backingScaleFactor ?? 2
         // On whole points of the screen, or a picture at its actual size would be blurred.
         func whole(_ v: Double) -> Double { (v * scale).rounded() / scale }
-        return CGRect(x: whole((area.width - w) / 2 + shift.x), y: whole((area.height - h) / 2 + shift.y), width: w, height: h)
+        return CGRect(x: whole(area.minX + (area.width - w) / 2 + shift.x), y: whole(area.minY + (area.height - h) / 2 + shift.y), width: w, height: h)
     }
     private func place(_ z: Double, _ s: CGPoint) {
         zoom = z
         let spareX = max(0, (fit.width * z - area.width) / 2), spareY = max(0, (fit.height * z - area.height) / 2)
         shift = CGPoint(x: min(spareX, max(-spareX, s.x)), y: min(spareY, max(-spareY, s.y)))
         art.frame = pictureFrame
+        marks.picture = pictureFrame
         load()
         window?.invalidateCursorRects(for: self)
     }
     func zoom(by factor: Double, at p: CGPoint) {
-        guard active, !moving else { return }
+        guard active, !moving, editor?.mode ?? .light == .light else { return }
         free = true
         let z = min(max(8, home * 2), max(min(1, home), zoom * factor)), q = z / zoom, cx = p.x - area.midX, cy = p.y - area.midY
         place(z, CGPoint(x: cx - (cx - shift.x) * q, y: cy - (cy - shift.y) * q))
@@ -159,7 +182,10 @@ final class ViewerView: NSView, NSMenuItemValidation {
     }
     private func arrange() {
         if active && !moving { place(free ? zoom : home, shift) }
-        let a = area
+        let a = area, wide0 = editing ? bounds.width - Self.sideWidth : a.width
+        grey.frame = bounds
+        marks.frame = bounds
+        editSide.frame = CGRect(x: editing ? bounds.width - Self.sideWidth : bounds.width, y: 0, width: Self.sideWidth, height: bounds.height)
         message.frame = CGRect(x: 0, y: a.midY - 10, width: a.width, height: 20)
         strip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 10)
         side.frame = CGRect(x: aside ? a.width : bounds.width, y: 0, width: Self.sideWidth, height: bounds.height)
@@ -169,13 +195,13 @@ final class ViewerView: NSView, NSMenuItemValidation {
         // In one line with the window buttons, whose middle is 26 from the top.
         bars[0].frame = CGRect(x: left, y: (26 - sizes[0].height / 2).rounded(), width: sizes[0].width, height: sizes[0].height)
         // In the middle of the picture, as long as it does not touch the button.
-        let room = a.width - bars[0].frame.maxX - 32, wide = min(sizes[2].width, max(60, room))
-        bars[2].frame = CGRect(x: max(bars[0].frame.maxX + 16, ((a.width - wide) / 2).rounded()), y: (26 - sizes[2].height / 2).rounded(), width: wide, height: sizes[2].height)
-        bars[1].frame = CGRect(x: ((a.width - sizes[1].width) / 2).rounded(), y: a.height - 22 - sizes[1].height, width: sizes[1].width, height: sizes[1].height)
+        let room = wide0 - bars[0].frame.maxX - 32, wide = min(sizes[2].width, max(60, room))
+        bars[2].frame = CGRect(x: max(bars[0].frame.maxX + 16, ((wide0 - wide) / 2).rounded()), y: (26 - sizes[2].height / 2).rounded(), width: wide, height: sizes[2].height)
+        bars[1].frame = CGRect(x: ((wide0 - sizes[1].width) / 2).rounded(), y: (editing ? bounds.height : a.height) - 22 - sizes[1].height, width: sizes[1].width, height: sizes[1].height)
     }
     /// Goes to the new places in one movement. What is added fades to nothing, so another change on the way does not jump.
     private func glide() {
-        let layers = [art, side.layer, film.layer, bars[1].layer, bars[2].layer].compactMap { $0 }.filter { $0 !== art || !moving }
+        let layers = [art, side.layer, editSide.layer, film.layer, bars[1].layer, bars[2].layer].compactMap { $0 }.filter { $0 !== art || !moving }
         let old = layers.map { ($0.position, $0.bounds.size) }
         if filmed { film.on = true }
         arrange()
@@ -199,6 +225,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
 
     private func start(_ i: Int) {
         guard let p = library.picture(i) else { return }
+        keepEdits()
         index = i
         pictureId = p.id
         model.picture = p; model.index = i; model.count = library.count
@@ -251,6 +278,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
     }
     func close() {
         guard let i = index, let host, !leaving else { return }
+        endEditing(moves: false)
         leaving = true
         endSlide()
         model.details = false
@@ -261,6 +289,9 @@ final class ViewerView: NSView, NSMenuItemValidation {
         move(from, host.tileFrame(i), 0, library.radius, open: false) { [weak self] in self?.gone() }
     }
     private func gone() {
+        keepEdits()
+        model.editor = nil; showEditor()
+        waiting = nil
         index = nil
         endSlide()
         leaving = false; moving = false
@@ -300,7 +331,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         let next = max(0, min(library.count - 1, i + n))
         guard next != i else { return }
         if moving { turn += 1; moving = false; art.removeAllAnimations(); showControls() }
-        let now = ProcessInfo.processInfo.systemUptime, quick = !library.settings.slides || now - lastStep < 0.15
+        let now = ProcessInfo.processInfo.systemUptime, quick = !library.settings.slides || now - lastStep < 0.15 || editor != nil
         lastStep = now
         go(next, moves: !quick)
     }
@@ -312,6 +343,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         start(next)
         art.cornerRadius = 0
         art.frame = pictureFrame
+        if editor != nil { openEditor() }
         guard moves else {
             // Going through many quickly just changes them.
             if art.contents == nil, message.isHidden { show(under, former, 0); art.backgroundColor = nil }
@@ -412,7 +444,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         let moved = i != index
         index = i
         model.index = i; model.count = library.count
-        if model.picture != p { model.picture = p }
+        if let old = waiting, p.edited == old {} else if model.picture != p { waiting = nil; model.picture = p }        // until they are written it stays as it was left
         if moved { host?.viewerChanged(i) }
         film.show(i, animated: false)
         film.rebuild()
@@ -422,11 +454,11 @@ final class ViewerView: NSView, NSMenuItemValidation {
     // MARK: The picture
 
     private func load() {
-        guard let p = model.picture, p.readable, active else { return }
+        guard let p = model.picture, p.readable, active, editor == nil, waiting == nil else { return }
         let scale = window?.backingScaleFactor ?? 2
         if art.contents == nil { art.contents = thumbs.cached(p, 1280) ?? thumbs.cached(p, 640) ?? thumbs.cached(p, 320) }
         let screen = Int((max(bounds.width, bounds.height) * scale / 512).rounded(.up)) * 512
-        let pixels = zoom > 1.2 || zoom > 1 && library.settings.pictureSize == "actual" ? 8192 : max(1024, screen), key = "\(p.id)/\(p.modified)/\(pixels)"
+        let pixels = zoom > 1.2 || zoom > 1 && library.settings.pictureSize == "actual" ? 8192 : max(1024, screen), key = "\(p.id)/\(p.modified)/\(p.edited)/\(pixels)"
         guard key != shownKey else { return }
         if let i = thumbs.cached(p, pixels, large: true) { put(i); shownKey = key; return }
         if moving { return }
@@ -471,9 +503,9 @@ final class ViewerView: NSView, NSMenuItemValidation {
         pressed = convert(e.locationInWindow, from: nil); before = shift; dragged = false
     }
     override func mouseDragged(with e: NSEvent) {
-        guard let start = pressed, !moving else { return }
+        guard let start = pressed, !moving, editor == nil || zoom > home else { return }
         let p = convert(e.locationInWindow, from: nil)
-        if zoom <= 1 {      // out into another app
+        if zoom <= 1 && editor == nil {      // out into another app
             guard !dragged, hypot(p.x - start.x, p.y - start.y) > 8, let now = model.picture else { return }
             dragged = true
             pressed = nil
@@ -487,6 +519,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         defer { pressed = nil }
         guard pressed != nil, !moving else { return }
         if dragged { NSCursor.openHand.set(); return }
+        if editor != nil { return }     // nothing is hidden there
         bare.toggle()
         showControls()
     }
@@ -498,7 +531,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
             return
         }
         if fine && free && zoom > 1 { place(zoom, CGPoint(x: shift.x + dx, y: shift.y + dy)); return }
-        guard d != 0 || e.phase != [] else { return }
+        guard d != 0 || e.phase != [], editor == nil else { return }      // too easy to leave the picture by it
         if !fine { step(d < 0 ? 1 : -1); return }      // one picture for each notch of the wheel
         // One picture for one movement of the fingers. A mouse that scrolls smoothly has no phases, there a pause ends it.
         if e.phase == .began || e.phase == [] && e.momentumPhase == [] && e.timestamp - lastScroll > 0.25 { swipe = 0; swiped = false }
@@ -513,7 +546,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         swipe += d
         if abs(swipe) > 50 { swiped = true; step(swipe < 0 ? 1 : -1) }
     }
-    override func menu(for e: NSEvent) -> NSMenu? { moving ? nil : index.flatMap { host?.menu(for: $0) } }
+    override func menu(for e: NSEvent) -> NSMenu? { moving || editor != nil ? nil : index.flatMap { host?.menu(for: $0) } }
     override func magnify(with e: NSEvent) { zoom(by: 1 + e.magnification, at: convert(e.locationInWindow, from: nil)) }
     override func keyDown(with e: NSEvent) {
         guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { super.keyDown(with: e); return }
@@ -521,9 +554,15 @@ final class ViewerView: NSView, NSMenuItemValidation {
         switch e.specialKey {
         case .leftArrow: step(-1)
         case .rightArrow: step(1)
+        case .delete where editor != nil, .deleteForward where editor != nil: if let e = editor, e.mode == .cover, e.picked != nil { e.uncover(e.picked) }
         case .delete, .deleteForward: if !e.isARepeat { host?.trash(index) }     // a held key would take one picture after another
         default:
             switch e.charactersIgnoringModifiers?.lowercased() {
+            case "\u{1b}" where editor != nil, "\r" where editor != nil: if editor!.mode != .light { editor!.mode = .light } else { endEditing() }
+            case "e": if editor == nil { edit() } else { endEditing() }
+            case "r": rotate(clockwise: !e.modifierFlags.contains(.shift))
+            case "b" where editor != nil: editor!.before.toggle()
+            case "i" where editor != nil, "f" where editor != nil, " " where editor != nil, "1" where editor != nil: break
             case "\u{1b}": if model.details { model.details = false } else { close() }
             case " ": step(1)
             case "s": library.star(index)
@@ -538,8 +577,103 @@ final class ViewerView: NSView, NSMenuItemValidation {
         }
     }
     @objc func copy(_ sender: Any?) { host?.copyPictures() }
-    @objc func undo(_ sender: Any?) { host?.undoTrash() }
-    func validateMenuItem(_ i: NSMenuItem) -> Bool { i.action == #selector(undo(_:)) ? library.canUndo : true }
+    @objc func undo(_ sender: Any?) { if let e = editor { e.undo() } else { host?.undoTrash() } }
+    @objc func redo(_ sender: Any?) { editor?.redo() }
+    func validateMenuItem(_ i: NSMenuItem) -> Bool {
+        switch i.action {
+        case #selector(undo(_:)): editor?.canUndo ?? library.canUndo
+        case #selector(redo(_:)): editor?.canRedo ?? false
+        default: true
+        }
+    }
+
+    // MARK: Editing
+
+    func rotate(clockwise: Bool) { if let e = editor { e.turn(clockwise: clockwise) } else if let i = index { library.turn(i, clockwise: clockwise) } }
+    func edit() {
+        guard active, !leaving, editor == nil, model.picture?.readable == true else { return }
+        if moving { turn += 1; moving = false; art.removeAllAnimations() }
+        endSlide()
+        bare = false
+        openEditor()
+        glide()
+        showControls()
+    }
+    /// For the picture that is open now.
+    private func openEditor() {
+        guard let p = model.picture, p.readable else { model.editor = nil; showEditor(); return }
+        let edits: Edits
+        do { edits = try Edits.read(p.path) ?? Edits() } catch { host?.say(tr("The edits of %1 were made by a newer Bamboo Pictures", p.name)); model.editor = nil; showEditor(); return }
+        ticket?.cancel(); shownKey = ""
+        if art.contents == nil { art.contents = thumbs.cached(p, 1280) ?? thumbs.cached(p, 640) ?? thumbs.cached(p, 320) }
+        let scale = window?.backingScaleFactor ?? 2
+        let e = EditorModel(p, edits, reader: library.reader, pixels: min(4096, max(1024, Int(max(bounds.width, bounds.height) * scale))))
+        e.onImage = { [weak self, weak e] i in guard let self, let e, self.editor === e else { return }; self.art.contents = i; self.art.backgroundColor = nil; self.under.isHidden = true; self.sharp = true }
+        e.onShape = { [weak self, weak e] moves in
+            guard let self, let e, self.editor === e else { return }
+            if moves { self.free = false; self.shift = .zero; self.glide() } else { self.arrange() }
+            self.marks.needsDisplay = true
+            self.window?.invalidateCursorRects(for: self.marks)
+        }
+        e.onProblem = { [weak self] t in self?.host?.say(t); self?.endEditing() }
+        free = false; shift = .zero
+        model.editor = e
+        showEditor()
+    }
+    private func showEditor() {
+        editPanel?.removeFromSuperview()
+        editPanel = nil
+        marks.editor = editor
+        marks.isHidden = editor == nil
+        let night = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        grey.backgroundColor = CGColor(gray: night ? 0.17 : 0.72, alpha: 1)
+        grey.opacity = editor == nil ? 0 : 1
+        guard let e = editor else { return }
+        let v = NSHostingView(rootView: EditorPanel(model: e, library: library, done: { [weak self] in self?.endEditing() }, export: { [weak self] in self?.exportEdited() }))
+        v.sizingOptions = []
+        v.safeAreaRegions = []
+        v.frame = CGRect(x: 0, y: 0, width: Self.sideWidth, height: bounds.height)
+        v.autoresizingMask = [.width, .height]
+        editSide.addSubview(v)
+        editPanel = v
+    }
+    /// Writes what was changed. The picture stays on the screen as it was left until the index knows the new one.
+    private func keepEdits(then: (() -> Void)? = nil) {
+        guard let e = editor, e.changed else { then?(); return }
+        let p = e.picture
+        if var q = model.picture, q.id == p.id { let s = e.edits.result(e.size); q.width = Int(s.width); q.height = Int(s.height); model.picture = q; waiting = p.edited }
+        library.setEdits(p, e.edits) { [weak self] problem in
+            if let problem { self?.host?.say(problem) }
+            if let self, self.waiting != nil, self.pictureId == p.id { self.waiting = nil; self.follow() }
+            if let f = self?.afterEdits { self?.afterEdits = nil; f() }
+            then?()
+        }
+    }
+    func endEditing(moves: Bool = true) {
+        guard let e = editor else { return }
+        if e.before { e.before = false }
+        e.mode = .light
+        keepEdits()
+        model.editor = nil
+        side.isHidden = false
+        free = false; shift = .zero
+        // The panel goes with its picture still in it.
+        let old = editPanel
+        editPanel = nil
+        showEditor()
+        if moves { glide(); showControls() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { old?.removeFromSuperview() }
+        if waiting == nil { load() }
+    }
+    /// An export is made from what is on the disk.
+    private func exportEdited() {
+        guard let e = editor else { return }
+        let id = e.picture.id
+        endEditing()
+        func go() { if let i = library.index(of: id) { host?.make(.export, i) } }
+        if waiting == nil { go() } else { afterEdits = go }
+    }
+    private var afterEdits: (() -> Void)?
     func toggleFilm() { let on = bare || !library.settings.viewerFilm; if bare { bare = false; showControls() }; library.setViewerFilm(on) }
     func toggleDetails() { let on = bare || !model.details; if bare { bare = false; showControls() }; model.details = on }
 }
@@ -606,10 +740,14 @@ struct ViewerBottom: View {
             RoundButton(symbol: "chevron.left", help: tr("Previous")) { viewer.step(-1) }.disabled(model.index == 0)
             RoundButton(symbol: "chevron.right", help: tr("Next")) { viewer.step(1) }.disabled(model.index + 1 >= model.count)
             if !guest { RoundButton(symbol: model.picture?.starred == true ? "star.fill" : "star", help: model.picture?.starred == true ? tr("Remove Star") : tr("Star")) { library.star(viewer.index) } }
-            RoundButton(symbol: "info", help: tr("Details"), on: model.details) { viewer.toggleDetails() }
-            RoundButton(symbol: "film", help: tr("Film Strip"), on: library.settings.viewerFilm) { viewer.toggleFilm() }
-            RoundButton(symbol: "trash", help: tr("Move to Trash")) { viewer.host?.trash(viewer.index) }
-            if !guest { AlbumMenu(library: library, target: { viewer.index }).padding(.horizontal, 8) }
+            if model.editor == nil {
+                RoundButton(symbol: "info", help: tr("Details"), on: model.details) { viewer.toggleDetails() }
+                RoundButton(symbol: "film", help: tr("Film Strip"), on: library.settings.viewerFilm) { viewer.toggleFilm() }
+                RoundButton(symbol: "rotate.right", help: tr("Rotate Right")) { viewer.rotate(clockwise: true) }
+                RoundButton(symbol: "slider.horizontal.3", help: tr("Edit")) { viewer.edit() }.disabled(model.picture?.readable != true)
+                RoundButton(symbol: "trash", help: tr("Move to Trash")) { viewer.host?.trash(viewer.index) }
+                if !guest { AlbumMenu(library: library, target: { viewer.index }).padding(.horizontal, 8) }
+            }
         }
         .padding(5)
         .glassEffect(.regular, in: Capsule())

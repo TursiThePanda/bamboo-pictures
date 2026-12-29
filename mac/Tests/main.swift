@@ -1,5 +1,7 @@
 import AppKit
 import Combine
+import CoreImage
+import IOSurface
 import SQLite3
 
 // Tests of the core without a window. The same cases as ../tests/core_tests.cpp.
@@ -12,6 +14,12 @@ struct LocalReader: ImageReading {
         return try? PropertyListSerialization.propertyList(from: d, format: nil) as? [String: Any]
     }
     func image(_ path: String, pixels: Int, large: Bool) -> CGImage? { nil }
+    func original(_ path: String, pixels: Int, deep: Bool) -> CGImage? {
+        guard let f = FileHandle(forReadingAtPath: path), let s = ImageDecoding.decode(f, maxPixels: pixels, fromImageAlways: true, deep: deep)?.0 else { return nil }
+        return Drawing.context.createCGImage(CIImage(ioSurface: s, options: [.colorSpace: Drawing.p3]), from: CGRect(x: 0, y: 0, width: s.width, height: s.height), format: deep ? .RGBAh : .BGRA8, colorSpace: Drawing.p3)
+    }
+    func turn(_ path: String, orientation: Int, to: String) -> Bool { ImageDecoding.turn(FileHandle(forReadingAtPath: path)!, to: FileHandle(forWritingAtPath: to)!, orientation: orientation) }
+    func write(_ pixels: IOSurface, _ e: Encoding, details path: String, to: String) -> Bool { ImageDecoding.write(pixels, details: FileHandle(forReadingAtPath: path)!, to: FileHandle(forWritingAtPath: to)!, how: e.how) }
 }
 
 Words.forced = "en"
@@ -36,8 +44,10 @@ func same<T: Equatable>(_ a: T, _ b: T, line: Int = #line) { check(a == b, "\(a)
 @MainActor func names(_ l: Library) -> [String] { (0..<l.count).map { l.picture($0)!.name } }
 @MainActor func find(_ l: Library, _ n: String) -> Int { names(l).firstIndex(of: n) ?? -1 }
 
+let onlyEdits = ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "edits"     // the rest takes most of a minute
 let temp = FileManager.default.temporaryDirectory.appendingPathComponent("bamboo-pictures-test-\(UUID().uuidString)")
 @MainActor func folder(_ n: String) -> URL { let u = temp.appendingPathComponent(n); try! FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u }
+if onlyEdits { editTests(); try? FileManager.default.removeItem(at: temp); print(bad == 0 ? "ALL PASSED (\(good) checks)" : "FAILED \(bad) of \(good + bad)"); exit(bad == 0 ? 0 : 1) }
 
 func ms(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12) -> Int { Grouping.exif(String(format: "%04d:%02d:%02d %02d:05:00", y, m, d, h))! }
 
@@ -821,11 +831,12 @@ do {
     same(trashed[3], 1); same(failed.count, 1); check(there("In/a (1).png") && there("a.png") && there("In/b (1).png") && !there("In/a (2).png"), "what is not certain stays: \(failed)")
     searched(l); l.undo(); until { restored == 4 }
 }
+editTests()
 // Every setting comes back from the disk
 do {
     var s = Library.Settings()
     s.mode = "film"; s.group = "day"; s.theme = "dark"; s.sort = "name"; s.ascending = true; s.gap = 1; s.tileSize = 2; s.rowSize = 3; s.glass = 0.1; s.wheel = "zoom"; s.viewerFilm = true
-    s.pictureSize = "fill"; s.autoLook = false; s.slides = false; s.panelWidth = 300; s.hiddenSections = ["x"]; s.subfolders = false; s.flipped = ["y"]; s.start = "last"; s.last = "starred"; s.quietCopies = ["/z"]
+    s.pictureSize = "fill"; s.autoLook = false; s.slides = false; s.panelWidth = 300; s.hiddenSections = ["x"]; s.subfolders = false; s.flipped = ["y"]; s.start = "last"; s.last = "starred"; s.looks = [.init(name: "Warm", look: .init())]; s.quietCopies = ["/z"]
     let plain = Mirror(reflecting: Library.Settings()).children.map { "\($0.value)" }
     for (n, c) in Mirror(reflecting: s).children.enumerated() { check("\(c.value)" != plain[n], "\(c.label!) is not tested here") }
     same(try! JSONDecoder().decode(Library.Settings.self, from: JSONEncoder().encode(s)), s)

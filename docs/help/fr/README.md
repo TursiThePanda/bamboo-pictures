@@ -7,6 +7,7 @@ Les mêmes pages sont dans l’app : menu Aide sur le Mac, en bas du panneau de 
 - [Premiers pas](start.md)
 - [Parcourir et rechercher](browse.md)
 - [Une image ouverte](viewer.md)
+- [Modifier une image](edit.md)
 - [Albums et étoiles](albums.md)
 - [Fichiers et corbeille](files.md)
 - [Raccourcis clavier](shortcuts.md)

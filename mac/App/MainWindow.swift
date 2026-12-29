@@ -39,7 +39,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     private(set) lazy var settings = SettingsWindow(library: library, state: state)
     let gallery: GalleryView, viewer: ViewerView
     private let root = FlippedView(), side = Frost(Frost.text), back = Frost(Frost.open), black = NSView()
-    private let bar: Floating, note: QuietHost, empty: Floating
+    private let bar: Floating, note: QuietHost, empty: Floating, workBar: Floating
     let copyBar: Floating
     private let panelStrip = DragStrip(), topStrip = DragStrip()
     private var bag: Set<AnyCancellable> = []
@@ -53,6 +53,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         viewer = ViewerView(library: library, thumbs: thumbs)
         bar = Floating(SelectionBar(library: library).environmentObject(state))
         copyBar = Floating(CopyBar(library: library).environmentObject(state))
+        workBar = Floating(WorkBar(library: library))
         note = QuietHost(rootView: NoteView(state: state))
         empty = Floating(EmptyNote(library: library, state: state))
         super.init()
@@ -77,7 +78,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         side.addSubview(panel)
         panel.autoresizingMask = [.width, .height]
         side.addSubview(panelStrip)
-        [back, black, gallery, topStrip, empty, bar, copyBar, side, edge, viewer, note].forEach(root.addSubview)
+        [back, black, gallery, topStrip, empty, bar, copyBar, side, edge, viewer, workBar, note].forEach(root.addSubview)
         black.wantsLayer = true
         black.layer?.backgroundColor = .black
         black.alphaValue = 0
@@ -110,6 +111,8 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         for p in [library.$copySearch, library.$comparing] { p.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag) }
         for p in [library.$shownSpare, library.$copiesRead] { p.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag) }
         library.layoutChanged.sink { [weak self] in self?.root.needsLayout = true }.store(in: &bag)
+        library.$work.map { $0 != nil }.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
+        state.make = { [weak self] in self?.make($0, nil) }
         library.$scanning.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
         state.$note.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
         library.$settings.map(\.slides).removeDuplicates().sink { Motion.on = $0 }.store(in: &bag)
@@ -128,7 +131,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         window.toolbarStyle = .unified
     }
 
-    var frosts: [Frost] { [back, side, viewer.side, viewer.film] }
+    var frosts: [Frost] { [back, side, viewer.side, viewer.editSide, viewer.film] }
     private func setGlass(_ g: Double) { for f in frosts { f.clear = full ? 0 : min(1, max(0, g)) } }
     /// On the full screen nothing is behind the window and glass would only show its own blue grey tint. The window is
     /// solid there, light or dark as the rest, and an open picture lies on black.
@@ -163,6 +166,9 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         copyBar.isHidden = !copyBarShown || viewer.active
         copyBar.frame = CGRect(x: (middle - c.width / 2).rounded(), y: b.height - c.height - (library.film ? 122 : 24), width: c.width, height: c.height)
         note.frame = CGRect(x: ((viewer.active ? b.midX : middle) - n.width / 2).rounded(), y: b.height - 90 - viewer.lift - n.height, width: n.width, height: n.height)
+        let q = workBar.fittingSize
+        workBar.isHidden = library.work.map { $0.total < 2 && $0.kind == "turn" } ?? true
+        workBar.frame = CGRect(x: ((viewer.active ? b.midX : middle) - q.width / 2).rounded(), y: 60, width: q.width, height: q.height)
         empty.isHidden = library.count > 0 || !library.cards.isEmpty
         empty.frame = CGRect(x: (middle - e.width / 2).rounded(), y: ((b.height - e.height) / 2).rounded(), width: e.width, height: e.height)
     }
@@ -218,6 +224,26 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         a.beginSheetModal(for: window) { [weak self] r in if r == .alertFirstButtonReturn { self?.library.trashCopies() } }
     }
     func undoTrash() { library.undo() }
+    /// Asks what to make of them.
+    func make(_ kind: Making.Kind, _ index: Int?) {
+        let all = library.pictures(index).filter(\.readable)
+        guard !all.isEmpty, window.attachedSheet == nil else { return }
+        let ids = all.map(\.id)
+        MakingDialog(kind, all) { [weak self] m in
+            guard let l = self?.library else { return }
+            // Those that were chosen, whatever happened to the selection meanwhile.
+            l.make(m, ids: ids)
+        }.show(over: window)
+    }
+    private func onPointed(_ run: (Int?) -> Void) { switch pointed { case .nothing: break; case .selection: run(nil); case .one(let i): run(i) } }
+    @objc func rotateLeft(_ s: Any?) { if viewer.active { viewer.rotate(clockwise: false) } else { onPointed { library.turn($0, clockwise: false) } } }
+    @objc func rotateRight(_ s: Any?) { if viewer.active { viewer.rotate(clockwise: true) } else { onPointed { library.turn($0, clockwise: true) } } }
+    @objc func editPicture(_ s: Any?) {
+        if viewer.active { viewer.edit() } else if let i = library.selection.count == 1 ? library.index(of: library.selection.first!) : { if case .one(let i) = pointed { i } else { nil } }() { viewer.show(i); viewer.edit() }
+    }
+    @objc func resizePictures(_ s: Any?) { onPointed { make(.resize, $0) } }
+    @objc func convertPictures(_ s: Any?) { onPointed { make(.convert, $0) } }
+    @objc func exportPictures(_ s: Any?) { onPointed { make(.export, $0) } }
     @objc func moveToTrash(_ s: Any?) { switch pointed { case .nothing: break; case .selection: trash(nil); case .one(let i): trash(i) } }
     func copyPictures() { switch pointed { case .nothing: break; case .selection: copy(nil); case .one(let i): copy(i) } }
 
@@ -250,6 +276,11 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         case .failed(let text): state.say(text)
         case .relocated(let path): state.say(tr("Now in %1", path))
         case .renamed(let name): state.say(tr("Renamed to %1", name))
+        case .worked(let kind, let n, let back):
+            switch kind {
+            case "turn", "edit": if n > 1 { state.say(kind == "turn" ? trn("%n pictures turned", n) : trn("%n pictures changed", n)) }
+            default: state.say(back ? (n == 1 ? tr("Replaced. The original is in the Trash.") : trn("%n pictures replaced. The originals are in the Trash.", n)) : n == 1 ? tr("1 picture saved") : trn("%n pictures saved", n), undo: back)
+            }
         case .scanned(let name, let n, let readable):
             state.say(!readable ? tr("%1 cannot be read now", name) : n == 0 ? tr("No new pictures in %1", name) : n == 1 ? tr("1 new picture in %1", name) : trn("%n new pictures in %1", n, name))
         case .cannotTrash(let n, let name):
@@ -300,6 +331,21 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         if library.scopeAlbum != 0 { add(tr("Use as Album Cover"), "photo", one { w, i in w.library.setCover(w.library.scopeAlbum, i); w.state.say(tr("This is the cover of %1 now", w.library.albumName(w.library.scopeAlbum))) }) }
         if library.album(library.scopeAlbum)?.rule == nil, library.scopeAlbum != 0 { add(tr("Remove from This Album"), "minus.circle", on { $0.library.removeFromAlbum($0.library.scopeAlbum, $1) }) }
         }
+        m.addItem(.separator())
+        if !many { add(tr("Edit"), "slider.horizontal.3", one { w, i in if w.viewer.active { w.viewer.edit() } else { w.viewer.show(i); w.viewer.edit() } }) }
+        add(tr("Rotate Left"), "rotate.left", on { $0.library.turn($1, clockwise: false) })
+        add(tr("Rotate Right"), "rotate.right", on { $0.library.turn($1, clockwise: true) })
+        let light = NSMenuItem(title: tr("Light and Colour"), action: nil, keyEquivalent: ""), looks = NSMenu()
+        if !many { add(tr("Copy Light and Colour"), "doc.on.doc", to: looks, one { w, i in if let p = w.library.picture(i) { w.library.copiedLook = (try? Edits.read(p.path))??.look ?? .init() } }) }
+        if let l = library.copiedLook { add(tr("Paste Light and Colour"), "doc.on.clipboard", to: looks, on { $0.library.setLook(l, $1) }) }
+        for l in library.settings.looks { add(l.name, "camera.filters", to: looks, on { $0.library.setLook(l.look, $1) }) }
+        light.submenu = looks
+        light.image = NSImage(systemSymbolName: "sun.max", accessibilityDescription: nil)
+        if looks.numberOfItems > 0 { m.addItem(light) }
+        if library.pictures(many ? nil : index).contains(where: { $0.edited != 0 }) { add(tr("Revert to Original"), "arrow.uturn.backward", on { $0.library.revert($1) }) }
+        add(tr("Resize…"), "arrow.up.left.and.arrow.down.right.square", on { $0.make(.resize, $1) })
+        add(tr("Convert…"), "arrow.triangle.2.circlepath", on { $0.make(.convert, $1) })
+        add(tr("Export…"), "square.and.arrow.up", on { $0.make(.export, $1) })
         m.addItem(.separator())
         add(tr("Show in Finder"), "folder", one { if let p = $0.library.picture($1) { NSWorkspace.shared.activateFileViewerSelecting([p.url]) } })
         add(tr("Copy"), "doc.on.doc", on { $0.copy($1) })
@@ -374,6 +420,9 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         case #selector(setSort(_:)): i.state = Sorting.allCases[i.tag] == library.sorting ? .on : .off; return !viewer.active
         case #selector(setAscending(_:)): i.state = (i.tag == 1) == library.settings.ascending ? .on : .off; return !viewer.active
         case #selector(setSubfolders(_:)): i.state = library.settings.subfolders ? .on : .off; return !viewer.active
+        case #selector(rotateLeft(_:)), #selector(rotateRight(_:)), #selector(resizePictures(_:)), #selector(convertPictures(_:)), #selector(exportPictures(_:)): return window.attachedSheet == nil && pointed != .nothing && !(window.firstResponder is NSText) && (viewer.editor == nil || i.action == #selector(rotateLeft(_:)) || i.action == #selector(rotateRight(_:)))
+        case #selector(editPicture(_:)): return window.attachedSheet == nil && viewer.editor == nil && (viewer.active || library.selection.count == 1 || library.selection.isEmpty && pointed != .nothing) && !(window.firstResponder is NSText)
+        case #selector(moveToTrash(_:)) where viewer.editor != nil: return false
         case #selector(moveToTrash(_:)): return window.attachedSheet == nil && pointed != .nothing && !(window.firstResponder is NSText)
         default: return window.attachedSheet == nil
         }

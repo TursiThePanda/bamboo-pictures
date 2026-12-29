@@ -53,6 +53,7 @@ final class WindowTest {
         await until("pictures are read", 60) { !l.scanning && l.total > 0 }
         if ProcessInfo.processInfo.environment["BAMBOO_SHOTS"] != nil { await shots(); return }
         if Words.shared.language != "en" { await language(); return }
+        if ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "edits" { await editing(); return }
         let probe = out.appendingPathComponent("probe.txt")
         try? "x".write(to: probe, atomically: true, encoding: .utf8)
         check(reader.sandboxed(probe.path), "the decoder cannot open files itself")
@@ -327,10 +328,10 @@ final class WindowTest {
         // Help
         let book = HelpWindow.shared.book
         HelpWindow.shared.show("README"); let h = HelpWindow.shared.window!; h.alphaValue = 0; h.orderBack(nil)
-        check(book.pages.map(\.id) == ["README", "start", "browse", "viewer", "albums", "files", "shortcuts", "problems"], "the pages of the help: \(book.pages.map(\.id))")
+        check(book.pages.map(\.id) == ["README", "start", "browse", "viewer", "edit", "albums", "files", "shortcuts", "problems"], "the pages of the help: \(book.pages.map(\.id))")
         check(book.pages.allSatisfy { !$0.title.isEmpty && $0.blocks.count > 3 && !$0.plain.contains("Ctrl") }, "with titles, text and the keys of the Mac")
         book.search = "smart star"; check(book.found.map(\.id) == ["albums"] || book.found.contains { $0.id == "albums" } && book.found.count < 4, "search in it: \(book.found.map(\.id))"); book.search = ""
-        for lang in Words.languages { let p = HelpPage.all(lang.code); check(p.count == 8 && !p.contains { $0.plain.contains("Ctrl") || $0.plain.contains("Strg") }, "help in \(lang.code)") }
+        for lang in Words.languages { let p = HelpPage.all(lang.code); check(p.count == 9 && !p.contains { $0.plain.contains("Ctrl") || $0.plain.contains("Strg") }, "help in \(lang.code)") }
         check(NSApp.helpMenu?.items.count == 2, "it is in the menu")
         h.alphaValue = 1; await shot("help", 0.8, h); book.page = "albums"; await shot("help-albums", 0.6, h); h.alphaValue = 0; h.close()
         l.setTheme("dark"); await picture("dark"); l.setTheme("light"); await picture("light"); l.setTheme("system")
@@ -339,6 +340,7 @@ final class WindowTest {
         key("\u{1b}", 53); await until("and closes") { !v.active }
         await outside()
         await copies()
+        await editing()
     }
 
     /// With BAMBOO_SHOTS=1: the pictures for the README and the web, of the demo library. The window is in front meanwhile,
@@ -365,6 +367,14 @@ final class WindowTest {
         NSApp.activate(); m.window.makeKeyAndOrderFront(nil)       // the buttons of the window have their colours only then
         l.unfoldFolder(l.roots[0] + "/Animals")
         func take(_ name: String, _ after: Double = 0.9) async { await wait(after); await front(name); await shot(name + "-shape", 0) }
+        /// Nothing of it is written.
+        func editor() async {
+            l.scope = "all"; v.open(find("Sunset on the peak")); await wait(1); v.edit(); await until("the editor") { v.editor?.ready == true }; guard let e = v.editor else { return }
+            e.change { $0.look.exposure = 0.35; $0.look.shadows = 30; $0.look.contrast = 12; $0.look.warmth = 18; $0.look.saturation = 10 }; await take("editor", 1.2)
+            e.mode = .crop; e.setRatio(1.5); e.straighten(-2.5); await take("editor-crop", 1.2)
+            e.mode = .light; e.revert(); v.close(); await wait(0.6)
+        }
+        if ProcessInfo.processInfo.environment["BAMBOO_SHOTS"] == "editor" { await wait(1.5); await editor(); behind.close(); m.window.alphaValue = 0; return }
         await wait(2)
         l.setGroup(.month); await take("months")
         l.setGap(0); l.setGroup(.none); await take("no-gaps"); l.setGap(6)
@@ -373,6 +383,7 @@ final class WindowTest {
         l.scope = "albums"; await take("albums")
         l.scope = "all"; v.open(find("Red panda")); await take("viewer-portrait", 1.5); v.close(); await wait(0.6)
         v.open(find("Sunset on the peak")); await wait(1.2); v.toggleDetails(); v.toggleFilm(); await take("viewer", 1.5); v.toggleDetails(); v.toggleFilm(); v.close(); await wait(0.6)
+        await editor()
         l.addFolder(URL(fileURLWithPath: "/Volumes/Phone")); await until("the phone is read") { !l.scanning && l.folderRows.count > 8 }; l.findCopies(); await until("the copies are found") { !l.copySearch && l.count > 0 }; await take("duplicates")
         l.removeFolder("/Volumes/Phone"); l.scope = "all"; l.setTheme("light"); l.setGroup(.month); await take("light"); l.setTheme("dark")
         l.filter.shape = "landscape"; l.filter.from = "2026-08"; m.state.filtering = true; await take("filters", 1.2); m.state.filtering = false
@@ -387,9 +398,12 @@ final class WindowTest {
         l.filter.shape = "landscape"; m.window.alphaValue = 1; m.state.filtering = true; await wait(0.8)
         if let pop = NSApp.windows.first(where: { $0 !== m.window && $0.isVisible && String(describing: type(of: $0)).contains("Popover") }) { await shot("filters", 0.3, pop) }
         m.state.filtering = false; await wait(0.4); m.window.alphaValue = 0; l.filter = Filter()
-        m.viewer.open(5); await wait(0.8); m.viewer.toggleDetails(); await picture("details"); m.viewer.close()
+        m.viewer.open(5); await wait(0.8); m.viewer.toggleDetails(); await picture("details"); m.viewer.edit(); await wait(1); await picture("edit-light"); m.viewer.editor?.mode = .crop; await wait(0.5); await picture("edit-crop"); m.viewer.editor?.mode = .cover; await wait(0.5); await picture("edit-cover"); m.viewer.close(); await wait(0.5)
+        l.toggle(1, range: false)
+        for k in [Making.Kind.resize, .convert, .export] { m.make(k, nil); await wait(0.8); if let s = m.window.attachedSheet { if let c = s.contentView, let r = c.bitmapImageRepForCachingDisplay(in: c.bounds) { c.cacheDisplay(in: c.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("edit-\(k.rawValue).png")) }; m.window.endSheet(s) }; await wait(0.5) }
+        l.clearSelection()
         HelpWindow.shared.show("shortcuts"); let h = HelpWindow.shared.window!; h.orderBack(nil); await shot("help", 0.8, h); h.close()
-        check(book.pages.count == 8 && l.count > 0, "in \(Words.shared.language)")
+        check(book.pages.count == 9 && l.count > 0, "in \(Words.shared.language)")
         log += (NSApp.mainMenu?.items ?? []).map { "\($0.submenu?.title ?? ""): " + ($0.submenu?.items ?? []).map(\.title).joined(separator: ", ") }.joined(separator: "\n") + "\n"
     }
 
@@ -556,6 +570,84 @@ final class WindowTest {
         l.scope = phone; l.hideCopies(); await wait(0.3); check(l.folderCopies == 0 && g.canvas.line.superview == nil, "the line can be hidden"); l.scope = trip; await wait(0.3); check(l.folderCopies == 3 && g.canvas.line.superview != nil, "other folders still tell")
         l.scope = "folder:" + own.path; await wait(0.3); check(l.folderCopies == 3 && l.folderCopiesDeep, "and say that they count below"); await picture("copies-deep"); l.setSubfolders(false); await wait(0.3); check(l.folderCopies == 0, "or not"); l.setSubfolders(true)
         l.scope = "duplicates"; l.stopCopies(); l.selectAll(); await wait(0.3); check(m.copyBar.isHidden, "a selection has its own bar"); l.clearSelection()
+        l.scope = "all"; l.removeFolder(own.path); await wait(0.3); try? fm.removeItem(at: own)
+    }
+
+    /// The editor, turning, sizes and formats, with copies of the sample pictures.
+    private func editing() async {
+        let v = m.viewer, fm = FileManager.default, own = out.appendingPathComponent("edited"), before = l.total
+        try? fm.removeItem(at: own); try! fm.createDirectory(at: own, withIntermediateDirectories: true)
+        l.scope = "all"; l.setMode(.tiles); l.setGroup(.none)
+        let from = (0..<l.count).compactMap { l.picture($0) }.filter { $0.kind == "jpg" && $0.width > 1000 }.sorted { $0.name < $1.name }
+        guard let wide = from.first(where: { $0.width > $0.height }), let tall = from.first(where: { $0.width < $0.height }) else { check(false, "samples to edit"); return }
+        try! fm.copyItem(atPath: wide.path, toPath: own.path + "/wide.jpg"); try! fm.copyItem(atPath: tall.path, toPath: own.path + "/tall.jpg")
+        l.addFolder(own); await until("a folder to edit in") { !l.scanning && l.total == before + 2 }
+        l.scope = "folder:" + own.path; await wait(0.3)
+        func at(_ n: String) -> Int { (0..<l.count).first { l.picture($0)!.name == n } ?? -1 }
+        func now(_ n: String) -> Picture { l.picture(max(0, at(n)))! }
+        func saved(_ n: String) -> Edits? { (try? Edits.read(own.path + "/" + n)) ?? nil }
+        func drag(_ a: CGPoint, _ b: CGPoint) { let p = v.marks.convert(a, to: nil), q = v.marks.convert(b, to: nil); mouse(.leftMouseDown, p); for k in 1...4 { mouse(.leftMouseDragged, CGPoint(x: p.x + (q.x - p.x) * Double(k) / 4, y: p.y + (q.y - p.y) * Double(k) / 4)) }; mouse(.leftMouseUp, q) }
+        let data = try! Data(contentsOf: own.appendingPathComponent("wide.jpg")), w0 = now("wide.jpg").width, h0 = now("wide.jpg").height
+        v.open(at("wide.jpg")); await until("the picture is open") { v.active && !v.moving }; await wait(0.4); await picture("edit-viewer")
+
+        key("e", 14); await until("E opens the editor") { v.editor?.ready == true }; await wait(0.5)
+        let e = v.editor!
+        check(v.marks.picture.maxX <= v.bounds.width - ViewerView.sideWidth && v.marks.picture.minX >= 0, "the picture is beside the panel: \(v.marks.picture)"); await picture("edit-light")
+        e.change { $0.look.exposure = 0.6; $0.look.warmth = 25 }; await wait(0.3); await picture("edit-changed")
+        check(saved("wide.jpg") == nil, "nothing is written while it is open")
+        v.undo(nil); check(e.edits.nothing, "⌘Z in the editor: \(e.edits)"); v.redo(nil); check(e.edits.look.exposure == 0.6, "and again")
+        e.begin(); for n in 1...20 { e.change { $0.look.contrast = Double(n) } }; e.end(); e.undo(); check(e.edits.look.contrast == 0, "one pull of a slider is one step")
+        key("b", 11); await wait(0.3); check(e.before, "the original is seen"); await picture("edit-before"); key("b", 11); check(!e.before, "and the edited one")
+        e.automatic(); await wait(0.5); check(e.edits.look != Edits.Look() && e.edits.look.warmth == 25, "Auto leaves the warmth: \(e.edits.look)"); e.undo()
+
+        for own in [1.5, 1.49993, 0.75, 1, 1.7] { let s = EditorPanel.shapes(own).map(\.ratio); check(Set(s).count == 10 && s.allSatisfy { a in s.filter { EditorPanel.same(a, $0) }.count == 1 }, "each shape has its own value: \(own)") }
+        e.mode = .crop; await wait(0.5); await picture("edit-crop")
+        var r = v.marks.picture; drag(CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.minX + r.width * 0.25, y: r.minY + r.height * 0.2)); await wait(0.1)
+        check(abs(e.edits.crop.x - 0.25) < 0.02 && abs(e.edits.crop.y - 0.2) < 0.02 && abs(e.edits.crop.x + e.edits.crop.w - 1) < 1e-9, "a corner is pulled: \(e.edits.crop)")
+        e.setRatio(1); let t = e.edits.result(e.size); check(abs(t.width - t.height) <= 1, "square: \(t)")
+        drag(CGPoint(x: r.midX, y: r.midY), CGPoint(x: r.midX - r.width, y: r.midY)); check(e.edits.crop.x == 0, "it is moved, but not out: \(e.edits.crop)")
+        e.straighten(8); await wait(0.2); check(Edits.filled(e.edits.crop, 8, e.edits.turned(e.size)), "straightened without empty corners"); await picture("edit-straighten")
+        let kept = e.edits.crop; e.straighten(0); check(abs(e.edits.crop.w - kept.w) > 0 || kept == e.edits.crop, "the crop comes back"); e.straighten(4)
+        e.turn(clockwise: true); await wait(0.5); r = v.marks.picture; check(r.width < r.height, "turned in the editor: \(r)"); await picture("edit-turned"); e.turn(clockwise: false)
+        key("\u{1b}", 53); check(e.mode == .light && v.editor != nil, "Esc leaves the crop first"); await wait(0.5); await picture("edit-cropped")
+
+        e.mode = .cover; await wait(0.4); r = v.marks.picture
+        drag(CGPoint(x: r.minX + r.width * 0.3, y: r.minY + r.height * 0.3), CGPoint(x: r.minX + r.width * 0.5, y: r.minY + r.height * 0.45)); check(e.edits.covers.count == 1 && e.picked == 0, "a part is covered")
+        e.pixels = true; drag(CGPoint(x: r.minX + r.width * 0.6, y: r.minY + r.height * 0.6), CGPoint(x: r.minX + r.width * 0.8, y: r.minY + r.height * 0.8)); await wait(0.4); await picture("edit-cover")
+        key("\u{7f}", 51); check(e.edits.covers.count == 1 && l.total == before + 2, "Delete takes the cover, not the picture")
+        let made = e.edits, size = e.edits.result(e.size)
+        key("\u{1b}", 53); key("\u{1b}", 53); check(v.editor == nil && v.active, "Esc closes the editor, not the picture")
+        await until("the edits are written") { saved("wide.jpg") == made && now("wide.jpg").edited > 0 }
+        check(now("wide.jpg").width == Int(size.width) && now("wide.jpg").height == Int(size.height), "the index has the new size"); check(try! Data(contentsOf: own.appendingPathComponent("wide.jpg")) == data, "the original is untouched")
+        await wait(0.8); await picture("edit-done")
+        func ratio(_ i: CGImage) -> Double { Double(i.width) / Double(i.height) }
+        let shape: Double = v.showing.map(ratio) ?? 0, wanted: Double = size.width / size.height
+        check(abs(shape - wanted) < 0.02, "the viewer shows the edited one: \(shape) \(wanted)")
+
+        // Edits are kept when the next picture is opened, and that one is edited then
+        key("e", 14); await until("open again") { v.editor?.ready == true }; v.editor!.change { $0.look.saturation = -100 }
+        if at("wide.jpg") == 0 { key(right, 124) } else { key(left, 123) }; await until("the next one is edited") { v.editor?.ready == true && v.editor!.picture.name == "tall.jpg" }
+        await until("and the last one is kept") { saved("wide.jpg")?.look.saturation == -100 }; check(v.editor!.edits.nothing, "the next one starts without edits"); await wait(0.4); await picture("edit-tall")
+        v.editor!.revert(); v.endEditing(); await wait(0.4); check(saved("tall.jpg") == nil, "nothing changed, nothing written")
+        key("r", 15); await until("R turns") { now("tall.jpg").width > now("tall.jpg").height }; await wait(0.6); await picture("edit-rotated"); check(saved("tall.jpg") == nil, "by the mark in the file")
+        v.close(); await until("closed") { !v.active }; await wait(0.3); await picture("edit-tiles")
+        let shown = m.thumbs.cached(now("wide.jpg"), 320) ?? m.thumbs.cached(now("wide.jpg"), 640); let small: Double = shown.map(ratio) ?? now("wide.jpg").aspect; check(abs(small - now("wide.jpg").aspect) < 0.03, "the small picture is edited too")
+
+        // The menu and the bar
+        let menu = m.menu(for: at("wide.jpg")), names = menu.items.map(\.title); func bare(_ x: NSMenu) -> [String] { x.items.flatMap { i in (i.isSeparatorItem || i.image != nil ? [] : [i.title]) + (i.submenu.map(bare) ?? []) } }
+        check(["Edit", "Rotate Left", "Rotate Right", "Resize…", "Convert…", "Export…", "Revert to Original"].allSatisfy(names.contains) && bare(menu).isEmpty, "the menu has them, with icons: \(names) \(bare(menu))")
+        l.selectAll(); await wait(0.3); await picture("edit-selected")
+        for (k, n) in [(Making.Kind.resize, "resize"), (.convert, "convert"), (.export, "export")] {
+            m.make(k, nil); await until("\(n) asks") { m.window.attachedSheet != nil }; await wait(0.8); if let c = m.window.attachedSheet?.contentView, let r = c.bitmapImageRepForCachingDisplay(in: c.bounds) { c.cacheDisplay(in: c.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("edit-\(n).png")) }
+            if let s = m.window.attachedSheet { check(s.frame.height < 760 && s.frame.width < 480, "\(n) fits: \(s.frame.size)"); m.window.endSheet(s) }; await until("closed") { m.window.attachedSheet == nil }
+        }
+        l.make(Making(kind: .convert, encoding: Encoding(format: .heic))); await until("two are converted", 30) { l.count == 4 && l.work == nil }; check(m.state.note == "2 pictures saved", "told: \(m.state.note)")
+        l.clearSelection(); l.make(Making(kind: .resize, size: .percent(25), replace: true), at("wide.jpg")); await until("replaced", 30) { now("wide.jpg").width == max(1, Int((size.width / 4).rounded())) }
+        await until("with a way back") { m.state.noteUndo }; await wait(0.2); await picture("edit-replaced"); m.undoTrash(); await until("the original is back") { now("wide.jpg").width == Int(size.width) }
+        check(try! Data(contentsOf: own.appendingPathComponent("wide.jpg")) == data, "byte for byte")
+        l.revert(at("wide.jpg")); await until("reverted") { now("wide.jpg").width == w0 && now("wide.jpg").height == h0 && saved("wide.jpg") == nil }
+        l.setTheme("light"); await wait(0.3); v.open(at("wide.jpg")); await until("open") { v.active && !v.moving }; v.edit(); await until("ready") { v.editor?.ready == true }; await wait(0.6); await picture("edit-day")
+        m.window.setContentSize(CGSize(width: 800, height: 520)); await wait(0.5); await picture("edit-small"); m.window.setContentSize(CGSize(width: 1280, height: 800)); v.close(); await until("closed") { !v.active }; check(v.editor == nil, "and the editor with it"); l.setTheme("system")
         l.scope = "all"; l.removeFolder(own.path); await wait(0.3); try? fm.removeItem(at: own)
     }
 

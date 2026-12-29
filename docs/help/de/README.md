@@ -7,6 +7,7 @@ Dieselben Seiten gibt es im Programm: auf dem Mac im Menü Hilfe, unter Linux un
 - [Erste Schritte](start.md)
 - [Ansehen und suchen](browse.md)
 - [Ein geöffnetes Bild](viewer.md)
+- [Ein Bild bearbeiten](edit.md)
 - [Alben und Sterne](albums.md)
 - [Dateien und Papierkorb](files.md)
 - [Tastaturkurzbefehle](shortcuts.md)

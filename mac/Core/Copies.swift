@@ -125,6 +125,7 @@ enum Copies {
     }
     /// The one to keep comes first: a name without a mark of a copy, the older file, the shorter path.
     static func better(_ a: Picture, _ b: Picture) -> Bool {
+        if (a.edited != 0) != (b.edited != 0) { return a.edited != 0 }     // somebody worked on it
         let x = marked(a), y = marked(b)
         if x != y { return y }
         let s = min(a.created, a.modified), t = min(b.created, b.modified)

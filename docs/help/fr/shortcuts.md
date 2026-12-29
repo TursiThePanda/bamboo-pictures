@@ -20,6 +20,9 @@
 - I : détails
 - F : pellicule
 - S : étoile
+- E : modifier (Mac)
+- R et Maj+R : pivoter à droite et à gauche (Mac)
+- B pendant la modification : l’original un instant (Mac)
 - Échap : retour
 
 ## Partout
@@ -35,7 +38,10 @@
 
 - ⌘O : ajouter un dossier
 - ⌘N : nouvel album
-- ⌘R : rechercher de nouvelles images
+- ⌘E : modifier
+- ⌘L et ⌘R : pivoter à gauche et à droite
+- ⇧⌘E : exporter
+- ⇧⌘R : rechercher de nouvelles images
 - ⌘1 à ⌘4 : vignettes, carrés, liste, pellicule
 - ⌘+ et ⌘− : vignettes plus grandes et plus petites
 - ⌃⌘F : plein écran

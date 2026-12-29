@@ -10,7 +10,7 @@ final class Scan: @unchecked Sendable {
     private var stopped = false
     var stop: Bool { get { lock.withLock { stopped } } set { lock.withLock { stopped = newValue } } }
 
-    struct Known: Sendable { var id: Int, modified: Int, bytes: Int, created: Int, read: Bool }
+    struct Known: Sendable { var id: Int, modified: Int, bytes: Int, created: Int, read: Bool, edited = 0 }
     struct Result: Sendable { var seen: Set<String> = []; var skipped: [String] = []; var created: [Int: Int] = [:]; var folders: Set<String> = [], dirs: Set<String> = [] }  // created: of known pictures, where it differs
 
     private let had: Set<String>     // folders that are not looked into
@@ -27,9 +27,12 @@ final class Scan: @unchecked Sendable {
     /// The pictures of one folder, without its subfolders. Not read yet.
     static func inside(_ folder: String) -> [Picture] {
         let all = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder, isDirectory: true), includingPropertiesForKeys: Array(keys))) ?? []
-        return all.compactMap { u in
+        let edited = Set(all.map(\.lastPathComponent).filter { $0.hasSuffix(Edits.suffix) })
+        return all.compactMap { u -> Picture? in
             guard !u.lastPathComponent.hasPrefix("._"), Metadata.suffixes.contains(u.pathExtension.lowercased()), let v = try? u.resourceValues(forKeys: keys), v.isRegularFile == true else { return nil }
-            return fresh((folder.hasSuffix("/") ? folder : folder + "/") + u.lastPathComponent, v)
+            var p = fresh((folder.hasSuffix("/") ? folder : folder + "/") + u.lastPathComponent, v)
+            if edited.contains(u.lastPathComponent + Edits.suffix) { p.edited = Edits.stamp(p.path) }
+            return p
         }
     }
 
@@ -61,6 +64,7 @@ final class Scan: @unchecked Sendable {
                 continue
             }
             result.folders.insert(folder)
+            let edited = Set(entries.map(\.lastPathComponent).filter { $0.hasSuffix(Edits.suffix) })
             for entry in entries {
                 let name = entry.lastPathComponent
                 if name.hasPrefix(".") { continue }
@@ -75,8 +79,9 @@ final class Scan: @unchecked Sendable {
                 }
                 guard v.isRegularFile == true, Metadata.suffixes.contains(entry.pathExtension.lowercased()) else { continue }
                 result.seen.insert(path)
-                let p = Self.fresh(path, v)
-                if let k = known[path], k.modified == p.modified, k.bytes == p.bytes, k.read || !again {
+                var p = Self.fresh(path, v)
+                if edited.contains(name + Edits.suffix) { p.edited = Edits.stamp(path) }
+                if let k = known[path], k.modified == p.modified, k.bytes == p.bytes, k.edited == p.edited, k.read || !again {
                     if k.created != p.created { result.created[k.id] = p.created }
                     continue
                 }

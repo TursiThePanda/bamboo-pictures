@@ -8,6 +8,12 @@ import IOSurface
     func imageInfo(of file: FileHandle, reply: @escaping (Data?) -> Void)
     /// The first picture upright, at most `maxPixels` on its long side, as a BGRA Display P3 surface.
     func decodeImage(of file: FileHandle, maxPixels: Int, reply: @escaping (IOSurface?) -> Void)
+    /// The same with 16 bits for each colour, for saving without a loss.
+    func decodeDeep(of file: FileHandle, maxPixels: Int, reply: @escaping (IOSurface?) -> Void)
+    /// Copies the picture with another orientation mark into `output`. The picture data stay as they are.
+    func turnImage(of file: FileHandle, to output: FileHandle, orientation: Int, reply: @escaping (Bool) -> Void)
+    /// Encodes `pixels` into `output` with the details of the picture in `file`. `how` is a property list, see ImageDecoding.write.
+    func writeImage(_ pixels: IOSurface, detailsOf file: FileHandle, to output: FileHandle, how: [String: Any], reply: @escaping (Bool) -> Void)
     /// Whether the sandbox refuses to open `probe`, a file the app can read. For the test.
     func sandboxed(_ probe: String, reply: @escaping (Bool) -> Void)
 }

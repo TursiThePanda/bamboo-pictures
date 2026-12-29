@@ -32,6 +32,9 @@ final class Store {
         var there = false
         try rows("SELECT 1 FROM pragma_table_info('pictures') WHERE name='created'") { _ in there = true }
         if !there { try run("ALTER TABLE pictures ADD COLUMN created INTEGER NOT NULL DEFAULT 0") }
+        there = false
+        try rows("SELECT 1 FROM pragma_table_info('pictures') WHERE name='edited'") { _ in there = true }
+        if !there { try run("ALTER TABLE pictures ADD COLUMN edited INTEGER NOT NULL DEFAULT 0") }
         var columns: Set<String> = []
         try rows("SELECT name FROM pragma_table_info('albums')") { columns.insert($0.text(0)) }
         for (name, type) in [("cover", "INTEGER NOT NULL DEFAULT 0"), ("starred", "INTEGER NOT NULL DEFAULT 0"), ("own_order", "INTEGER NOT NULL DEFAULT 0"), ("rule", "TEXT")] where !columns.contains(name) {
@@ -107,9 +110,9 @@ final class Store {
 
     func pictures() throws -> [Picture] {
         var out: [Picture] = []
-        try rows("SELECT id, path, camera, modified, bytes, width, height, taken, from_file, starred, missing, created FROM pictures") {
+        try rows("SELECT id, path, camera, modified, bytes, width, height, taken, from_file, starred, missing, created, edited FROM pictures") {
             out.append(Picture(id: $0.int(0), path: $0.text(1), camera: $0.text(2), modified: $0.int(3), created: $0.int(11), bytes: $0.int(4), width: $0.int(5), height: $0.int(6),
-                               taken: $0.int(7), takenFromFile: $0.int(8) != 0, starred: $0.int(9) != 0, missing: $0.int(10) != 0))
+                               taken: $0.int(7), takenFromFile: $0.int(8) != 0, edited: $0.int(12), starred: $0.int(9) != 0, missing: $0.int(10) != 0))
         }
         return out
     }
@@ -152,10 +155,10 @@ final class Store {
     /// An existing row keeps its id, star and albums. Fills them into `pictures`.
     func save(_ pictures: inout [Picture]) throws {
         var done = pictures
-        try many("INSERT INTO pictures(path, camera, modified, bytes, width, height, taken, from_file, created) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET camera=excluded.camera, modified=excluded.modified, bytes=excluded.bytes, width=excluded.width, height=excluded.height, taken=excluded.taken, from_file=excluded.from_file, created=excluded.created, missing=0 RETURNING id, starred") { s in
+        try many("INSERT INTO pictures(path, camera, modified, bytes, width, height, taken, from_file, created, edited) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET camera=excluded.camera, modified=excluded.modified, bytes=excluded.bytes, width=excluded.width, height=excluded.height, taken=excluded.taken, from_file=excluded.from_file, created=excluded.created, edited=excluded.edited, missing=0 RETURNING id, starred") { s in
             for i in done.indices {
                 let p = done[i]
-                try step(s, [.text(p.path), .text(p.camera), .int(p.modified), .int(p.bytes), .int(p.width), .int(p.height), .int(p.taken), .int(p.takenFromFile ? 1 : 0), .int(p.created)]) {
+                try step(s, [.text(p.path), .text(p.camera), .int(p.modified), .int(p.bytes), .int(p.width), .int(p.height), .int(p.taken), .int(p.takenFromFile ? 1 : 0), .int(p.created), .int(p.edited)]) {
                     done[i].id = $0.int(0)
                     done[i].starred = $0.int(1) != 0
                     done[i].missing = false

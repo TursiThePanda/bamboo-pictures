@@ -1,6 +1,6 @@
 # Bamboo Pictures
 
-A photo library for macOS, Linux and Windows that leaves your pictures in their own folders.
+A photo library for the Mac that leaves your pictures in their own folders and edits them without touching the originals. Versions for Linux and Windows are being made.
 
 David designs, decides and tests Bamboo Pictures. The code is written by an AI (Claude).
 
@@ -10,9 +10,9 @@ David designs, decides and tests Bamboo Pictures. The code is written by an AI (
 
 Most photo apps want your pictures inside their own library, and what you did there stays there. Bamboo Pictures only remembers where the pictures are. You add a folder on the computer, on a USB disk or on a network drive, and the app shows it. Remove the folder from the app and nothing on the disk has changed.
 
-The same app runs on all three systems. The Mac version is written in Swift for the Mac, the one for Linux and Windows in C++ with Qt. They share the design, the texts and the rules, and the Mac app takes 5 MB.
+The Mac version is written in Swift for the Mac, the one for Linux and Windows in C++ with Qt. They share the design, the texts and the rules. The Mac app takes 8 MB.
 
-There is no account, and the app sends nothing anywhere.
+There is no account, and nothing about you or your pictures leaves the computer. Once a day the app asks GitHub whether there is a newer version; Settings can turn that off.
 
 ## What it does
 
@@ -55,12 +55,21 @@ There is no account, and the app sends nothing anywhere.
 
 ![Copies of the same picture in rows, each with a tick for the one that stays](docs/screenshots/duplicates.webp)
 
+**Editing**
+- Light, highlights, shadows, contrast, warmth, tint, saturation and sharpness, with an automatic proposal and presets of your own
+- Crop in any shape, straighten, rotate and flip
+- Cover a face, a number plate or a text with black or large pixels
+- The original file is not changed. The edits are in a small readable file beside it, so they move with the folder, and you can go back at any time
+- Copy the light and colour of one picture to many others
+- Rotate, resize and convert many pictures at once: JPEG, HEIC, AVIF, PNG and TIFF. As copies, or in place of the originals, which go to the Trash
+- Export for the web or an e-mail, without the place where the picture was taken
+
 **Files**
 - Rename a folder in the app, or tell it where a moved folder is now. Stars and albums stay
 - A picture renamed or moved in another program is found again with its stars and albums
 - Copy, drag to other apps, open in another app, show in the file manager
 - Delete moves a picture to the Trash of the system, with Undo. On a disk without a Trash the app asks before it deletes for good
-- Deleting and renaming a folder are the only things the app does to your files
+- The app changes your files only when you delete, replace or rotate a picture or rename a folder. Rotating sets a mark in the file and leaves the picture data alone
 
 **Formats:** JPEG, PNG, HEIC, AVIF, WebP, TIFF, GIF, BMP, JPEG XL, and RAW files DNG, CR2, CR3, NEF, ARW, RAF, ORF and RW2. Of the RAW files only DNG and CR2 were tried with real pictures so far.
 
@@ -70,23 +79,21 @@ The app is in English, Czech, German, French, Polish, Spanish and Italian, and i
 
 | Version | What it brings |
 |---|---|
+| Windows and Linux | An installer, a package and editing for both |
 | 0.3 Import | Import from an Android phone, a camera, a memory card or a folder. Only new pictures are offered, the copy is checked, and then the phone can be freed up |
 | 0.4 Immich and backup | Browse and manage an [Immich](https://immich.app) server and upload to it. Backup to folders, disks and network drives |
-| 0.5 Edit | Crop, straighten, rotate, light and colour. Rotate, resize and convert many pictures at once. Export without private data |
-| 0.6 AI | An MCP server, so an AI assistant can search and tag your pictures, and change something only after you approve it |
+| 0.5 AI | An MCP server, so an AI assistant can search and tag your pictures, and change something only after you approve it |
 | Later | Slideshow, also on a TV; a map; tags and ratings; similar pictures; RAW development; an Android app |
 
 The order can still change.
 
 ## Install
 
-This is an early version. It has been tested on macOS 27, Fedora 44 and Windows 11.
+This is an early version. It has been tested on macOS 27.
 
 **Mac:** Apple Silicon with macOS 26 or newer. Download the DMG from the [latest release](https://github.com/TursiThePanda/bamboo-pictures/releases/latest) and drag Bamboo Pictures to Applications. The app is not signed with a paid Apple certificate, so the first launch needs System Settings > Privacy & Security > Open Anyway once.
 
-**Windows:** 64-bit Windows 11. Download the ZIP from the same page, extract it anywhere and run `bamboo-pictures.exe`. There is no installer. The app is not signed, so Windows may show a warning at the first start; choose More info > Run anyway.
-
-**Linux:** there is no package yet. [Build it](#build-on-linux), it takes a few minutes.
+**Windows and Linux:** there is no release for them yet. The versions in this repository work and can be [built](#build-on-linux), but they cannot edit pictures so far.
 
 ## Help
 

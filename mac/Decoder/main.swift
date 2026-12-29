@@ -10,6 +10,18 @@ final class Decoder: NSObject, DecoderProtocol {
         let t = Watchdog.begin(); defer { Watchdog.end(t) }
         autoreleasepool { reply(maxPixels > 0 ? ImageDecoding.decode(file, maxPixels: maxPixels, fromImageAlways: true)?.0 : nil) }
     }
+    func decodeDeep(of file: FileHandle, maxPixels: Int, reply: @escaping (IOSurface?) -> Void) {
+        let t = Watchdog.begin(300); defer { Watchdog.end(t) }
+        autoreleasepool { reply(maxPixels > 0 ? ImageDecoding.decode(file, maxPixels: maxPixels, fromImageAlways: true, deep: true)?.0 : nil) }
+    }
+    func turnImage(of file: FileHandle, to output: FileHandle, orientation: Int, reply: @escaping (Bool) -> Void) {
+        let t = Watchdog.begin(300); defer { Watchdog.end(t) }
+        autoreleasepool { reply(ImageDecoding.turn(file, to: output, orientation: orientation)) }
+    }
+    func writeImage(_ pixels: IOSurface, detailsOf file: FileHandle, to output: FileHandle, how: [String: Any], reply: @escaping (Bool) -> Void) {
+        let t = Watchdog.begin(300); defer { Watchdog.end(t) }
+        autoreleasepool { reply(ImageDecoding.write(pixels, details: file, to: output, how: how)) }
+    }
     func sandboxed(_ probe: String, reply: @escaping (Bool) -> Void) {
         let fd = open(probe, O_RDONLY)
         if fd >= 0 { close(fd) }
@@ -18,11 +30,10 @@ final class Decoder: NSObject, DecoderProtocol {
 }
 
 /// A request that never ends (a codec bug, a crafted file) holds a thread of this process, and the
-/// app ending its connection does not free it. When one has run for `limit` seconds the service
+/// app ending its connection does not free it. When one has run for its limit in seconds the service
 /// exits, and launchd starts it clean at the next call. Callers in flight get an error and the
 /// app tries them once more.
 enum Watchdog {
-    static let limit = 90.0
     private static let lock = NSLock()
     nonisolated(unsafe) private static var running: [Int: Double] = [:]
     nonisolated(unsafe) private static var serial = 0
@@ -30,10 +41,10 @@ enum Watchdog {
 
     private static var now: Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
 
-    static func begin() -> Int {
+    static func begin(_ limit: Double = 90) -> Int {
         lock.lock(); defer { lock.unlock() }
         serial += 1
-        running[serial] = now
+        running[serial] = now + limit
         return serial
     }
 
@@ -46,9 +57,9 @@ enum Watchdog {
         t.schedule(deadline: .now() + 5, repeating: 5)
         t.setEventHandler {
             lock.lock()
-            let oldest = running.values.min()
+            let first = running.values.min()
             lock.unlock()
-            if let oldest, now - oldest > limit { exit(1) }
+            if let first, now > first { exit(1) }
         }
         t.resume()
         timer = t

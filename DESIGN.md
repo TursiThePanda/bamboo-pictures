@@ -123,8 +123,20 @@ backup, and on a real Immich connection. More editing filters would not set it a
 - C: export presets (web, e-mail, original), size, format, quality.
 - C, later: spot removal, RAW development, local adjustments.
 - Not planned: layers, generative editing.
-- To verify: editing a picture with an HDR gain map must not silently drop the HDR part. Until that is
-  solved the editor has to say so.
+- An edited or converted picture loses its HDR gain map. The editor says so.
+
+How it is made on the Mac (0.2, 2026-12-29):
+
+- Edits are in `<picture>.bamboo` beside the picture, JSON with a version. darktable does the same with `<name>.<ext>.xmp`.
+  A file from a newer version is never written over. The index keeps the time of that file, so edits made on another
+  computer appear with the next scan.
+- Order: covers, mirror, turns, straighten, crop, light and colour. All sizes are parts of the picture, 0 to 1.
+- The sandboxed service decodes and writes files; the app computes with Core Image in between. 16 bits per channel are
+  kept for PNG, TIFF, HEIC and AVIF when the source has more than 8.
+- ImageIO writes JPEG, HEIC, AVIF, PNG and TIFF, but no WebP, so WebP is only a source on the Mac.
+- The mark of rotation works for JPEG, HEIC, PNG and TIFF. ImageIO cannot do it for AVIF; there the turn is an edit.
+- Replacing puts the original in the Trash first, then the new file takes its place in the library with its star and albums.
+- Pictures with a side over 16384 pixels are refused.
 
 ### Backup and sharing
 
@@ -408,11 +420,11 @@ Every stage ends with a build David tries on all three systems.
 2. 0.2 Albums: overview with covers, own order, stars for albums and folders, smart albums, the start screen.
 3. 0.3 Import: phone, card, folder, duplicates, verified copy.
 4. 0.4 Immich and backup: Immich library with basic management, upload, folders, NAS, cloud folders.
-5. 0.5 Edit: non-destructive edits, several pictures at once, export, stacks in Immich.
-6. 0.6 AI: MCP server, reading and tagging first, then albums and actions with approval.
+5. Edit: non-destructive edits, several pictures at once, export. Moved into 0.2 on the Mac (David, 2026-12-29); Windows and Linux follow.
+6. 0.5 AI: MCP server, reading and tagging first, then albums and actions with approval.
 7. Later: map, tags and ratings, slideshow (agreed); similar pictures, RAW development (proposals).
 
-Import and Immich come before editing because that is where existing apps leave a gap.
+Import and Immich come next because that is where existing apps leave a gap.
 
 ### Albums in 0.2
 
@@ -479,7 +491,7 @@ Windows was tried in the VM only, with software drawing in a session without a s
 Windows package: 105 MB unpacked, 40 MB as .zip. `scripts/deps-windows.sh` builds libheif and libavif without encoders, exiv2 without
 network, and the data of ICU with sorting only; with the libraries of MSYS2 it was 192 MB. Conversion to HEIC or AVIF would
 need an encoder again.
-Put off for all: sidecar files.
+Put off for all: XMP sidecar files with ratings and tags.
 
 The Mac version (folder `mac/`, started 2026-12-28 after David said "start with the Mac") has the same functions. About 3 MB.
 
@@ -497,15 +509,15 @@ The Mac version (folder `mac/`, started 2026-12-28 after David said "start with 
 
 ## Publishing
 
-Public since 2026-12-29: github.com/TursiThePanda/bamboo-pictures with version 0.2.0, and the page
-red-panda.cz/bamboo-pictures/ from the template of Bamboo Files (English and Czech). An installer for Windows and
-a package for Linux come next. Lists where Bamboo Files is or was sent:
+Not public yet. The first release is 0.2.0, for the Mac only (David, 2026-12-29: basic editing has to be in it, Windows and
+Linux wait). The page red-panda.cz/bamboo-pictures/ uses the template of Bamboo Files (English and Czech). Lists where
+Bamboo Files is or was sent:
 
 - Homebrew: the own tap (needs a Mac build).
 - awesome-mac.
 - AlternativeTo.
 - open-source-mac-os-apps by serhii-londar.
-- awesome-swift-macos-apps does not fit: it takes Swift apps and this one is C++.
+- awesome-swift-macos-apps.
 
 All of these but AlternativeTo are for the Mac only. Windows and Linux need lists of their own, to be chosen then.
 

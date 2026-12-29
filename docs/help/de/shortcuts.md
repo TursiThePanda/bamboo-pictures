@@ -20,6 +20,9 @@
 - I: Details
 - F: Filmstreifen
 - S: Stern
+- E: bearbeiten (Mac)
+- R und Umschalt+R: nach rechts und links drehen (Mac)
+- B beim Bearbeiten: kurz das Original (Mac)
 - Esc: zurück
 
 ## Überall
@@ -35,7 +38,10 @@
 
 - ⌘O: Ordner hinzufügen
 - ⌘N: neues Album
-- ⌘R: nach neuen Bildern suchen
+- ⌘E: bearbeiten
+- ⌘L und ⌘R: nach links und rechts drehen
+- ⇧⌘E: exportieren
+- ⇧⌘R: nach neuen Bildern suchen
 - ⌘1 bis ⌘4: Kacheln, Quadrate, Liste, Filmstreifen
 - ⌘+ und ⌘−: größere und kleinere Kacheln
 - ⌃⌘F: Vollbild

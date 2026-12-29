@@ -7,6 +7,7 @@ The same pages are in the app: Help in the menu bar on the Mac, Help at the bott
 - [Getting started](start.md)
 - [Browsing and searching](browse.md)
 - [An open picture](viewer.md)
+- [Editing a picture](edit.md)
 - [Albums and stars](albums.md)
 - [Files and the Trash](files.md)
 - [Keyboard shortcuts](shortcuts.md)

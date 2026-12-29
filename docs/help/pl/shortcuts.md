@@ -20,6 +20,9 @@
 - I: szczegóły
 - F: taśma filmowa
 - S: gwiazdka
+- E: edycja (Mac)
+- R i Shift+R: obróć w prawo i w lewo (Mac)
+- B w edycji: oryginał na chwilę (Mac)
 - Esc: wróć
 
 ## Wszędzie
@@ -35,7 +38,10 @@
 
 - ⌘O: dodaj folder
 - ⌘N: nowy album
-- ⌘R: szukaj nowych obrazów
+- ⌘E: edycja
+- ⌘L i ⌘R: obróć w lewo i w prawo
+- ⇧⌘E: eksportuj
+- ⇧⌘R: szukaj nowych obrazów
 - ⌘1 do ⌘4: kafelki, kwadraty, lista, taśma filmowa
 - ⌘+ i ⌘−: większe i mniejsze kafelki
 - ⌃⌘F: pełny ekran

@@ -20,6 +20,9 @@
 - I: podrobnosti
 - F: filmový pás
 - S: hvězdička
+- E: úpravy (Mac)
+- R a Shift+R: otočit doprava a doleva (Mac)
+- B v úpravách: na chvíli originál (Mac)
 - Esc: zpět
 
 ## Všude
@@ -35,7 +38,10 @@
 
 - ⌘O: přidat složku
 - ⌘N: nové album
-- ⌘R: hledat nové obrázky
+- ⌘E: úpravy
+- ⌘L a ⌘R: otočit doleva a doprava
+- ⇧⌘E: exportovat
+- ⇧⌘R: hledat nové obrázky
 - ⌘1 až ⌘4: dlaždice, čtverce, seznam, filmový pás
 - ⌘+ a ⌘−: větší a menší dlaždice
 - ⌃⌘F: celá obrazovka

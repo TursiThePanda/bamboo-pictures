@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// The pictures, what is shown of them and where. Same behaviour as ../src/Library.cpp.
 @MainActor
 final class Library: ObservableObject {
+    struct NamedLook: Codable, Equatable, Sendable { var name: String, look: Edits.Look }
     struct Settings: Codable, Equatable {
         var mode = "tiles", group = "none", theme = "system"
         var sort = "taken", ascending = false
@@ -21,6 +22,7 @@ final class Library: ObservableObject {
         var flipped: Set<String> = []
         var start = "all"         // shown after the start: all, last, albums, starred, album:3 or folder:/path
         var last = "all"          // the place shown last
+        var looks: [NamedLook] = []         // presets of light and colour
         var quietCopies: [String] = []      // folders that do not tell of duplicates in them and below; with "=" in front only the folder itself
     }
 
@@ -468,6 +470,13 @@ final class Library: ObservableObject {
     func setSlides(_ on: Bool) { set { $0.slides = on } }
     func setViewerFilm(_ on: Bool) { set { $0.viewerFilm = on } }
     func setGlass(_ g: Double) { let v = min(1, max(0, (g * 100).rounded() / 100)); set { $0.glass = abs(v - 0.6) < 0.025 ? 0.6 : v } }
+    /// The same name replaces.
+    func keepLook(_ name: String, _ look: Edits.Look) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else { return }
+        set { $0.looks.removeAll { $0.name == n }; $0.looks.append(.init(name: n, look: look)); $0.looks.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+    }
+    func dropLook(_ name: String) { set { $0.looks.removeAll { $0.name == name } } }
     func setTheme(_ t: String) { set { $0.theme = t } }
     func setPaneWidth(_ w: Double) {
         guard w >= 1, w != input.width else { return }
@@ -970,7 +979,7 @@ final class Library: ObservableObject {
     }
     private var following: String?
     /// Reads the index again and keeps the guests and what is selected.
-    private func reload(_ moved: (String) -> String) {
+    func reload(_ moved: (String) -> String) {
         let guests = all.filter { $0.id < 0 }, seen = Dictionary(all.filter { $0.seen != 0 }.map { ($0.id, $0.seen) }, uniquingKeysWith: { a, _ in a })
         do { try read() } catch { onError?("\(error)"); return }
         for i in all.indices { all[i].seen = seen[all[i].id] ?? 0 }
@@ -1074,7 +1083,7 @@ final class Library: ObservableObject {
         if changes { for p in all where p.id > 0 && !p.missing { var f = p.folder; while had.insert(f).inserted { f = (f as NSString).deletingLastPathComponent } } }
         self.whole = whole
         fresh = 0
-        let s = Scan(roots: folders, known: Dictionary(byPath.map { (all[$1].path, Scan.Known(id: all[$1].id, modified: all[$1].modified, bytes: all[$1].bytes, created: all[$1].created, read: all[$1].readable)) }, uniquingKeysWith: { a, _ in a }),
+        let s = Scan(roots: folders, known: Dictionary(byPath.map { (all[$1].path, Scan.Known(id: all[$1].id, modified: all[$1].modified, bytes: all[$1].bytes, created: all[$1].created, read: all[$1].readable, edited: all[$1].edited)) }, uniquingKeysWith: { a, _ in a }),
                      again: whole ? !triedAgain : !changes, had: had, reader: reader)
         if whole { triedAgain = true }
         scan = s
@@ -1092,7 +1101,7 @@ final class Library: ObservableObject {
     // MARK: A picture opened from the system
 
     /// What the window has to tell or to show.
-    enum News: Equatable { case opened(Int), trashed(Int, Bool), cannotTrash(Int, String), deleted(Int), restored(Int?, Int), failed(String), renamed(String), relocated(String), scanned(String, Int, Bool) }
+    enum News: Equatable { case opened(Int), trashed(Int, Bool), cannotTrash(Int, String), deleted(Int), restored(Int?, Int), failed(String), renamed(String), relocated(String), scanned(String, Int, Bool), worked(String, Int, Bool) }
     var onNews: ((News) -> Void)?
 
     /// A folder opened from the system: its pictures can be seen, but they are not in the library. They have negative ids.
@@ -1106,7 +1115,9 @@ final class Library: ObservableObject {
         let path = url.standardizedFileURL.path, name = url.lastPathComponent
         guard let v = try? URL(fileURLWithPath: path).resourceValues(forKeys: Scan.keys), v.isDirectory == true || v.isRegularFile == true else { onNews?(.failed(tr("%1 is not there", name))); return }
         if v.isDirectory == true { addFolder(url); return }
-        let p = Metadata.read(Scan.fresh(path, v), with: reader), folder = p.folder
+        var new = Scan.fresh(path, v)
+        new.edited = Edits.stamp(path)
+        let p = Metadata.read(new, with: reader), folder = p.folder
         guard p.readable || Metadata.suffixes.contains(url.pathExtension.lowercased()) else { onNews?(.failed(tr("%1 is not a picture this app can read", name))); return }
         search = ""
         filter = Filter()
@@ -1123,7 +1134,7 @@ final class Library: ObservableObject {
             if !plain { root = nil }
         }
         if root != nil {
-            if let i = byPath[path], !all[i].missing, all[i].modified == p.modified, all[i].readable || !p.readable {} else { take([p]) }
+            if let i = byPath[path], !all[i].missing, all[i].modified == p.modified, all[i].edited == p.edited, all[i].readable || !p.readable {} else { take([p]) }
             if byPath[path].map({ all[$0].missing }) ?? true { root = nil }       // the index could not be written
         }
         let id: Int, place: String
@@ -1144,7 +1155,7 @@ final class Library: ObservableObject {
         rebuildTrees()
         if let i = index(of: id) { onNews?(.opened(i)) }
     }
-    private func takeGuests(_ found: [Picture]) {
+    func takeGuests(_ found: [Picture]) {
         for var p in found {
             if let i = guests[p.path] {
                 p.id = all[i].id
@@ -1165,9 +1176,9 @@ final class Library: ObservableObject {
     private func readGuests() {
         guestTurn += 1
         let turn = guestTurn, folder = guest, reader = reader
-        let known = guests.values.filter { !all[$0].missing }.reduce(into: [String: [Int]]()) { $0[all[$1].path] = [all[$1].modified, all[$1].bytes] }
+        let known = guests.values.filter { !all[$0].missing }.reduce(into: [String: [Int]]()) { $0[all[$1].path] = [all[$1].modified, all[$1].bytes, all[$1].edited] }
         Thread.detachNewThread { [weak self] in
-            let found = Scan.inside(folder), seen = Set(found.map(\.path)), new = found.filter { known[$0.path] != [$0.modified, $0.bytes] }
+            let found = Scan.inside(folder), seen = Set(found.map(\.path)), new = found.filter { known[$0.path] != [$0.modified, $0.bytes, $0.edited] }
             for start in stride(from: 0, through: new.count, by: 200) {
                 let part = Array(new[start..<min(new.count, start + 200)]), last = start + 200 > new.count
                 let out = UnsafeMutableBufferPointer<Picture>.allocate(capacity: part.count)
@@ -1198,7 +1209,7 @@ final class Library: ObservableObject {
 
     // MARK: The Trash
 
-    struct Gone: Sendable { var id: Int, path: String, bin = "", heir = 0, keep = "", given: Store.Given? = nil }        // heir and keep: of the same file that stays
+    struct Gone: Sendable { var id: Int, path: String, bin = "", side = "", made = "", heir = 0, keep = "", given: Store.Given? = nil }        // side: its edits; made: what took its place; heir and keep: of the same file that stays
     private var undoing: [[Gone]] = [], refused: [Gone] = []
     private(set) var moving = false
     private(set) var busy: Set<String> = []      // files on their way
@@ -1212,6 +1223,30 @@ final class Library: ObservableObject {
     }
     private var touched: Set<String> = []        // deleted or brought back while a scan runs, which does not know it
     var canUndo: Bool { !undoing.isEmpty }
+
+    // Used in LibraryEdits.swift
+    @Published var copiedLook: Edits.Look?
+    @Published var work: Work?
+    var workStop: CopyStop?, waitingWork = 0
+    let workQueue = DispatchQueue(label: "work", qos: .userInitiated)
+    func rowOf(_ path: String) -> Picture? { byPath[path].map { all[$0] } }
+    func keepForUndo(_ files: [Gone]) { undoing.append(files.filter { !$0.bin.isEmpty }) }
+    func hideGuest(_ id: Int) { setMissing([id], true) }
+    /// The originals of what was replaced are back under their names.
+    private func unmake(_ files: [Gone]) {
+        let made = files.filter { !$0.made.isEmpty }
+        guard !made.isEmpty else { return }
+        let rows = made.compactMap { g -> Picture? in
+            guard let v = try? URL(fileURLWithPath: g.path).resourceValues(forKeys: Scan.keys) else { return nil }
+            var p = Scan.fresh(g.path, v)
+            p.edited = Edits.stamp(g.path)
+            return Metadata.read(p, with: reader)
+        }
+        let moved = made.filter { $0.made != $0.path && $0.id > 0 }
+        if !moved.isEmpty { follow(moved.map { g in (g.id, Picture(id: -1, path: g.path, created: rows.first { $0.path == g.path }?.created ?? 0)) }, rows) } else { update(rows) }
+        let guests = made.filter { $0.id < 0 && $0.made != $0.path }.compactMap { self.guests[$0.made] }.map { all[$0].id }
+        if !guests.isEmpty { setMissing(guests, true) }
+    }
 
     /// In the order they are shown. nil = the selected ones.
     func pictures(_ index: Int?) -> [Picture] { index.map { picture($0).map { [$0] } ?? [] } ?? shown.map { all[$0] }.filter { selection.contains($0.id) } }
@@ -1248,12 +1283,10 @@ final class Library: ObservableObject {
                 if g.heir != 0 && !Copies.certain(g.path, g.keep) { unsure.append(g); continue }
                 do {
                     let url = URL(fileURLWithPath: g.path)
-                    if forever { try fm.removeItem(at: url) } else {
-                        var bin: NSURL?
-                        try fm.trashItem(at: url, resultingItemURL: &bin)
-                        g.bin = bin?.path ?? ""
+                    if forever { try fm.removeItem(at: url); try? fm.removeItem(atPath: Edits.file(g.path)) } else {
+                        (g.bin, g.side) = try Making.trash(g.path)
                         // The other one went with it, so they were one file after all: back at once.
-                        if g.heir != 0, !g.bin.isEmpty, !fm.fileExists(atPath: g.keep), (try? fm.moveItem(atPath: g.bin, toPath: g.path)) != nil { unsure.append(g); continue }
+                        if g.heir != 0, !g.bin.isEmpty, !fm.fileExists(atPath: g.keep), (try? fm.moveItem(atPath: g.bin, toPath: g.path)) != nil { if !g.side.isEmpty { try? fm.moveItem(atPath: g.side, toPath: Edits.file(g.path)) }; unsure.append(g); continue }
                     }
                     gone.append(g)
                 } catch {
@@ -1288,13 +1321,18 @@ final class Library: ObservableObject {
     }
     /// Brings the last ones back from the Trash.
     func undo() {
-        guard !moving, renaming == nil, let files = undoing.popLast() else { return }
+        guard !moving, waitingWork == 0, renaming == nil, let files = undoing.popLast() else { return }
         moving = true
         Thread.detachNewThread { [weak self] in
             var back: [Gone] = [], lost = ""
             for g in files {
                 // moveItem never writes over another file
-                do { try FileManager.default.moveItem(atPath: g.bin, toPath: g.path); back.append(g) } catch { lost = (g.path as NSString).lastPathComponent }
+                do {
+                    if !g.made.isEmpty { _ = try Making.trash(g.made) }
+                    try FileManager.default.moveItem(atPath: g.bin, toPath: g.path)
+                    if !g.side.isEmpty { try? FileManager.default.moveItem(atPath: g.side, toPath: Edits.file(g.path)) }
+                    back.append(g)
+                } catch { lost = (g.path as NSString).lastPathComponent }
             }
             let (came, name) = (back, lost)
             DispatchQueue.main.async { MainActor.assumeIsolated {
@@ -1303,6 +1341,7 @@ final class Library: ObservableObject {
                 let ids = came.map(\.id)
                 var files = came
                 self.give(&files, back: true)
+                self.unmake(came)
                 if !ids.isEmpty { self.setMissing(ids, false); self.onNews?(.restored(ids.compactMap { self.index(of: $0) }.min(), ids.count)) }
                 if !name.isEmpty { self.onNews?(.failed(tr("%1 could not be brought back. Look for it in the Trash.", name))) }
                 self.goOn()
@@ -1310,7 +1349,7 @@ final class Library: ObservableObject {
         }
     }
 
-    private func take(_ found: [Picture]) {
+    func take(_ found: [Picture]) {
         var batch = found
         // Unicode has two ways to write "č". SQLite takes them for two names and Swift for one: the picture keeps its row, and with it star and albums.
         for p in batch {
@@ -1413,6 +1452,6 @@ extension Library.Settings {
         read(.mode, &mode); read(.group, &group); read(.theme, &theme); read(.sort, &sort); read(.ascending, &ascending)
         read(.glass, &glass); read(.gap, &gap); read(.tileSize, &tileSize); read(.rowSize, &rowSize)
         read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.pictureSize, &pictureSize); read(.autoLook, &autoLook); read(.slides, &slides); read(.panelWidth, &panelWidth); read(.hiddenSections, &hiddenSections); read(.flipped, &flipped)
-        read(.start, &start); read(.last, &last); read(.quietCopies, &quietCopies)
+        read(.start, &start); read(.last, &last); read(.quietCopies, &quietCopies); read(.looks, &looks)
     }
 }

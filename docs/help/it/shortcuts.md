@@ -20,6 +20,9 @@
 - I: dettagli
 - F: pellicola
 - S: stella
+- E: modifica (Mac)
+- R e Maiusc+R: ruota a destra e a sinistra (Mac)
+- B durante la modifica: l’originale per un momento (Mac)
 - Esc: indietro
 
 ## Ovunque
@@ -35,7 +38,10 @@
 
 - ⌘O: aggiungere una cartella
 - ⌘N: nuovo album
-- ⌘R: cercare nuove immagini
+- ⌘E: modifica
+- ⌘L e ⌘R: ruota a sinistra e a destra
+- ⇧⌘E: esporta
+- ⇧⌘R: cercare nuove immagini
 - da ⌘1 a ⌘4: riquadri, quadrati, elenco, pellicola
 - ⌘+ e ⌘−: riquadri più grandi e più piccoli
 - ⌃⌘F: schermo intero

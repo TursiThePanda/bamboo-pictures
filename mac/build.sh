@@ -38,7 +38,7 @@ swiftc -O -wmo -swift-version 6 -target $T "$S"/Decoder/*.swift -o "$XPC/Content
 (mkdir -p "$W/icon"; xcrun actool "$S/AppIcon.icon" --compile "$W/icon" --platform macosx --minimum-deployment-target 26.0 --app-icon AppIcon --target-device mac \
     --output-partial-info-plist "$W/icon/partial.plist" >"$W/icon.log" || { cat "$W/icon.log"; exit 1; }) & pids="$pids $!"
 if [ $TEST = 1 ]; then
-    (swiftc -O -wmo -swift-version 6 -target $T "$S"/Core/*.swift "$S/Decoder/ImageDecoding.swift" "$S/Tests/main.swift" -o "$W/core-tests" && "$W/core-tests" "$W/layout.json" "$SRC/../i18n") & pids="$pids $!"
+    (swiftc -O -wmo -swift-version 6 -target $T "$S"/Core/*.swift "$S/Decoder/ImageDecoding.swift" "$S"/Tests/*.swift -o "$W/core-tests" && "$W/core-tests" "$W/layout.json" "$SRC/../i18n") & pids="$pids $!"
 fi
 for p in $pids; do wait "$p"; done
 F="$APP/Contents/Frameworks/Sparkle.framework"; ditto --arch arm64 "$SP/Sparkle.framework" "$F"

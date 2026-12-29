@@ -7,6 +7,7 @@ Stejné stránky jsou i v aplikaci: na Macu v nabídce Nápověda, na Linuxu a W
 - [Začínáme](start.md)
 - [Prohlížení a hledání](browse.md)
 - [Otevřený obrázek](viewer.md)
+- [Úprava obrázku](edit.md)
 - [Alba a hvězdičky](albums.md)
 - [Soubory a koš](files.md)
 - [Klávesové zkratky](shortcuts.md)

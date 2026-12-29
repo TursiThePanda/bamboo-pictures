@@ -11,6 +11,7 @@ struct Picture: Sendable, Equatable {
     var height = 0
     var taken = 0           // wall clock time at the place, ms as if it were UTC
     var takenFromFile = false   // no date in the picture, the file date is used
+    var edited = 0          // time of the file with its edits, ms; 0 = none. The size is then the one after them
     var starred = false
     var missing = false
     var seen = 0            // the last scan of this run that found the file; not kept

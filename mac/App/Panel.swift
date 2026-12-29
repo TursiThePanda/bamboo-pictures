@@ -26,6 +26,7 @@ final class WindowState: ObservableObject {
     var setRowSize: (Double) -> Void = { _ in }
     var openSettings: () -> Void = {}
     var trash: () -> Void = {}
+    var make: (Making.Kind) -> Void = { _ in }
     var trashCopies: () -> Void = {}
     var undo: () -> Void = {}
     private var fading: Task<Void, Never>?
@@ -426,6 +427,7 @@ struct NameField: View {
 struct SelectionBar: View {
     @ObservedObject var library: Library
     @EnvironmentObject private var state: WindowState
+    private func word(_ t: String, _ run: @escaping () -> Void) -> some View { Button(t, action: run).buttonStyle(.plain).font(.system(size: 13, weight: .medium)).padding(.horizontal, 4) }
     var body: some View {
         HStack(spacing: 10) {
             Text(tr("%1 selected", String(library.selection.count))).font(.system(size: 13, weight: .semibold)).monospacedDigit().padding(.leading, 12)
@@ -434,6 +436,10 @@ struct SelectionBar: View {
                 AlbumMenu(library: library, target: { nil })
             }
             if library.scopeAlbum != 0, library.album(library.scopeAlbum)?.rule == nil { Button(tr("Remove from Album")) { library.removeFromAlbum(library.scopeAlbum) }.buttonStyle(.plain).font(.system(size: 13, weight: .medium)) }
+            RoundButton(symbol: "rotate.left", help: tr("Rotate Left")) { library.turn(clockwise: false) }
+            RoundButton(symbol: "rotate.right", help: tr("Rotate Right")) { library.turn(clockwise: true) }
+            word(tr("Resize…")) { state.make(.resize) }
+            word(tr("Convert…")) { state.make(.convert) }
             RoundButton(symbol: "trash", help: tr("Move to Trash")) { state.trash() }
             RoundButton(symbol: "xmark", help: tr("Clear Selection")) { library.clearSelection() }
         }

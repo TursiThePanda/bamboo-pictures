@@ -10,7 +10,7 @@ final class Thumbs: @unchecked Sendable {
         var cancelled: Bool { lock.withLock { gone } }
         func cancel() { lock.withLock { gone = true } }
     }
-    private struct Job { let ticket: Ticket; let key: String; let path: String; let pixels: Int; let large: Bool; let done: @MainActor (CGImage?) -> Void }
+    private struct Job { let ticket: Ticket; let key: String; let path: String; let edited: Bool; let pixels: Int; let large: Bool; let done: @MainActor (CGImage?) -> Void }
 
     private let reader: ImageReading
     private let folder: URL
@@ -51,12 +51,12 @@ final class Thumbs: @unchecked Sendable {
             }
         }
     }
-    private func key(_ p: Picture, _ pixels: Int) -> String { "\(pixels)/\(p.modified)/\(p.bytes)/\(p.path)" }
+    private func key(_ p: Picture, _ pixels: Int) -> String { "\(pixels)/\(p.modified)/\(p.edited == 0 ? "" : "\(p.edited)/")\(p.bytes)/\(p.path)" }
 
     func cached(_ p: Picture, _ pixels: Int, large: Bool = false) -> CGImage? { (large ? big : small).object(forKey: key(p, pixels) as NSString) }
 
     func load(_ p: Picture, _ pixels: Int, large: Bool = false, done: @escaping @MainActor (CGImage?) -> Void) -> Ticket {
-        let job = Job(ticket: Ticket(), key: key(p, pixels), path: p.path, pixels: pixels, large: large, done: done), lane = large ? 1 : 0
+        let job = Job(ticket: Ticket(), key: key(p, pixels), path: p.path, edited: p.edited != 0, pixels: pixels, large: large, done: done), lane = large ? 1 : 0
         lock.lock()
         waiting[lane].append(job)
         let start = working[lane] < most[lane]
@@ -83,12 +83,26 @@ final class Thumbs: @unchecked Sendable {
         }
     }
 
+    /// As it looks after its edits.
+    private func picture(_ job: Job) -> CGImage? {
+        guard job.edited, let edits = try? Edits.read(job.path) else { return reader.image(job.path, pixels: job.pixels, large: job.large) }
+        // Most of the picture may be cut away, then more of it has to be read.
+        let part = max(0.05, max(edits.crop.w, edits.crop.h) * 0.75)
+        guard let image = reader.image(job.path, pixels: min(8192, Int(Double(job.pixels) / part)), large: job.large), let done = Drawing.image(image, edits) else { return nil }
+        let most = Double(max(done.width, done.height))
+        guard most > Double(job.pixels), let c = CGContext(data: nil, width: max(1, done.width * job.pixels / Int(most)), height: max(1, done.height * job.pixels / Int(most)), bitsPerComponent: 8, bytesPerRow: 0, space: Drawing.p3,
+                                                           bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue) else { return done }
+        c.interpolationQuality = .high
+        c.draw(done, in: CGRect(x: 0, y: 0, width: c.width, height: c.height))
+        return c.makeImage()
+    }
+
     private func make(_ job: Job) -> CGImage? {
-        if job.large { return reader.image(job.path, pixels: job.pixels, large: true) }
+        if job.large { return picture(job) }
         let file = file(job.key)
         // Only files this app wrote itself, so they are read here and not in the service.
         if let s = CGImageSourceCreateWithURL(file as CFURL, nil), let i = CGImageSourceCreateImageAtIndex(s, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) { return i }
-        guard let image = reader.image(job.path, pixels: job.pixels, large: false) else { return nil }
+        guard let image = picture(job) else { return nil }
         let clear = Self.hasClearPixels(image), out = NSMutableData()
         if let d = CGImageDestinationCreateWithData(out, (clear ? "public.png" : "public.jpeg") as CFString, 1, nil) {
             CGImageDestinationAddImage(d, image, [kCGImageDestinationLossyCompressionQuality: 0.88] as CFDictionary)

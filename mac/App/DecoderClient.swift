@@ -10,10 +10,14 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
     private var idle: [Lane]
     /// Lanes of the picture the user opened: they never wait for tiles.
     private var idleLarge: [Lane]
+    /// For saving, which takes long and must hold up neither tiles nor the open picture.
+    private var idleSlow: [Lane]
+    private enum Kind { case tiles, large, slow }
 
     init(lanes: Int = 6) {
         idle = (0..<lanes).map { _ in Lane() }
         idleLarge = (0..<2).map { _ in Lane() }
+        idleSlow = (0..<3).map { _ in Lane() }
     }
 
     private final class Box<T>: @unchecked Sendable {
@@ -22,28 +26,28 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
         var value: T? { get { lock.withLock { stored } } set { lock.withLock { stored = newValue } } }
     }
 
-    private func take(_ large: Bool) -> Lane {
+    private func take(_ kind: Kind) -> Lane {
         state.lock(); defer { state.unlock() }
         while true {
-            if let l = large ? idleLarge.popLast() : idle.popLast() { return l }
+            if let l = kind == .slow ? idleSlow.popLast() : kind == .large ? idleLarge.popLast() : idle.popLast() { return l }
             state.wait()
         }
     }
-    private func give(_ lane: Lane, _ large: Bool) {
+    private func give(_ lane: Lane, _ kind: Kind) {
         state.lock()
-        if large { idleLarge.append(lane) } else { idle.append(lane) }
+        switch kind { case .slow: idleSlow.append(lane); case .large: idleLarge.append(lane); case .tiles: idle.append(lane) }
         state.broadcast()
         state.unlock()
     }
 
     private let alone = NSLock()
-    private func call<T>(large: Bool = false, _ body: (DecoderProtocol, @escaping (T?) -> Void) -> Void) -> T? {
+    private func call<T>(_ kind: Kind = .tiles, _ body: (DecoderProtocol, @escaping (T?) -> Void) -> Void) -> T? {
         var failed = false
-        return call(large: large, failed: &failed, body)
+        return call(kind, failed: &failed, body)
     }
-    private func call<T>(large: Bool = false, failed broke: inout Bool, _ body: (DecoderProtocol, @escaping (T?) -> Void) -> Void) -> T? {
-        let lane = take(large)
-        defer { give(lane, large) }
+    private func call<T>(_ kind: Kind = .tiles, failed broke: inout Bool, _ body: (DecoderProtocol, @escaping (T?) -> Void) -> Void) -> T? {
+        let lane = take(kind)
+        defer { give(lane, kind) }
         // A crash of the service also ends requests that did nothing wrong, so a failed one is tried once more.
         for _ in 0..<2 {
             let c: NSXPCConnection
@@ -58,7 +62,7 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
             let proxy = c.remoteObjectProxyWithErrorHandler { _ in failed.value = true; done.signal() } as! DecoderProtocol
             body(proxy) { result.value = $0; done.signal() }
             // The first answer after an install can take long: the system checks the signature first.
-            let late = done.wait(timeout: .now() + (lane.warm ? 20 : 60)) == .timedOut
+            let late = done.wait(timeout: .now() + (kind == .slow ? 300 : lane.warm ? 20 : 60)) == .timedOut
             if !late && failed.value != true { lane.warm = true; return result.value }
             c.invalidate()
             lane.connection = nil
@@ -89,7 +93,7 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
         if broke {
             alone.lock(); defer { alone.unlock() }
             broke = false
-            data = call(large: true, failed: &broke) { p, done in p.imageInfo(of: file) { done($0) } }
+            data = call(.large, failed: &broke) { p, done in p.imageInfo(of: file) { done($0) } }
             if broke { throw NotAsked() }
         }
         guard let data, data.count < 1 << 20 else { return nil }
@@ -98,8 +102,24 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
 
     func image(_ path: String, pixels: Int, large: Bool) -> CGImage? {
         guard let file = Self.open(path) else { return nil }
-        let surface: IOSurface? = call(large: large) { p, done in p.decodeImage(of: file, maxPixels: pixels) { done($0) } }
+        let surface: IOSurface? = call(large ? .large : .tiles) { p, done in p.decodeImage(of: file, maxPixels: pixels) { done($0) } }
         return surface.flatMap(Self.wrap)
+    }
+
+    func original(_ path: String, pixels: Int, deep: Bool) -> CGImage? {
+        guard let file = Self.open(path) else { return nil }
+        let surface: IOSurface? = call(deep ? .slow : .large) { p, done in
+            if deep { p.decodeDeep(of: file, maxPixels: pixels) { done($0) } } else { p.decodeImage(of: file, maxPixels: pixels) { done($0) } }
+        }
+        return surface.flatMap(Self.wrap)
+    }
+    func turn(_ path: String, orientation: Int, to: String) -> Bool {
+        guard let file = Self.open(path), let out = FileHandle(forWritingAtPath: to) else { return false }
+        return call(.slow) { p, done in p.turnImage(of: file, to: out, orientation: orientation) { done($0) } } ?? false
+    }
+    func write(_ pixels: IOSurface, _ e: Encoding, details path: String, to: String) -> Bool {
+        guard let file = Self.open(path), let out = FileHandle(forWritingAtPath: to) else { return false }
+        return call(.slow) { p, done in p.writeImage(pixels, detailsOf: file, to: out, how: e.how) { done($0) } } ?? false
     }
 
     func sandboxed(_ probe: String) -> Bool { call { p, done in p.sandboxed(probe) { done($0) } } ?? false }
@@ -107,15 +127,16 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
     /// Wraps the surface without a copy. Refuses anything but the agreed format and sane sizes.
     private static func wrap(_ s: IOSurface) -> CGImage? {
         let w = s.width, h = s.height
-        guard w > 0, h > 0, w <= 16384, h <= 16384, s.pixelFormat == 0x42475241, s.bytesPerElement == 4, s.bytesPerRow >= w * 4,
+        guard w > 0, h > 0, w <= 16384, h <= 16384, s.pixelFormat == 0x42475241 && s.bytesPerElement == 4 || s.pixelFormat == 0x52476841 && s.bytesPerElement == 8, s.bytesPerRow >= w * s.bytesPerElement,
               s.allocationSize >= s.bytesPerRow * h, s.lock(options: .readOnly, seed: nil) == 0 else { return nil }
         let held = Unmanaged.passRetained(s)
         guard let provider = CGDataProvider(dataInfo: held.toOpaque(), data: s.baseAddress, size: s.bytesPerRow * h, releaseData: { info, _, _ in
             let surface = Unmanaged<IOSurface>.fromOpaque(info!).takeRetainedValue()
             surface.unlock(options: .readOnly, seed: nil)
         }) else { return nil }
-        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: s.bytesPerRow, space: CGColorSpace(name: CGColorSpace.displayP3)!,
-                       bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue),
+        let deep = s.bytesPerElement == 8
+        let info = deep ? CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue : CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        return CGImage(width: w, height: h, bitsPerComponent: deep ? 16 : 8, bitsPerPixel: deep ? 64 : 32, bytesPerRow: s.bytesPerRow, space: CGColorSpace(name: CGColorSpace.displayP3)!, bitmapInfo: CGBitmapInfo(rawValue: info),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 }
