@@ -342,6 +342,7 @@ private:
     void exportAlbums();
     bool film() const { return m_in.mode == TileLayout::Film && m_scope != u"albums" && !copiesShown(); } // the overview of albums has nothing to show in it
     using Belongs = std::function<bool(const Picture &)>;
+    bool matches(const Picture &p, const QStringList &words) const;
     Belongs belongs(const QString &scope, int depth = 0) const; // empty = every picture is in that place
     const Album *album(int id) const;
     void albumsEdited();

@@ -115,6 +115,8 @@ do {
         l.scope = "all"
         l.search = "trip KOCKY"
         same(l.count, 1)
+        l.search = "PICS"; same(l.count, 4)
+        l.search = pics.deletingLastPathComponent().lastPathComponent; same(l.count, 0)      // not above the folder of the library
         l.search = ""
         let top = l.createAlbum("Mountains", parent: 0)
         inner = l.createAlbum(" Tatras ", parent: top)

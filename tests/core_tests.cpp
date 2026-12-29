@@ -188,7 +188,7 @@ private slots:
     void folderAlbumsAndReturn()
     {
         QTemporaryDir pics, data;
-        const QString root = QDir(pics.path()).absolutePath();
+        const QString root = QDir(pics.path()).absolutePath() + "/one day/Obrázky"; // the search does not look above the folder of the library
         for (const char *n : {"a.png", "b.jpg", "Trip/c.jpg", "Trip/Day 1/d.jpg", ".hidden/x.jpg", "notes.txt.jpgx"})
             if (QString(n).endsWith("x")) { QFile f(root + "/" + n); QVERIFY(f.open(QIODevice::WriteOnly)); }
             else picture(root + "/" + n);
@@ -209,6 +209,12 @@ private slots:
             QStringList found;
             for (int i = 0; i < l.count(); ++i) found << l.info(i)["folder"].toString() + "/" + l.info(i)["name"].toString() + " " + l.info(i)["camera"].toString() + " " + l.info(i)["when"].toString();
             QVERIFY2(l.count() == 1, qPrintable(found.join(", ")));
+            l.setSearch("day");
+            QCOMPARE(l.count(), 1);
+            l.setSearch("OBRAZKY"); // its own name fits, also without accents
+            QCOMPARE(l.count(), 4);
+            l.setSearch("obrázky");
+            QCOMPARE(l.count(), 4);
             l.setSearch("");
 
             const int top = l.createAlbum("Mountains", 0);

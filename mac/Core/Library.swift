@@ -120,7 +120,6 @@ final class Library: ObservableObject {
             try? FileManager.default.moveItem(at: text, to: data.appendingPathComponent("albums-before-\(f.string(from: Date())).json"))
         }
         sortRows()
-        haystack = all.map(Self.searchText)
         rootsChanged()
         rescan()
     }
@@ -198,9 +197,12 @@ final class Library: ObservableObject {
 
     /// Without upper case and accents, so "kocka" finds "Kočka".
     private static func fold(_ s: String) -> [UInt8] { Array(s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).utf8) }
-    private static func searchText(_ p: Picture) -> [UInt8] {
+    /// The path from the folder of the library on. What is above it, such as /Users/anna, would fit every picture.
+    private func searchText(_ p: Picture) -> [UInt8] {
         let d = Grouping.day(p.taken)
-        return fold("\(p.path) \(p.camera) \(d.searchText)")
+        let top = roots.filter { isUnder(p.path, $0) }.min { $0.utf8.count < $1.utf8.count } ?? p.folder
+        let path = p.path.dropFirst((top as NSString).deletingLastPathComponent.count)
+        return Self.fold("\(path) \(p.camera) \(d.searchText)")
     }
     private static func contains(_ text: [UInt8], _ word: [UInt8]) -> Bool {
         text.withUnsafeBytes { t in word.withUnsafeBytes { w in memmem(t.baseAddress!, t.count, w.baseAddress!, w.count) != nil } }
@@ -806,6 +808,7 @@ final class Library: ObservableObject {
     // MARK: Folders
 
     private func rootsChanged() {
+        haystack = all.map(searchText)
         inRoots = all.enumerated().map { i, p in p.id > 0 && !twinRows.contains(i) && roots.contains { isUnder(p.path, $0) } }
         watchFolders()
         refresh()
@@ -955,7 +958,6 @@ final class Library: ObservableObject {
             byId[p.id] = all.count
             all.append(p)
         }
-        haystack = all.map(Self.searchText)
         let kept = selection.filter { byId[$0] != nil }     // some rows became one
         rootsChanged()
         if let f = following, f != scope { scope = f }
@@ -1123,14 +1125,14 @@ final class Library: ObservableObject {
             if let i = guests[p.path] {
                 p.id = all[i].id
                 all[i] = p
-                haystack[i] = Self.searchText(p)
+                haystack[i] = searchText(p)
             } else {
                 lastGuest -= 1
                 p.id = lastGuest
                 guests[p.path] = all.count
                 byId[p.id] = all.count
                 all.append(p)
-                haystack.append(Self.searchText(p))
+                haystack.append(searchText(p))
                 inRoots.append(false)
             }
         }
@@ -1301,13 +1303,13 @@ final class Library: ObservableObject {
             if let i = byPath[p.path] {
                 all[i] = p
                 byId[p.id] = i
-                haystack[i] = Self.searchText(p)
+                haystack[i] = searchText(p)
             } else {
                 byPath[p.path] = all.count
                 byId[p.id] = all.count
                 young[p.id] = (serial, Date())
                 all.append(p)
-                haystack.append(Self.searchText(p))
+                haystack.append(searchText(p))
                 inRoots.append(roots.contains { isUnder(p.path, $0) })
                 fresh += 1
             }

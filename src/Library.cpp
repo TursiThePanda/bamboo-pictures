@@ -260,12 +260,25 @@ QStringList Library::present(const QString &what) const
     return out;
 }
 
-static QStringList wordsOf(const QString &text) { return text.simplified().split(u' ', Qt::SkipEmptyParts); }
+// Without accents, so "kocka" finds "Kočka".
+static QString plain(const QString &text)
+{
+    if (std::all_of(text.begin(), text.end(), [](QChar c) { return c.unicode() < 128; })) return text;
+    QString out = text.normalized(QString::NormalizationForm_D);
+    out.removeIf([](QChar c) { return c.category() == QChar::Mark_NonSpacing; });
+    return out;
+}
 
-static bool matches(const Picture &p, const QStringList &words)
+static QStringList wordsOf(const QString &text) { return plain(text).simplified().split(u' ', Qt::SkipEmptyParts); }
+
+bool Library::matches(const Picture &p, const QStringList &words) const
 {
     if (words.isEmpty()) return true;
-    const QString text = p.path + u' ' + p.camera + u' ' + Grouping::searchText(p.taken);
+    // From the folder of the library on. What is above it, such as /home/anna, would fit every picture.
+    const QString *root = nullptr;
+    for (const QString &r : m_roots) if (under(p.path, r) && (!root || r.size() < root->size())) root = &r;
+    const QString top = root ? *root : p.folder();
+    const QString text = plain(p.path.mid(top.lastIndexOf(u'/', top.endsWith(u'/') ? -2 : -1) + 1) + u' ' + p.camera + u' ' + Grouping::searchText(p.taken));
     return std::all_of(words.begin(), words.end(), [&](const QString &w) { return text.contains(w, Qt::CaseInsensitive); });
 }
 
@@ -287,7 +300,7 @@ Library::Belongs Library::belongs(const QString &scope, int depth) const
     if (!a) return [](const Picture &) { return false; };
     if (a->rule) {
         const Belongs within = belongs(a->rule->value("within").toString(), depth + 1);
-        return [within, filter = Filter(a->rule->value("filter").toMap()), words = wordsOf(a->rule->value("search").toString())](const Picture &p) {
+        return [this, within, filter = Filter(a->rule->value("filter").toMap()), words = wordsOf(a->rule->value("search").toString())](const Picture &p) {
             return filter.passes(p) && (!within || within(p)) && matches(p, words);
         };
     }
@@ -302,7 +315,7 @@ void Library::makeCards()
 {
     QVariantList out;
     const QStringList words = wordsOf(m_search);
-    const auto fits = [&](const QString &name) { return std::all_of(words.begin(), words.end(), [&](const QString &w) { return name.contains(w, Qt::CaseInsensitive); }); };
+    const auto fits = [&](const QString &name) { return std::all_of(words.begin(), words.end(), [&, text = plain(name)](const QString &w) { return text.contains(w, Qt::CaseInsensitive); }); };
     const auto add = [&](const QString &key, const QString &kind, const QString &name, int count, int inside, bool starred, bool away) {
         if (!fits(name)) return;
         const int cover = m_covers.value(key);
