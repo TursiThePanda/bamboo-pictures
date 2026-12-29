@@ -723,6 +723,13 @@ do {
         l.scope = "folder:" + root + "/B"; same(l.folderCopies, 1)      // hidden only there
         l.findCopies(); searched(l); same(l.spare, 2)
         l.scope = "folder:" + root; same(l.folderCopies, 2)
+        // By "Include Subfolders": the number, the place behind it, and what is hidden.
+        check(l.folderCopiesDeep, "counted below"); l.setSubfolders(false); same(l.folderCopies, 0)       // no picture lies in the folder itself
+        l.findCopies(root); searched(l); same(l.count, 0); l.setSubfolders(true); searched(l); same(l.count, 4)
+        l.scope = "folder:" + root + "/C"; same(l.folderCopies, 1); check(!l.folderCopiesDeep, "it has none")
+        l.scope = "folder:" + root; l.hideCopies(); l.scope = "folder:" + root + "/C"; same(l.folderCopies, 0)      // for all below
+        l.findCopies(root); searched(l); l.scope = "folder:" + root + "/C"; same(l.folderCopies, 1)
+        l.scope = "folder:" + root
         l.renameFolder(root + "/A", "Z"); until { l.picture(find(l, "a.png")) != nil && (0..<l.count).contains { l.picture($0)!.path == root + "/Z/a.png" } }; searched(l)
         l.stop(); l.saveSettings()
     }

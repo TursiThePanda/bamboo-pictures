@@ -349,6 +349,8 @@
   "%1 stays, because its copy could not be confirmed": "%1 zostaje, ponieważ nie udało się potwierdzić kopii",
   "Find Duplicates": "Znajdź duplikaty",
   "Duplicates in %1": "Duplikaty w %1",
+  "There are duplicates in this folder and its subfolders: %1": "W tym folderze i jego podfolderach są duplikaty: %1",
+  "Hide Here and in Subfolders": "Ukryj tutaj i w podfolderach",
   "There are duplicates in this folder: %1": "W tym folderze są duplikaty: %1",
   "Show": "Pokaż",
   "Hide for This Folder": "Ukryj dla tego folderu"

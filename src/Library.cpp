@@ -293,7 +293,7 @@ Library::Belongs Library::belongs(const QString &scope, int depth) const
     if (scope == u"all") return {};
     if (scope == u"starred") return [](const Picture &p) { return p.starred; };
     if (scope.startsWith(u"duplicates"))
-        return [this, folder = scope.mid(11)](const Picture &p) { return m_copyOf.contains(p.id) && (folder.isEmpty() || under(p.path, folder)); };
+        return [this, folder = scope.mid(11)](const Picture &p) { return m_copyOf.contains(p.id) && (folder.isEmpty() || inside(p, folder)); };
     if (scope.startsWith(u"folder:"))
         return [folder = scope.mid(7), inside = m_subfolders](const Picture &p) { return inside ? under(p.path, folder) : p.folder() == folder; };
     const Album *a = scope.startsWith(u"album:") && depth < 8 ? album(scope.mid(6).toInt()) : nullptr;
@@ -517,6 +517,7 @@ void Library::relayout()
     m_cards.build(film() ? 0 : int(m_cardRows.size()), m_in.width, m_in.size);
     m_in.top = m_cards.bottom > 0 ? m_cards.bottom + 22 - margin() : 0;
     m_folderCopies = film() ? 0 : copiesIn(m_scope.startsWith(u"folder:") && m_search.isEmpty() && !m_filter.active() ? m_scope.mid(7) : QString());
+    m_folderCopiesDeep = m_folderCopies && m_subfolders && std::any_of(m_all.begin(), m_all.end(), [&, folder = m_scope.mid(7)](const Picture &p) { return under(p.path, folder) && p.folder() != folder && visible(p); });
     if (m_folderCopies && !m_in.grouped) m_in.top = std::max(0.0, 58 - margin()); // the line that tells of them; beside a title it needs no room
     m_layout.build(items, m_in);
     ++m_revision;
@@ -658,7 +659,9 @@ void Library::setSubfolders(bool on)
     m_subfolders = on;
     emit subfoldersChanged();
     rebuildTrees();
-    if (m_scope.startsWith(u"folder:")) { refresh(); emit scopeChanged(); }
+    if (m_scope.startsWith(u"duplicates:")) stopCopies();
+    if (m_scope.startsWith(u"folder:") || m_scope.startsWith(u"duplicates:")) { refresh(); emit scopeChanged(); }
+    lookForCopies(); // nothing when they are not shown
     m_save.start();
 }
 
@@ -1508,7 +1511,7 @@ void Library::followRename(const QString &from, const QString &to)
     m_flipped = flipped;
     m_away = away;
     for (QString &k : m_hiddenSections) k = place(k);
-    for (QString &q : m_quiet) q = moved(q);
+    for (QString &q : m_quiet) q = q.startsWith(u'=') ? u'=' + moved(q.mid(1)) : moved(q);
     m_start = place(m_start);
     m_last = place(m_last);
     m_scope = place(m_scope);
@@ -2109,16 +2112,16 @@ int Library::copiesIn(const QString &folder) const
 {
     if (folder.isEmpty()) return 0;
     int n = 0;
-    const auto quiet = [this](const QString &path) { return std::any_of(m_quiet.begin(), m_quiet.end(), [&](const QString &q) { return under(path, q); }); };
+    const auto quiet = [this](const Picture &p) { return std::any_of(m_quiet.begin(), m_quiet.end(), [&](const QString &q) { return q.startsWith(u'=') ? p.folder() == QStringView(q).mid(1) : under(p.path, q); }); };
     for (const Copy &c : m_copies) {
-        if (std::any_of(c.ids.begin(), c.ids.end(), [&](int id) { const Picture &p = m_all[m_byId.value(id)]; return (m_subfolders ? under(p.path, folder) : p.folder() == folder) && !quiet(p.path); })) n += int(c.ids.size() - c.stay.size());
+        if (std::any_of(c.ids.begin(), c.ids.end(), [&](int id) { const Picture &p = m_all[m_byId.value(id)]; return inside(p, folder) && !quiet(p); })) n += int(c.ids.size() - c.stay.size());
     }
     return n;
 }
 
 void Library::findCopies(const QString &folder)
 {
-    if (m_quiet.removeAll(folder)) m_save.start(); // who looks for them wants to hear of them again
+    if (m_quiet.removeAll(folder) + m_quiet.removeAll(u'=' + folder)) m_save.start(); // who looks for them wants to hear of them again
     setSearch({});
     setFilter({});
     setScope(folder.isEmpty() ? QStringLiteral("duplicates") : QStringLiteral("duplicates:") + folder);
@@ -2126,8 +2129,8 @@ void Library::findCopies(const QString &folder)
 
 void Library::hideCopies()
 {
-    if (!m_scope.startsWith(u"folder:") || m_quiet.contains(m_scope.mid(7))) return;
-    m_quiet << m_scope.mid(7);
+    if (!m_scope.startsWith(u"folder:") || !m_folderCopies) return;
+    m_quiet << (m_folderCopiesDeep ? m_scope.mid(7) : u'=' + m_scope.mid(7));
     m_save.start();
     relayout();
 }
@@ -2166,7 +2169,7 @@ void Library::lookForCopies()
     const QString folder = copiesFolder();
     for (const Picture &p : m_all) {
         if (!visible(p) || m_busy.contains(p.path)) continue;
-        Copies::File f{p.id, p.path, p.bytes, p.modified, folder.isEmpty() || under(p.path, folder), {}};
+        Copies::File f{p.id, p.path, p.bytes, p.modified, folder.isEmpty() || inside(p, folder), {}};
         if (const auto it = m_sums.constFind(p.id); it != m_sums.cend() && it->bytes == p.bytes && it->modified == p.modified) f.known = *it;
         files.push_back(std::move(f));
     }

@@ -85,6 +85,7 @@ class Library : public QObject
 
     // Files with the same content, shown as the place "duplicates", or "duplicates:/path" for those that a folder has a part in
     Q_PROPERTY(bool copiesShown READ copiesShown NOTIFY scopeChanged)
+    Q_PROPERTY(bool folderCopiesDeep READ folderCopiesDeep NOTIFY layoutChanged) // counted in its subfolders too; false when it has none
     Q_PROPERTY(QString copiesFolder READ copiesFolder NOTIFY scopeChanged)
     Q_PROPERTY(int folderCopies READ folderCopies NOTIFY layoutChanged) // to tell about above the pictures of the shown folder
     Q_PROPERTY(int spare READ spare NOTIFY treesChanged)             // copies that are proposed to go, in the whole library
@@ -181,6 +182,7 @@ public:
     bool copiesShown() const { return m_scope.startsWith(u"duplicates"); }
     QString copiesFolder() const { return copiesShown() ? m_scope.mid(11) : QString(); }
     int folderCopies() const { return m_folderCopies; }
+    bool folderCopiesDeep() const { return m_folderCopiesDeep; }
     Q_INVOKABLE void findCopies(const QString &folder = {});
     Q_INVOKABLE void hideCopies(); // does not tell about them in the shown folder any more
     int spare() const { return m_spare; }
@@ -324,6 +326,7 @@ private:
     void setStay(const Copy &c, const QSet<int> &stay);
     void makeCopies();
     int copiesIn(const QString &folder) const;
+    bool inside(const Picture &p, const QString &folder) const { return m_subfolders ? p.path.startsWith(folder.endsWith(u'/') ? folder : folder + u'/') : p.folder() == folder; } // by "Include Subfolders"
     void lookForCopies();
     void stopCopies();
     void removeCopies(const QSet<int> &ids);
@@ -444,7 +447,8 @@ private:
     QSet<QByteArray> m_settled;        // sums of those that all stayed when the duplicates were opened; a row does not jump away under the mouse
     std::vector<Copy> m_copies;
     QHash<int, int> m_copyOf;           // id to position in m_copies
-    QStringList m_quiet; // folders
+    QStringList m_quiet; // folders with all that is in them; with "=" in front only the folder itself
+    bool m_folderCopiesDeep = false;
     int m_folderCopies = 0, m_spare = 0, m_copiesRead = 0, m_copiesToRead = 0;
     bool m_comparing = false;
     std::shared_ptr<std::atomic<bool>> m_copyStop; // of the search that runs

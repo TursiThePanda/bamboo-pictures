@@ -350,6 +350,8 @@
   "%1 stays, because its copy could not be confirmed": "%1 zůstává, protože se nepodařilo ověřit jeho kopii",
   "Find Duplicates": "Najít duplicity",
   "Duplicates in %1": "Duplicity v %1",
+  "There are duplicates in this folder and its subfolders: %1": "V této složce a jejích podsložkách jsou duplicity: %1",
+  "Hide Here and in Subfolders": "Skrýt tady i v podsložkách",
   "There are duplicates in this folder: %1": "V této složce jsou duplicity: %1",
   "Show": "Zobrazit",
   "Hide for This Folder": "Skrýt pro tuto složku"

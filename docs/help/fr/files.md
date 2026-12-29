@@ -14,7 +14,7 @@ Faites un clic droit sur un dossier et choisissez **Rechercher les doublons**, o
 - Un clic droit sur une image permet de choisir **Garder celle-ci** ou **Garder toutes les copies**. L’application s’en souvient.
 - **Mettre les copies à la corbeille…** demande d’abord confirmation. Chaque fichier est comparé encore une fois, une image de chaque groupe reste toujours et reçoit les étoiles et les albums de ses copies. Annuler rétablit tout.
 
-Après une recherche, le dossier signale aussi ses doublons au-dessus des images. **Masquer pour ce dossier** désactive ce message, une nouvelle recherche dans le dossier le réactive.
+Après une recherche, le dossier signale aussi ses doublons au-dessus des images. **Masquer pour ce dossier** désactive ce message, une nouvelle recherche dans le dossier le réactive. Quand **Inclure les sous-dossiers** est activé, les sous-dossiers comptent aussi et le bouton masque le message pour eux également.
 
 ## Copier et faire glisser
 

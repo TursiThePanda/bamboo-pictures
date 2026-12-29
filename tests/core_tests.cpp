@@ -726,6 +726,26 @@ private slots:
             QCOMPARE(l.spare(), 2);
             l.setScope("folder:" + root);
             QCOMPARE(l.folderCopies(), 2);
+            // By "Include Subfolders": the number, the place behind it, and what is hidden.
+            QVERIFY(l.folderCopiesDeep());
+            l.setSubfolders(false);
+            QCOMPARE(l.folderCopies(), 0); // no picture lies in the folder itself
+            l.findCopies(root);
+            searched(l);
+            QCOMPARE(l.count(), 0);
+            l.setSubfolders(true);
+            searched(l);
+            QCOMPARE(l.count(), 4);
+            l.setScope(c);
+            QVERIFY(l.folderCopies() == 1 && !l.folderCopiesDeep()); // it has none
+            l.setScope("folder:" + root);
+            l.hideCopies(); // for all below
+            l.setScope(c);
+            QCOMPARE(l.folderCopies(), 0);
+            l.findCopies(root);
+            searched(l);
+            l.setScope(c);
+            QCOMPARE(l.folderCopies(), 1);
             QSignalSpy renamed(&l, &Library::folderRenamed);
             l.renameFolder(root + "/A", "Z");
             QTRY_COMPARE(renamed.size(), 1);

@@ -14,7 +14,7 @@ Fai clic con il tasto destro su una cartella e scegli **Trova duplicati**, oppur
 - Con il tasto destro su un’immagine puoi scegliere **Tieni questa** o **Tieni tutte le copie**. L’app se lo ricorda.
 - **Sposta le copie nel cestino…** chiede prima conferma. Ogni file viene confrontato ancora una volta, uno di ogni gruppo resta sempre e riceve le stelle e gli album delle sue copie. Annulla ripristina tutto.
 
-Dopo una ricerca, anche la cartella segnala i duplicati sopra le immagini. **Nascondi per questa cartella** disattiva l’avviso, una nuova ricerca nella cartella lo riattiva.
+Dopo una ricerca, anche la cartella segnala i duplicati sopra le immagini. **Nascondi per questa cartella** disattiva l’avviso, una nuova ricerca nella cartella lo riattiva. Con **Includi sottocartelle** attivo contano anche le sottocartelle e il pulsante nasconde l’avviso anche per loro.
 
 ## Copiare e trascinare
 

@@ -145,7 +145,7 @@ final class TileCanvas: NSView {
     private func placeLine() {
         guard !strip, lib.folderCopies > 0 else { if line.superview != nil { line.removeFromSuperview() }; return }
         let title = lib.input.grouped ? lib.layout.headings.first : nil, x = max(12, lib.margin)
-        let look = CopyLine.Look(count: lib.folderCopies, beside: title != nil, short: title != nil && bounds.width < 800)
+        let look = CopyLine.Look(count: lib.folderCopies, deep: lib.folderCopiesDeep, beside: title != nil, short: title != nil && bounds.width < (lib.folderCopiesDeep ? 1000 : 800))
         if look != lineLook { lineLook = look; line.rootView = AnyView(CopyLine(library: lib, look: look)); lineWidth = line.fittingSize.width }
         if line.superview == nil { addSubview(line) }
         let f = title.map { CGRect(x: bounds.width - x - lineWidth, y: $0.pos - 2, width: lineWidth, height: 24) } ?? CGRect(x: x, y: lib.copyLine, width: bounds.width - 2 * x, height: 38)

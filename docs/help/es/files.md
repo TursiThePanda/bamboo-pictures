@@ -14,7 +14,7 @@ Haga clic derecho en una carpeta y elija **Buscar duplicados**, o abra **Duplica
 - Con clic derecho en una imagen puede elegir **Conservar esta** o **Conservar todas las copias**. La aplicación lo recuerda.
 - **Mover las copias a la papelera…** pregunta primero. Cada archivo se compara una vez más, siempre queda uno de cada grupo y recibe las estrellas y los álbumes de sus copias. Deshacer lo recupera todo.
 
-Después de una búsqueda, la carpeta también avisa de sus duplicados encima de las imágenes. **Ocultar para esta carpeta** desactiva el aviso y una nueva búsqueda en la carpeta lo vuelve a activar.
+Después de una búsqueda, la carpeta también avisa de sus duplicados encima de las imágenes. **Ocultar para esta carpeta** desactiva el aviso y una nueva búsqueda en la carpeta lo vuelve a activar. Con **Incluir subcarpetas** activado también cuentan las subcarpetas, y el botón oculta el aviso también para ellas.
 
 ## Copiar y arrastrar
 

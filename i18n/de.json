@@ -324,6 +324,8 @@
   "%1 stays, because its copy could not be confirmed": "%1 bleibt, weil die Kopie nicht bestätigt werden konnte",
   "Find Duplicates": "Duplikate suchen",
   "Duplicates in %1": "Duplikate in %1",
+  "There are duplicates in this folder and its subfolders: %1": "In diesem Ordner und seinen Unterordnern gibt es Duplikate: %1",
+  "Hide Here and in Subfolders": "Hier und in Unterordnern ausblenden",
   "There are duplicates in this folder: %1": "In diesem Ordner gibt es Duplikate: %1",
   "Show": "Anzeigen",
   "Hide for This Folder": "Für diesen Ordner ausblenden"

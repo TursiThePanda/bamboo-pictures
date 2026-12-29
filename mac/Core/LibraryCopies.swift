@@ -34,11 +34,13 @@ extension Library {
     }
 
     /// Known ones that a folder has a part in. Folders where nobody wants to hear of them do not count.
+    /// By "Include Subfolders".
+    private func inside(_ p: Picture, _ folder: String) -> Bool { settings.subfolders ? isUnder(p.path, folder) : p.folder == folder }
     func copiesIn(_ folder: String) -> Int {
         copies.filter { c in
             c.ids.contains { id in
                 let p = all[byId[id]!]
-                return (settings.subfolders ? isUnder(p.path, folder) : p.folder == folder) && !settings.quietCopies.contains { isUnder(p.path, $0) }
+                return inside(p, folder) && !settings.quietCopies.contains { $0.hasPrefix("=") ? p.folder == $0.dropFirst() : isUnder(p.path, $0) }
             }
         }.reduce(0) { $0 + $1.ids.count - $1.stay.count }
     }
@@ -55,20 +57,22 @@ extension Library {
         if shownSpare != s.count { shownSpare = s.count }
         if spareBytes != size { spareBytes = size }
         let n = !film && scope.hasPrefix("folder:") && search.isEmpty && limits.active == 0 ? copiesIn(String(scope.dropFirst(7))) : 0
+        let f = String(scope.dropFirst(7)), deep = n > 0 && settings.subfolders && all.indices.contains { inRoots[$0] && !all[$0].missing && isUnder(all[$0].path, f) && all[$0].folder != f }
+        if folderCopiesDeep != deep { folderCopiesDeep = deep }
         if folderCopies != n { folderCopies = n }
     }
     var spareSize: String { Int64(spareBytes).formatted(.byteCount(style: .file).locale(Locale(identifier: Words.shared.language))) }
 
     func findCopies(_ folder: String = "") {
-        set { $0.quietCopies.removeAll { $0 == folder } }       // who looks for them wants to hear of them again
+        set { $0.quietCopies.removeAll { $0 == folder || $0 == "=" + folder } }       // who looks for them wants to hear of them again
         search = ""
         filter = Filter()
         scope = folder.isEmpty ? "duplicates" : "duplicates:" + folder
     }
     /// Does not tell about them in the shown folder any more.
     func hideCopies() {
-        guard scope.hasPrefix("folder:") else { return }
-        let f = String(scope.dropFirst(7))
+        guard scope.hasPrefix("folder:"), folderCopies > 0 else { return }
+        let f = (folderCopiesDeep ? "" : "=") + scope.dropFirst(7)
         set { if !$0.quietCopies.contains(f) { $0.quietCopies.append(f) } }
         relayout()
     }
@@ -83,7 +87,7 @@ extension Library {
             let p = all[i]
             guard inRoots[i], !p.missing, !busy.contains(p.path) else { return nil }
             let s = sums[p.id].flatMap { $0.bytes == p.bytes && $0.modified == p.modified ? $0 : nil }
-            return .init(id: p.id, path: p.path, bytes: p.bytes, modified: p.modified, wanted: folder.isEmpty || isUnder(p.path, folder), known: s ?? Sum())
+            return .init(id: p.id, path: p.path, bytes: p.bytes, modified: p.modified, wanted: folder.isEmpty || inside(p, folder), known: s ?? Sum())
         })
         guard !groups.isEmpty else { return }
         let stop = CopyStop(), states = Dictionary(uniqueKeysWithValues: groups.joined().map { ($0.id, ($0.bytes, $0.modified)) })

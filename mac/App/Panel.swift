@@ -458,14 +458,14 @@ struct CopyBar: View {
 
 /// Above the pictures of a folder: copies in it that an earlier search found. Beside the first title, or in a line of its own.
 struct CopyLine: View {
-    struct Look: Equatable { var count: Int, beside: Bool, short: Bool }
+    struct Look: Equatable { var count: Int, deep: Bool, beside: Bool, short: Bool }
     let library: Library, look: Look
     var body: some View {
         HStack(spacing: 8) {
-            Text(look.short ? tr("Duplicates") + ": \(look.count)" : tr("There are duplicates in this folder: %1", String(look.count))).lineLimit(1).foregroundStyle(look.beside ? .secondary : .primary)
+            Text(look.short ? tr("Duplicates") + ": \(look.count)" : look.deep ? tr("There are duplicates in this folder and its subfolders: %1", String(look.count)) : tr("There are duplicates in this folder: %1", String(look.count))).lineLimit(1).foregroundStyle(look.beside ? .secondary : .primary)
             if !look.beside { Spacer(minLength: 8) }
             Button(tr("Show")) { library.findCopies(String(library.scope.dropFirst(7))) }
-            Button(tr("Hide for This Folder")) { library.hideCopies() }
+            Button(look.deep ? tr("Hide Here and in Subfolders") : tr("Hide for This Folder")) { library.hideCopies() }
         }
         .font(.system(size: 13)).controlSize(look.beside ? .small : .regular)
         .padding(.leading, look.beside ? 0 : 14).padding(.trailing, look.beside ? 0 : 7).frame(maxWidth: look.beside ? nil : .infinity).frame(height: look.beside ? 24 : 38)

@@ -14,7 +14,7 @@ Kliknij folder prawym przyciskiem i wybierz **Znajdź duplikaty** albo otwórz *
 - Prawym przyciskiem na zdjęciu możesz wybrać **Zachowaj tę** albo **Zachowaj wszystkie kopie**. Aplikacja to zapamięta.
 - **Przenieś kopie do kosza…** najpierw pyta. Każdy plik jest porównywany jeszcze raz, z każdej grupy zawsze jeden zostaje i dostaje gwiazdki oraz albumy swoich kopii. Cofnij przywraca wszystko.
 
-Po wyszukiwaniu folder też informuje o duplikatach nad zdjęciami. **Ukryj dla tego folderu** wyłącza tę informację, a nowe wyszukiwanie w folderze znów ją włącza.
+Po wyszukiwaniu folder też informuje o duplikatach nad zdjęciami. **Ukryj dla tego folderu** wyłącza tę informację, a nowe wyszukiwanie w folderze znów ją włącza. Gdy włączone jest **Z podfolderami**, liczą się też podfoldery, a przycisk ukrywa informację także dla nich.
 
 ## Kopiowanie i przeciąganie
 

@@ -14,7 +14,7 @@ Klicken Sie mit der rechten Maustaste auf einen Ordner und wählen Sie **Duplika
 - Mit der rechten Maustaste auf einem Bild wählen Sie **Diese behalten** oder **Alle Kopien behalten**. Die App merkt sich das.
 - **Kopien in den Papierkorb legen…** fragt zuerst. Jede Datei wird noch einmal verglichen, eine von jeder Gruppe bleibt immer und bekommt die Sterne und Alben ihrer Kopien. Rückgängig holt alles zurück.
 
-Nach einer Suche weist auch der Ordner über seinen Bildern auf Duplikate hin. **Für diesen Ordner ausblenden** schaltet das ab, eine neue Suche im Ordner schaltet es wieder ein.
+Nach einer Suche weist auch der Ordner über seinen Bildern auf Duplikate hin. **Für diesen Ordner ausblenden** schaltet das ab, eine neue Suche im Ordner schaltet es wieder ein. Wenn **Mit Unterordnern** eingeschaltet ist, zählen auch die Unterordner, und die Schaltfläche blendet den Hinweis auch für sie aus.
 
 ## Kopieren und ziehen
 

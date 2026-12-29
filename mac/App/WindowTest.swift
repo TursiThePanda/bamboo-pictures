@@ -515,6 +515,7 @@ final class WindowTest {
         check((try? fm.contentsOfDirectory(atPath: own.path + "/Trip").count) == 4 && (try? fm.contentsOfDirectory(atPath: own.path + "/Phone").count) == 1, "one of each stays")
         m.undoTrash(); await until("and come back") { l.shownSpare == 3 && !l.copySearch }
         l.scope = phone; l.hideCopies(); await wait(0.3); check(l.folderCopies == 0 && g.canvas.line.superview == nil, "the line can be hidden"); l.scope = trip; await wait(0.3); check(l.folderCopies == 3 && g.canvas.line.superview != nil, "other folders still tell")
+        l.scope = "folder:" + own.path; await wait(0.3); check(l.folderCopies == 3 && l.folderCopiesDeep, "and say that they count below"); await picture("copies-deep"); l.setSubfolders(false); await wait(0.3); check(l.folderCopies == 0, "or not"); l.setSubfolders(true)
         l.scope = "duplicates"; l.stopCopies(); l.selectAll(); await wait(0.3); check(m.copyBar.isHidden, "a selection has its own bar"); l.clearSelection()
         l.scope = "all"; l.removeFolder(own.path); await wait(0.3); try? fm.removeItem(at: own)
     }

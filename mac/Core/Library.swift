@@ -21,7 +21,7 @@ final class Library: ObservableObject {
         var flipped: Set<String> = []
         var start = "all"         // shown after the start: all, last, albums, starred, album:3 or folder:/path
         var last = "all"          // the place shown last
-        var quietCopies: [String] = []      // folders that do not tell of duplicates in them
+        var quietCopies: [String] = []      // folders that do not tell of duplicates in them and below; with "=" in front only the folder itself
     }
 
     let data: URL
@@ -54,6 +54,7 @@ final class Library: ObservableObject {
     var spareBytes = 0
     @Published var spare = 0                // copies that are proposed to go, in the whole library
     @Published var shownSpare = 0           // of what is shown
+    @Published var folderCopiesDeep = false // counted in its subfolders too; false when it has none
     @Published var folderCopies = 0         // to tell about above the pictures of the shown folder
     @Published var copySearch = false
     @Published var copiesRead = 0
@@ -220,7 +221,8 @@ final class Library: ObservableObject {
         }
         if scope.hasPrefix("duplicates") {
             let folder = String(scope.dropFirst(11))
-            return { [all, copyOf] in copyOf[all[$0].id] != nil && (folder.isEmpty || isUnder(all[$0].path, folder)) }
+            let inside = settings.subfolders
+            return { [all, copyOf] in copyOf[all[$0].id] != nil && (folder.isEmpty || (inside ? isUnder(all[$0].path, folder) : all[$0].folder == folder)) }
         }
         guard scope.hasPrefix("album:"), depth < 8, let album = album(Int(scope.dropFirst(6)) ?? 0) else { return { _ in false } }
         if let rule = album.rule {
@@ -433,7 +435,9 @@ final class Library: ObservableObject {
         guard on != settings.subfolders else { return }
         set { $0.subfolders = on }
         rebuildTrees()
-        if scope.hasPrefix("folder:") { refresh(); scopeChanged.send() }
+        if scope.hasPrefix("duplicates:") { stopCopies() }
+        if scope.hasPrefix("folder:") || scope.hasPrefix("duplicates:") { refresh(); scopeChanged.send() }
+        lookForCopies()     // nothing when they are not shown
     }
     func setPictureSize(_ s: String) { set { $0.pictureSize = s } }
     func setAutoLook(_ on: Bool) {
@@ -938,7 +942,7 @@ final class Library: ObservableObject {
     private func followRename(_ from: String, _ to: String) {
         func moved(_ p: String) -> String { p == from || isUnder(p, from) ? to + p.dropFirst(from.count) : p }
         func place(_ k: String) -> String { k.hasPrefix("folder:") ? "folder:" + moved(String(k.dropFirst(7))) : k.hasPrefix("duplicates:") ? "duplicates:" + moved(String(k.dropFirst(11))) : k }
-        set { $0.flipped = Set($0.flipped.map(place)); $0.hiddenSections = $0.hiddenSections.map(place); $0.start = place($0.start); $0.last = place($0.last); $0.quietCopies = $0.quietCopies.map(moved) }
+        set { $0.flipped = Set($0.flipped.map(place)); $0.hiddenSections = $0.hiddenSections.map(place); $0.start = place($0.start); $0.last = place($0.last); $0.quietCopies = $0.quietCopies.map { $0.hasPrefix("=") ? "=" + moved(String($0.dropFirst())) : moved($0) } }
         if !guest.isEmpty { guest = moved(guest) }
         for i in undoing.indices { for k in undoing[i].indices { undoing[i][k].path = moved(undoing[i][k].path); undoing[i][k].keep = moved(undoing[i][k].keep) } }
         for i in refused.indices { refused[i].path = moved(refused[i].path); refused[i].keep = moved(refused[i].keep) }

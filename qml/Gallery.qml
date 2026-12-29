@@ -244,7 +244,7 @@ FocusScope {
             Text {
                 id: told
                 anchors { left: parent.left; leftMargin: copyLine.beside ? 0 : 14; right: lines.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                text: copyLine.beside && pane.width < 800 ? qsTr("Duplicates") + ": " + root.library.folderCopies : qsTr("There are duplicates in this folder: %1").arg(root.library.folderCopies)
+                text: copyLine.beside && pane.width < (root.library.folderCopiesDeep ? 1000 : 800) ? qsTr("Duplicates") + ": " + root.library.folderCopies : (root.library.folderCopiesDeep ? qsTr("There are duplicates in this folder and its subfolders: %1") : qsTr("There are duplicates in this folder: %1")).arg(root.library.folderCopies)
                 color: copyLine.beside ? Theme.dim : Theme.ink; elide: Text.ElideRight; font.pixelSize: 13
             }
             TextMetrics { id: toldSize; font: told.font; text: told.text }
@@ -252,7 +252,7 @@ FocusScope {
                 id: lines
                 anchors { right: parent.right; rightMargin: copyLine.beside ? 0 : 5; verticalCenter: parent.verticalCenter } spacing: 6
                 TextButton { implicitHeight: copyLine.beside ? 24 : 28; text: qsTr("Show"); onClicked: root.library.findCopies(root.library.scope.slice(7)) }
-                TextButton { implicitHeight: copyLine.beside ? 24 : 28; text: qsTr("Hide for This Folder"); onClicked: root.library.hideCopies() }
+                TextButton { implicitHeight: copyLine.beside ? 24 : 28; text: root.library.folderCopiesDeep ? qsTr("Hide Here and in Subfolders") : qsTr("Hide for This Folder"); onClicked: root.library.hideCopies() }
             }
         }
         Item { Pool { from: pane.contentY; window: root.film ? 0 : pane.height; line: root.library.mode === "list" } }

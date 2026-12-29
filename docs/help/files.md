@@ -14,7 +14,7 @@ Right-click a folder and choose **Find Duplicates**, or open **Duplicates** in t
 - Right-click a picture to choose **Keep This One** or **Keep All Copies**. The app remembers it.
 - **Move Copies to Trash…** asks first. Every file is compared once more, one of each always stays, and it gets the stars and albums of its copies. Undo brings everything back.
 
-After a search, a folder with duplicates tells about them above its pictures. **Hide for This Folder** turns that off. Searching the folder again turns it back on.
+After a search, a folder with duplicates tells about them above its pictures. **Hide for This Folder** turns that off. Searching the folder again turns it back on. With **Include Subfolders** on, all of this counts the subfolders too, and the button hides the line for them as well.
 
 ## Copying and dragging
 

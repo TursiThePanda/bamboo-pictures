@@ -56,7 +56,7 @@ TestCase {
         lib.undo(); until("and come back", () => lib.total === total)
         until("the search is over", () => !lib.copySearch)
         lib.scope = "folder:" + phone; wait(200); press("Hide for This Folder", app.contentItem); check(!line.visible && lib.folderCopies === 0, "the line can be hidden")
-        lib.scope = "folder:" + lib.roots[0]; wait(200); check(line.visible && lib.folderCopies > 0, "other folders still tell")
+        lib.scope = "folder:" + lib.roots[0]; wait(200); check(line.visible && lib.folderCopies > 0 && lib.folderCopiesDeep, "other folders still tell"); shot("copies-deep")
         lib.findCopies(""); wait(300); const go = lib.shownSpare; lib.selectAll(); wait(100); check(!bar.visible, "a selection has its own bar"); lib.trash(-1)
         until("of a whole selection one of each stays", () => lib.total === total - 8); lib.undo(); until("and back", () => lib.total === total)
     }

@@ -338,6 +338,8 @@
   "%1 stays, because its copy could not be confirmed": "%1 reste, car sa copie n’a pas pu être confirmée",
   "Find Duplicates": "Rechercher les doublons",
   "Duplicates in %1": "Doublons dans %1",
+  "There are duplicates in this folder and its subfolders: %1": "Il y a des doublons dans ce dossier et ses sous-dossiers : %1",
+  "Hide Here and in Subfolders": "Masquer ici et dans les sous-dossiers",
   "There are duplicates in this folder: %1": "Il y a des doublons dans ce dossier : %1",
   "Show": "Afficher",
   "Hide for This Folder": "Masquer pour ce dossier"

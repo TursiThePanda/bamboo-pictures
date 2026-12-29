@@ -14,7 +14,7 @@ Klikněte na složku pravým tlačítkem a zvolte **Najít duplicity**, nebo pro
 - Pravým tlačítkem na obrázku můžete zvolit **Ponechat tuto** nebo **Ponechat všechny kopie**. Aplikace si to pamatuje.
 - **Přesunout kopie do koše…** se nejdřív zeptá. Každý soubor se ještě jednou porovná, z každé skupiny vždy jeden zůstane a dostane hvězdičky a alba svých kopií. Vrátit zpět obnoví všechno.
 
-Po hledání na duplicity upozorní i samotná složka nad svými obrázky. **Skrýt pro tuto složku** upozornění vypne, nové hledání ve složce ho zase zapne.
+Po hledání na duplicity upozorní i samotná složka nad svými obrázky. **Skrýt pro tuto složku** upozornění vypne, nové hledání ve složce ho zase zapne. Když je zapnuté **Včetně podsložek**, počítají se i podsložky a tlačítko upozornění skryje i pro ně.
 
 ## Kopírování a přetahování
 
