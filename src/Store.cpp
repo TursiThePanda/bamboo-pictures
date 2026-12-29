@@ -363,16 +363,22 @@ bool Store::setSums(const std::vector<std::pair<int, Sum>> &sums)
     return change([&] { return each("DELETE FROM sums WHERE picture=?", unknown) && each("INSERT OR REPLACE INTO sums(picture, bytes, modified, head, whole) VALUES(?,?,?,?,?)", known); });
 }
 
-QHash<QByteArray, int> Store::choices()
+QHash<QByteArray, QList<int>> Store::choices()
 {
-    QHash<QByteArray, int> out;
+    QHash<QByteArray, QList<int>> out;
     QSqlQuery q("SELECT sum, keep FROM copy_choices", m_db);
-    while (q.next()) out.insert(q.value(0).toString().toLatin1(), q.value(1).toInt());
+    while (q.next()) for (const QString &id : q.value(1).toString().split(u',')) out[q.value(0).toString().toLatin1()] << id.toInt();
     if (q.lastError().isValid()) fail(q.lastError());
     return out;
 }
 
-bool Store::setChoice(const QByteArray &sum, int keep) { return run("INSERT OR REPLACE INTO copy_choices(sum, keep) VALUES(?, ?)", {QString::fromLatin1(sum), keep}); }
+// More of them are written with commas. A version that knows only one reads that as 0 and proposes nothing, which harms nobody.
+bool Store::setChoice(const QByteArray &sum, const QList<int> &keep)
+{
+    QStringList ids;
+    for (int id : keep) ids << QString::number(id);
+    return run("INSERT OR REPLACE INTO copy_choices(sum, keep) VALUES(?, ?)", {QString::fromLatin1(sum), ids.join(u',')});
+}
 
 bool Store::give(const std::vector<Given> &gifts, bool back)
 {

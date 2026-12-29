@@ -10,7 +10,7 @@
 
 Klikněte na složku pravým tlačítkem a zvolte **Najít duplicity**, nebo pro celou knihovnu otevřete **Duplicity** v levém panelu. Aplikace najde soubory s přesně stejným obsahem, ať se jmenují jakkoli. Podobné obrázky nehledá.
 
-- Stejné obrázky stojí u sebe, každý na svém řádku s názvem, celou cestou, velikostí a datem. Ten s označením **Zůstane** se ponechá, ztlumené jsou navržené k odstranění. Přednost má název bez přídavku jako „(1)“ a pak starší soubor.
+- Stejné obrázky stojí u sebe, každý na svém řádku s názvem, celou cestou, velikostí a datem. Zaškrtnuté **Zůstane** se ponechají, ztlumené jsou navržené k odstranění. Kliknutím na **Zůstane** volbu změníte. Z každé skupiny vždy aspoň jeden zůstane. Přednost má název bez přídavku jako „(1)“ a pak starší soubor.
 - Pravým tlačítkem na obrázku můžete zvolit **Ponechat tuto** nebo **Ponechat všechny kopie**. Aplikace si to pamatuje.
 - **Přesunout kopie do koše…** se nejdřív zeptá. Každý soubor se ještě jednou porovná, z každé skupiny vždy jeden zůstane a dostane hvězdičky a alba svých kopií. Vrátit zpět obnoví všechno.
 

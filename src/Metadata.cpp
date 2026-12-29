@@ -6,6 +6,8 @@
 #include <QImageReader>
 #include <QTimeZone>
 #include <exiv2/exiv2.hpp>
+#include <libheif/heif.h>
+#include <memory>
 
 void Metadata::init()
 {
@@ -28,14 +30,72 @@ const QStringList &Metadata::suffixes()
     return list;
 }
 
+QByteArray Metadata::format(const QByteArray &b, const QString &name)
+{
+    const QByteArray suffix = QFileInfo(name).suffix().toLower().toLatin1();
+    static const QList<QByteArray> raw = {"dng", "cr2", "nef", "arw", "orf", "rw2"};
+    if (b.startsWith("\xff\xd8\xff")) return "jpeg";
+    if (b.startsWith("\x89PNG\r\n")) return "png";
+    if (b.startsWith("GIF8")) return "gif";
+    if (b.startsWith("RIFF") && b.mid(8, 4) == "WEBP") return "webp";
+    if (b.startsWith("\xff\x0a") || b.startsWith(QByteArray("\0\0\0\x0cJXL ", 8))) return "jxl";
+    if (b.startsWith("FUJIFILMCCD-RAW")) return "raf";
+    if (b.mid(4, 4) == "ftyp") {
+        const QByteArray brand = b.mid(8, 4);
+        if (brand == "crx ") return "cr3";
+        if (brand == "avif" || brand == "avis") return "avif";
+        if (brand == "heic" || brand == "heix") return "heic";
+        return {}; // mif1 and others can be both
+    }
+    if (b.startsWith("II") || b.startsWith("MM")) {
+        if (raw.contains(suffix)) return suffix;
+        if (b.startsWith(QByteArray("II*\0", 4)) || b.startsWith(QByteArray("MM\0*", 4))) return "tiff";
+    }
+    if (b.startsWith("BM")) return "bmp";
+    return {};
+}
+
+void Metadata::prepare(QImageReader &reader, QIODevice &file, const QString &name)
+{
+    static const QList<QByteArray> known = QImageReader::supportedImageFormats();
+    const QByteArray f = format(file.peek(64), name);
+    reader.setDevice(&file);
+    if (known.contains(f)) {
+        reader.setFormat(f);
+        reader.setAutoDetectImageFormat(false);
+    } else reader.setDecideFormatFromContent(true); // a JPEG named .png still opens
+}
+
+QSize Metadata::size(const QImageReader &reader, QIODevice &file)
+{
+    if (reader.format() != "heic" && reader.format() != "heif") return reader.size();
+    static const heif_reader io = [] {
+        heif_reader r{};
+        r.reader_api_version = 1;
+        r.get_position = [](void *f) -> int64_t { return static_cast<QIODevice *>(f)->pos(); };
+        r.read = [](void *to, size_t n, void *f) -> int { return static_cast<QIODevice *>(f)->read(static_cast<char *>(to), qint64(n)) == qint64(n) ? 0 : 1; };
+        r.seek = [](int64_t at, void *f) -> int { return static_cast<QIODevice *>(f)->seek(at) ? 0 : 1; };
+        r.wait_for_file_size = [](int64_t n, void *f) { return n <= static_cast<QIODevice *>(f)->size() ? heif_reader_grow_status_size_reached : heif_reader_grow_status_size_beyond_eof; };
+        return r;
+    }();
+    const std::unique_ptr<heif_context, void (*)(heif_context *)> heif(heif_context_alloc(), heif_context_free);
+    heif_image_handle *first = nullptr;
+    QSize size;
+    if (heif && !heif_context_read_from_reader(heif.get(), &io, &file, nullptr).code && !heif_context_get_primary_image_handle(heif.get(), &first).code) {
+        size = {heif_image_handle_get_width(first), heif_image_handle_get_height(first)};
+        heif_image_handle_release(first);
+    }
+    file.seek(0);
+    return size;
+}
 
 void Metadata::read(Picture &p)
 {
     QFile file(p.path);
     p.shut = !file.open(QIODevice::ReadOnly);
-    QImageReader reader(&file);
-    reader.setDecideFormatFromContent(true); // a JPEG named .png still opens
-    QSize size = reader.size();
+    QImageReader reader;
+    prepare(reader, file, p.path);
+    QSize size = Metadata::size(reader, file);
     if (size.isValid() && (reader.transformation() & QImageIOHandler::TransformationRotate90)) size.transpose();
     if (size.width() > 0 && size.height() < 0) size.setHeight(-size.height()); // a BMP stored from the top down
     p.width = size.isValid() ? size.width() : 0;

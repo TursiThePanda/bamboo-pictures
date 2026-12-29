@@ -218,6 +218,8 @@ void Library::setScope(const QString &s)
     if (s == m_scope) return;
     const QString look = mode();
     m_scope = s;
+    m_settled.clear();
+    for (const Copy &c : m_copies) if (c.all()) m_settled.insert(c.sum);
     if (s != u"opened" && !s.startsWith(u"duplicates")) { m_last = s; m_save.start(); }
     stopCopies();
     m_anchor = 0;
@@ -465,7 +467,7 @@ void Library::order()
             const int n = m_copyOf.value(m_all[i].id);
             if (seen.contains(n)) continue;
             seen.insert(n);
-            for (int id : m_copies[n].ids) (m_copies[n].all ? whole : open).push_back(m_byId.value(id));
+            for (int id : m_copies[n].ids) (m_settled.contains(m_copies[n].sum) ? whole : open).push_back(m_byId.value(id));
         }
         open.insert(open.end(), whole.begin(), whole.end());
         m_shown = std::move(open);
@@ -756,7 +758,7 @@ QVariantMap Library::info(int i, int) const
     if (!p) return {};
     QString folder = p->folder();
     QString copy; // in a group of the same files: stays or goes
-    if (const auto it = m_copyOf.constFind(p->id); copiesShown() && it != m_copyOf.cend()) copy = m_copies[*it].all || m_copies[*it].keep == p->id ? QStringLiteral("stays") : QStringLiteral("goes");
+    if (const auto it = m_copyOf.constFind(p->id); copiesShown() && it != m_copyOf.cend()) copy = m_copies[*it].stay.contains(p->id) ? QStringLiteral("stays") : QStringLiteral("goes");
     const QString size = QLocale(Words::the().language()).formattedDataSize(p->bytes, 1, QLocale::DataSizeSIFormat);
     QStringList facts; // of a copy, in its row
     if (!copy.isEmpty()) {
@@ -2080,12 +2082,11 @@ void Library::makeCopies()
         c.sum = it.key();
         for (int i : *it) c.ids.push_back(m_all[i].id);
         if (const auto choice = m_choices.constFind(c.sum); choice != m_choices.cend()) {
-            c.all = !*choice;
-            if (const auto k = std::find(c.ids.begin(), c.ids.end(), *choice); k != c.ids.end()) std::rotate(c.ids.begin(), k, k + 1);
+            for (int id : c.ids) if (choice->contains(0) || choice->contains(id)) c.stay.insert(id);
         }
-        c.keep = c.ids.front();
+        if (c.stay.isEmpty()) c.stay.insert(c.ids.front());
         for (int id : c.ids) m_copyOf.insert(id, int(m_copies.size()));
-        if (!c.all) m_spare += int(c.ids.size()) - 1;
+        m_spare += int(c.ids.size() - c.stay.size());
         m_copies.push_back(std::move(c));
     }
 }
@@ -2097,8 +2098,7 @@ int Library::copiesIn(const QString &folder) const
     int n = 0;
     const auto quiet = [this](const QString &path) { return std::any_of(m_quiet.begin(), m_quiet.end(), [&](const QString &q) { return under(path, q); }); };
     for (const Copy &c : m_copies) {
-        if (c.all) continue;
-        if (std::any_of(c.ids.begin(), c.ids.end(), [&](int id) { const Picture &p = m_all[m_byId.value(id)]; return (m_subfolders ? under(p.path, folder) : p.folder() == folder) && !quiet(p.path); })) n += int(c.ids.size()) - 1;
+        if (std::any_of(c.ids.begin(), c.ids.end(), [&](int id) { const Picture &p = m_all[m_byId.value(id)]; return (m_subfolders ? under(p.path, folder) : p.folder() == folder) && !quiet(p.path); })) n += int(c.ids.size() - c.stay.size());
     }
     return n;
 }
@@ -2125,7 +2125,7 @@ std::vector<int> Library::spares() const
     if (!copiesShown()) return out;
     for (int i : m_shown) {
         const auto it = m_copyOf.constFind(m_all[i].id);
-        if (it != m_copyOf.cend() && !m_copies[*it].all && m_copies[*it].keep != m_all[i].id) out.push_back(m_all[i].id);
+        if (it != m_copyOf.cend() && !m_copies[*it].stay.contains(m_all[i].id)) out.push_back(m_all[i].id);
     }
     return out;
 }
@@ -2195,29 +2195,35 @@ void Library::lookForCopies()
     });
 }
 
-void Library::keepCopy(int index)
+void Library::setStay(const Copy &c, const QSet<int> &stay)
 {
-    const Picture *p = at(index);
-    const auto it = p ? m_copyOf.constFind(p->id) : m_copyOf.cend();
-    if (it == m_copyOf.cend()) return;
-    const QByteArray sum = m_copies[*it].sum;
-    const int id = p->id;
-    if (!saved(m_store.setChoice(sum, id))) return;
-    m_choices.insert(sum, id);
+    const QByteArray sum = c.sum;
+    const QList<int> choice = stay.size() == qsizetype(c.ids.size()) ? QList<int>{0} : QList<int>(stay.begin(), stay.end());
+    if (!saved(m_store.setChoice(sum, choice))) return;
+    m_choices.insert(sum, choice);
     refresh();
     rebuildTrees();
 }
 
+void Library::keepCopy(int index)
+{
+    if (const Picture *p = at(index); p && m_copyOf.contains(p->id)) setStay(m_copies[m_copyOf.value(p->id)], {p->id});
+}
+
 void Library::keepAllCopies(int index)
 {
+    if (const Picture *p = at(index); p && m_copyOf.contains(p->id)) { const Copy &c = m_copies[m_copyOf.value(p->id)]; setStay(c, QSet<int>(c.ids.begin(), c.ids.end())); }
+}
+
+void Library::tickCopy(int index)
+{
     const Picture *p = at(index);
-    const auto it = p ? m_copyOf.constFind(p->id) : m_copyOf.cend();
-    if (it == m_copyOf.cend()) return;
-    const QByteArray sum = m_copies[*it].sum;
-    if (!saved(m_store.setChoice(sum, 0))) return;
-    m_choices.insert(sum, 0);
-    refresh();
-    rebuildTrees();
+    if (!p || !m_copyOf.contains(p->id)) return;
+    const Copy &c = m_copies[m_copyOf.value(p->id)];
+    QSet<int> stay = c.stay;
+    if (!stay.remove(p->id)) stay.insert(p->id);
+    if (stay.isEmpty()) emit failed(tr("One of the copies has to stay"));
+    else setStay(c, stay);
 }
 
 void Library::trashCopies()
@@ -2233,9 +2239,14 @@ void Library::removeCopies(const QSet<int> &ids)
     std::vector<Gone> files;
     for (int g : std::as_const(groups)) {
         const Copy &c = m_copies[g];
-        // One always stays: the proposed one, or the next one when that is what should go.
-        const auto stays = std::find_if(c.ids.begin(), c.ids.end(), [&](int id) { return !ids.contains(id) && !m_busy.contains(m_all[m_byId.value(id)].path); });
-        const int heir = stays == c.ids.end() ? c.keep : *stays;
+        // One always stays: the first that is ticked, or another one when those are what should go.
+        const auto first = [&](bool ticked, bool free) {
+            const auto it = std::find_if(c.ids.begin(), c.ids.end(), [&](int id) { return (!ticked || c.stay.contains(id)) && (!free || (!ids.contains(id) && !m_busy.contains(m_all[m_byId.value(id)].path))); });
+            return it == c.ids.end() ? 0 : *it;
+        };
+        int heir = first(true, true);
+        if (!heir) heir = first(false, true);
+        if (!heir) heir = first(true, false);
         for (int id : c.ids)
             if (ids.contains(id) && id != heir) files.push_back({id, m_all[m_byId.value(id)].path, {}, heir, m_all[m_byId.value(heir)].path});
     }

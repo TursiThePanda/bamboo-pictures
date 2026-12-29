@@ -2,14 +2,14 @@ import Foundation
 
 /// Files with the same content, shown as the place "duplicates", or "duplicates:/path" for those that a folder has a part in.
 extension Library {
-    struct Copy { var sum: String, ids: [Int], all = false; var keep: Int { ids[0] } }      // all: every one of them stays
+    struct Copy { var sum: String, ids: [Int], stay: Set<Int> = []; var all: Bool { stay.count == ids.count } }      // the best one first; at least one stays
     enum CopyState { case none, stays, goes }
 
     var copiesShown: Bool { scope.hasPrefix("duplicates") }
     var copiesFolder: String { copiesShown ? String(scope.dropFirst(11)) : "" }
     func copyState(_ p: Picture) -> CopyState {
         guard copiesShown, let c = copyOf[p.id].map({ copies[$0] }) else { return .none }
-        return c.all || c.keep == p.id ? .stays : .goes
+        return c.stay.contains(p.id) ? .stays : .goes
     }
 
     /// Which pictures are the same file, from the sums that are known.
@@ -23,11 +23,11 @@ extension Library {
         for (sum, at) in same where at.count > 1 {
             var c = Copy(sum: sum, ids: at.sorted { Copies.better(all[$0], all[$1]) }.map { all[$0].id })
             if let choice = choices[sum] {
-                c.all = choice == 0
-                if let k = c.ids.firstIndex(of: choice) { c.ids.insert(c.ids.remove(at: k), at: 0) }
+                c.stay = choice.contains(0) ? Set(c.ids) : Set(c.ids).intersection(choice)
             }
+            if c.stay.isEmpty { c.stay = [c.ids[0]] }
             for id in c.ids { copyOf[id] = copies.count }
-            if !c.all { n += c.ids.count - 1 }
+            n += c.ids.count - c.stay.count
             copies.append(c)
         }
         if spare != n { spare = n }
@@ -36,18 +36,18 @@ extension Library {
     /// Known ones that a folder has a part in. Folders where nobody wants to hear of them do not count.
     func copiesIn(_ folder: String) -> Int {
         copies.filter { c in
-            !c.all && c.ids.contains { id in
+            c.ids.contains { id in
                 let p = all[byId[id]!]
                 return (settings.subfolders ? isUnder(p.path, folder) : p.folder == folder) && !settings.quietCopies.contains { isUnder(p.path, $0) }
             }
-        }.reduce(0) { $0 + $1.ids.count - 1 }
+        }.reduce(0) { $0 + $1.ids.count - $1.stay.count }
     }
     /// Those that are proposed to go, of what is shown.
     private var spares: [Int] {
         guard copiesShown else { return [] }
         return shown.map { all[$0].id }.filter { id in
             guard let n = copyOf[id] else { return false }
-            return !copies[n].all && copies[n].keep != id
+            return !copies[n].stay.contains(id)
         }
     }
     func countCopies() {
@@ -122,14 +122,20 @@ extension Library {
     }
 
     /// This one of the same files stays.
-    func keepCopy(_ index: Int) { if let p = picture(index) { choose(p.id, p.id) } }
+    func keepCopy(_ index: Int) { choose(index) { _, id in [id] } }
     /// None of them is proposed any more.
-    func keepAllCopies(_ index: Int) { if let p = picture(index) { choose(p.id, 0) } }
-    private func choose(_ id: Int, _ keep: Int) {
-        guard let c = copyOf[id].map({ copies[$0] }), write({ try $0.setChoice(c.sum, keep) }) else { return }
+    func keepAllCopies(_ index: Int) { choose(index) { c, _ in Set(c.ids) } }
+    /// Whether this one stays too. No: it is the last one, which cannot be taken away.
+    func tickCopy(_ index: Int) -> Bool { choose(index) { c, id in c.stay.symmetricDifference([id]) } }
+    @discardableResult private func choose(_ index: Int, _ which: (Copy, Int) -> Set<Int>) -> Bool {
+        guard let p = picture(index), let c = copyOf[p.id].map({ copies[$0] }) else { return true }
+        let stay = which(c, p.id), keep = stay.count == c.ids.count ? [0] : stay.sorted()
+        if stay.isEmpty { return false }
+        guard write({ try $0.setChoice(c.sum, keep) }) else { return true }
         choices[c.sum] = keep
         refresh()
         rebuildTrees()
+        return true
     }
 
     /// All that are proposed and shown.
@@ -139,8 +145,9 @@ extension Library {
         for n in Set(ids.compactMap { copyOf[$0] }) {
             let c = copies[n]
             func path(_ id: Int) -> String { all[byId[id]!].path }
-            // One always stays: the proposed one, or the next one when that is what should go.
-            let heir = c.ids.first { !ids.contains($0) && !busy.contains(path($0)) } ?? c.keep
+            // One always stays: the first that is ticked, or another one when those are what should go.
+            let free = c.ids.filter { !ids.contains($0) && !busy.contains(path($0)) }
+            let heir = free.first { c.stay.contains($0) } ?? free.first ?? c.ids.first { c.stay.contains($0) }!
             for id in c.ids where ids.contains(id) && id != heir { files.append(Gone(id: id, path: path(id), heir: heir, keep: path(heir))) }
         }
         guard !files.isEmpty else { return }

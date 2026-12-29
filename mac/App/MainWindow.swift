@@ -263,6 +263,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     // MARK: Menus
 
     /// The menu of a selected picture works on the whole selection.
+    func say(_ text: String) { state.say(text) }
     func menu(for index: Int) -> NSMenu {
         let open = viewer.active, many = !open && library.isSelected(index) && library.selection.count > 1, id = library.picture(index)?.id ?? 0
         // The picture itself and not its place, which a scan may change while the menu is open. nil = the selected ones.

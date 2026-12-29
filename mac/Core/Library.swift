@@ -46,7 +46,8 @@ final class Library: ObservableObject {
     private var watch: FolderWatch?
     // Used in LibraryCopies.swift
     var sums: [Int: Sum] = [:]              // by picture
-    var choices: [String: Int] = [:]        // as in Store.choices
+    var choices: [String: [Int]] = [:]        // as in Store.choices
+    var settled: Set<String> = []       // sums of those that all stayed when the duplicates were opened; a row does not jump away under the mouse
     var copies: [Copy] = [], copyOf: [Int: Int] = [:]       // id to position in `copies`
     var copyStop: CopyStop?                 // of the search that runs
     let copyQueue = DispatchQueue(label: "copies", qos: .utility)
@@ -79,7 +80,7 @@ final class Library: ObservableObject {
     let layoutChanged = PassthroughSubject<Void, Never>()
     let scopeChanged = PassthroughSubject<Void, Never>()
 
-    @Published var scope = "all" { didSet { if scope != oldValue { stopCopies(); if scope != "opened" && !copiesShown { set { $0.last = scope } }; anchor = 0; clearSelection(); refresh(); lookForCopies(); scopeChanged.send(); if scope == "starred" { lookForFolders() } } } }
+    @Published var scope = "all" { didSet { if scope != oldValue { settled = Set(copies.filter(\.all).map(\.sum)); stopCopies(); if scope != "opened" && !copiesShown { set { $0.last = scope } }; anchor = 0; clearSelection(); refresh(); lookForCopies(); scopeChanged.send(); if scope == "starred" { lookForFolders() } } } }
     @Published var search = "" { didSet { if search != oldValue { refresh(); scopeChanged.send() } } }
 
     @Published var filter = Filter() { didSet { if filter != oldValue { limits = filter.limits; refresh(); scopeChanged.send() } } }
@@ -360,7 +361,7 @@ final class Library: ObservableObject {
             for i in shown {
                 guard let n = copyOf[all[i].id], seen.insert(n).inserted else { continue }
                 let at = copies[n].ids.map { byId[$0]! }
-                if copies[n].all { whole += at } else { open += at }
+                if settled.contains(copies[n].sum) { whole += at } else { open += at }
             }
             shown = open + whole
         }

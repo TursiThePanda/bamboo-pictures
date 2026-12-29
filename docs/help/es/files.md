@@ -10,7 +10,7 @@
 
 Haga clic derecho en una carpeta y elija **Buscar duplicados**, o abra **Duplicados** en el panel izquierdo para toda la biblioteca. La aplicación encuentra archivos con exactamente el mismo contenido, se llamen como se llamen. No busca imágenes parecidas.
 
-- Las imágenes iguales están juntas, cada una en su propia fila con el nombre, la ruta completa, el tamaño y la fecha. La marcada con **Se queda** se conserva y las atenuadas se proponen para eliminar. Se prefiere un nombre sin añadidos como «(1)» y después el archivo más antiguo.
+- Las imágenes iguales están juntas, cada una en su propia fila con el nombre, la ruta completa, el tamaño y la fecha. Las que tienen marcado **Se queda** se conservan y las atenuadas se proponen para eliminar. Haz clic en **Se queda** para cambiarlo. Siempre se queda al menos una. Se prefiere un nombre sin añadidos como «(1)» y después el archivo más antiguo.
 - Con clic derecho en una imagen puede elegir **Conservar esta** o **Conservar todas las copias**. La aplicación lo recuerda.
 - **Mover las copias a la papelera…** pregunta primero. Cada archivo se compara una vez más, siempre queda uno de cada grupo y recibe las estrellas y los álbumes de sus copias. Deshacer lo recupera todo.
 

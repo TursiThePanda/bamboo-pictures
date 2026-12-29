@@ -10,7 +10,7 @@
 
 Fai clic con il tasto destro su una cartella e scegli **Trova duplicati**, oppure apri **Duplicati** nel pannello a sinistra per tutta la libreria. L’app trova i file con lo stesso identico contenuto, qualunque sia il loro nome. Non cerca immagini simili.
 
-- Le immagini uguali stanno vicine, ognuna su una riga con nome, percorso completo, dimensione e data. Quella con **Resta** viene tenuta, quelle attenuate sono proposte per l’eliminazione. L’app preferisce un nome senza aggiunte come “(1)” e poi il file più vecchio.
+- Le immagini uguali stanno vicine, ognuna su una riga con nome, percorso completo, dimensione e data. Quelle con **Resta** selezionato vengono tenute, quelle attenuate sono proposte per l’eliminazione. Fai clic su **Resta** per cambiare. Almeno una resta sempre. L’app preferisce un nome senza aggiunte come “(1)” e poi il file più vecchio.
 - Con il tasto destro su un’immagine puoi scegliere **Tieni questa** o **Tieni tutte le copie**. L’app se lo ricorda.
 - **Sposta le copie nel cestino…** chiede prima conferma. Ogni file viene confrontato ancora una volta, uno di ogni gruppo resta sempre e riceve le stelle e gli album delle sue copie. Annulla ripristina tutto.
 

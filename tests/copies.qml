@@ -31,7 +31,7 @@ TestCase {
         check(lib.shownSpare === 8 && lib.headingCount === 5 && bar.visible, "eight can go: " + lib.shownSpare); shot("copies")
         const rows = [], look = i => { for (const c of i.children ?? []) { if (c.objectName === "tile" && c.index >= 0 && c.visible) rows.push(c); else look(c) } }
         look(app.gallery); check(rows.length > 1 && rows.every(x => x.line && x.width === rows[0].width), "a row for each copy")
-        check(rows.every(x => named(x, "keep").visible === (lib.info(x.index).copy === "stays") && named(x, "keep").x + named(x, "keep").width < named(x, "wholePath").parent.x), "Stays is on the picture that stays")
+        check(rows.every(x => named(x, "keep").visible && named(x, "keep").on === (lib.info(x.index).copy === "stays") && named(x, "keep").x + named(x, "keep").width < named(x, "wholePath").parent.x), "Stays is on the picture that stays")
         const whole = () => rows.filter(x => x.index >= 0).every(x => { const p = named(x, "wholePath"); return p.text === lib.info(x.index).wholePath && p.text.endsWith(lib.info(x.index).name) && !p.truncated && !named(x, "facts").truncated && p.parent.height <= x.height })
         check(whole(), "the whole path is there: " + lib.info(1).wholePath); check(lib.info(1).facts.length > 20, lib.info(1).facts)
         app.width = 700; wait(300); check(whole(), "also in a small window"); shot("copies-small"); app.width = 1280; wait(300)
@@ -40,6 +40,9 @@ TestCase {
         const first = lib.info(1), r = lib.rect(1); check(first.copy === "goes", "the second one goes")
         mouseClick(app.contentItem, app.gallery.x + r.x + 40, r.y + 60, Qt.RightButton); wait(250); shot("copies-menu"); press("Keep This One"); wait(150)
         check(lib.info(lib.indexOf(first.id)).copy === "stays" && lib.shownSpare === 8, "another one can stay")
+        const box = i => { const b = lib.rect(i); mouseClick(app.contentItem, app.gallery.x + b.x + 30, b.y + 20); wait(150) }, now = () => [0, 1, 2].map(i => lib.info(i).copy).join()
+        check(now() === "goes,stays,goes", "before the ticks: " + now()); box(2); check(now() === "goes,stays,stays" && !app.viewer.active && lib.shownSpare === 7, "a click on Stays ticks it: " + now()); shot("copies-ticks")
+        box(1); check(now() === "goes,goes,stays", "and again takes it away: " + now()); box(2); check(now() === "goes,goes,stays" && app.note.visible, "the last one stays: " + now()); shot("copies-last"); box(1); box(2)
         const q = lib.rect(0); mouseClick(app.contentItem, app.gallery.x + q.x + 40, q.y + 60, Qt.RightButton); wait(250); press("Keep All Copies"); wait(150)
         const left = lib.shownSpare; check(left < 8 && lib.count === 13, "or all of them: " + left)
         lib.scope = "folder:" + phone; wait(300); check(line.visible && lib.folderCopies === left, "the folder tells of them"); shot("copies-line")

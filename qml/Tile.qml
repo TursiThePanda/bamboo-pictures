@@ -62,13 +62,24 @@ Item {
         Text { x: 10; y: 8; width: parent.width - 20; text: root.pic.name ?? ""; color: "white"; elide: Text.ElideMiddle; font { pixelSize: 13; weight: Font.DemiBold } textFormat: Text.PlainText }
         Text { x: 10; y: 27; width: parent.width - 20; text: root.pic.folder ?? ""; color: "#d3dad7"; elide: Text.ElideMiddle; font.pixelSize: 12; textFormat: Text.PlainText }
     }
+    // Which of the copies stay. It is on the picture, so that nobody has to guess which one it belongs to.
     Rectangle {
         id: keep
         objectName: "keep"
-        visible: root.copy === "stays" && root.line && !root.ghost
+        readonly property bool on: root.copy === "stays"
+        visible: root.copy !== "" && root.line && !root.ghost
         x: art.x + 7; y: art.y + 7 // on its picture
-        width: keepText.implicitWidth + 16; height: 22; radius: 11; color: Theme.accent
-        Text { id: keepText; anchors.centerIn: parent; text: qsTr("Stays"); color: Theme.accentInk; font { pixelSize: 12; weight: Font.DemiBold } }
+        width: keepText.implicitWidth + 35; height: 24; radius: 12; color: on ? Theme.accent : "#a60c1010"; border { width: on ? 0 : 1; color: "#80ffffff" }
+        Rectangle {
+            x: 7; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; radius: 4; color: "transparent"; border { width: 1.5; color: keepText.color }
+            Glyph { anchors.centerIn: parent; size: 12; name: "check"; color: keepText.color; visible: keep.on }
+        }
+        Text { id: keepText; x: 26; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Stays"); color: keep.on ? Theme.accentInk : "white"; font { pixelSize: 12; weight: Font.DemiBold } }
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: qsTr("Stays") + ", " + (root.pic.wholePath ?? "")
+        Accessible.checked: on
+        Accessible.onPressAction: root.library.tickCopy(root.index)
+        MouseArea { anchors { fill: parent; margins: -6 } cursorShape: Qt.PointingHandCursor; onClicked: root.library.tickCopy(root.index) }
     }
     Glyph { visible: root.pic.starred === true && !root.line && !root.strip && !root.ghost && root.width > 70; x: 9; y: 9; name: "starFull"; color: "#ffffff" }
     Rectangle {
@@ -84,7 +95,7 @@ Item {
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.menu() }
     Rectangle {
         id: circle
-        visible: (root.hot || root.marked) && !root.strip && !root.ghost && root.width > 50
+        visible: (root.hot && root.copy === "" || root.marked) && !root.strip && !root.ghost && root.width > 50 // beside a copy one tick is enough
         x: parent.width - width - 8; y: root.line ? (parent.height - height) / 2 : 8
         width: 24; height: 24; radius: 12
         color: root.marked ? Theme.accent : "#800c1010"

@@ -240,13 +240,14 @@ final class Store {
             }
         }
     }
-    /// Which of the same files stays, by their sum; 0 = all of them.
-    func choices() throws -> [String: Int] {
-        var out: [String: Int] = [:]
-        try rows("SELECT sum, keep FROM copy_choices") { out[$0.text(0)] = $0.int(1) }
+    /// Which of the same files stay, by their sum; 0 = all of them.
+    func choices() throws -> [String: [Int]] {
+        var out: [String: [Int]] = [:]
+        try rows("SELECT sum, keep FROM copy_choices") { out[$0.text(0)] = $0.text(1).split(separator: ",").compactMap { Int($0) } }
         return out
     }
-    func setChoice(_ sum: String, _ keep: Int) throws { try run("INSERT OR REPLACE INTO copy_choices(sum, keep) VALUES(?, ?)", [.text(sum), .int(keep)]) }
+    /// More of them are written with commas. A version that knows only one reads less and proposes, but asks before anything goes.
+    func setChoice(_ sum: String, _ keep: [Int]) throws { try run("INSERT OR REPLACE INTO copy_choices(sum, keep) VALUES(?, ?)", [.text(sum), .text(keep.map(String.init).joined(separator: ","))]) }
 
     /// What a picture got from its copy that went to the Trash.
     struct Given: Sendable { var from: Int, to: Int, star = false, albums: [Int] = [], covers: [Int] = [] }     // albums it came into, and those whose cover it is now

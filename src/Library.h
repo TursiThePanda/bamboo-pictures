@@ -191,6 +191,7 @@ public:
     int copiesToRead() const { return m_copiesToRead; }
     bool comparing() const { return m_comparing; }
     Q_INVOKABLE void keepCopy(int index);      // this one of the same files stays
+    Q_INVOKABLE void tickCopy(int index);      // whether this one stays too; the last one cannot be taken away
     Q_INVOKABLE void keepAllCopies(int index); // none of them is proposed any more
     Q_INVOKABLE void trashCopies();            // all that are proposed and shown
 
@@ -314,7 +315,13 @@ private:
     struct Gone { int id; QString path, bin; int heir = 0; QString keep; Given given = {}; }; // heir and keep: of the same file that stays
     void remove(std::vector<Gone> files, bool forGood);
     void setMissing(const std::vector<int> &ids, bool missing);
-    struct Copy { QByteArray sum; std::vector<int> ids; int keep = 0; bool all = false; }; // keep: the first of the ids; all: every one of them stays
+    struct Copy { // the best one first; at least one stays
+        QByteArray sum;
+        std::vector<int> ids;
+        QSet<int> stay;
+        bool all() const { return stay.size() == qsizetype(ids.size()); }
+    };
+    void setStay(const Copy &c, const QSet<int> &stay);
     void makeCopies();
     int copiesIn(const QString &folder) const;
     void lookForCopies();
@@ -432,7 +439,8 @@ private:
     QFuture<void> m_mover;
 
     QHash<int, Sum> m_sums;             // by picture
-    QHash<QByteArray, int> m_choices;   // as in Store::choices
+    QHash<QByteArray, QList<int>> m_choices; // as in Store::choices
+    QSet<QByteArray> m_settled;        // sums of those that all stayed when the duplicates were opened; a row does not jump away under the mouse
     std::vector<Copy> m_copies;
     QHash<int, int> m_copyOf;           // id to position in m_copies
     QStringList m_quiet; // folders

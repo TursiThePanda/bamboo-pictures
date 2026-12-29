@@ -491,14 +491,16 @@ final class WindowTest {
         await until("copies are found") { !l.copySearch && l.count == 8 }; await wait(0.4)
         check(l.shownSpare == 4 && !m.copyBar.isHidden && l.picture(0)!.name == "IMG_\(l.picture(0)!.name.dropFirst(4).prefix(1)).jpg", "four can go: \(l.shownSpare)"); await picture("copies")
         check(l.mode == .list && l.layout.rects[1].width == l.layout.rects[0].width && l.layout.rects[1].minY > l.layout.rects[0].maxY, "a row for each copy")
-        check(g.canvas.pillOnPicture(0) && !g.canvas.pillOnPicture(1), "Stays is on the picture that stays")
+        check(g.canvas.pillOnPicture(0) && g.canvas.pillOnPicture(1), "Stays is on each picture")
         for i in 0..<2 { let t = g.canvas.told(i) ?? ("", 0, 1); check(t.path == l.picture(i)!.path && t.need <= t.room, "the whole path is there: \(t)") }
         let wide = m.window.frame; m.window.setFrame(CGRect(x: wide.minX, y: wide.minY, width: 720, height: wide.height), display: true); await wait(0.5)
         do { let t = g.canvas.told(1) ?? ("", 0, 1); check(t.path == l.picture(1)!.path && t.need <= t.room, "also in a small window: \(t) \(g.canvas.bounds.width)") }; await picture("copies-small"); m.window.setFrame(wide, display: true); await wait(0.4)
         func bare(_ x: NSMenu) -> [String] { x.items.flatMap { i in (i.isSeparatorItem || i.image != nil ? [] : [i.title]) + (i.submenu.map(bare) ?? []) } }
         let menu = m.menu(for: 1); check(bare(menu).isEmpty && menu.items.map(\.title).contains("Keep This One"), "the menu of a copy")
-        menu.performActionForItem(at: menu.items.firstIndex { $0.title == "Keep This One" }!); await wait(0.3); check(l.picture(0)!.name.contains("(1)") && l.copyState(l.picture(0)!) == .stays, "another one can stay")
-        l.keepAllCopies(0); await wait(0.3); check(l.shownSpare == 3 && l.copyState(l.picture(l.count - 1)!) == .stays, "or both of them")
+        menu.performActionForItem(at: menu.items.firstIndex { $0.title == "Keep This One" }!); await wait(0.3); check(l.picture(1)!.name.contains("(1)") && l.copyState(l.picture(1)!) == .stays && l.copyState(l.picture(0)!) == .goes, "another one can stay")
+        let boxes = l.layout.rects.prefix(2).map { CGPoint(x: $0.minX + 25, y: $0.minY + 20) }; click(g.canvas, boxes[0]); await wait(0.3); check(l.copyState(l.picture(0)!) == .stays && l.copyState(l.picture(1)!) == .stays && l.shownSpare == 3 && !m.viewer.active, "a click on Stays ticks it"); await picture("copies-ticks")
+        click(g.canvas, boxes[0]); click(g.canvas, boxes[1]); await wait(0.3); check(l.copyState(l.picture(1)!) == .stays && l.shownSpare == 4 && m.state.note == "One of the copies has to stay", "the last one stays: \(m.state.note)")
+        l.keepAllCopies(0); await wait(0.3); check(l.shownSpare == 3 && l.copyState(l.picture(0)!) == .stays && l.copyState(l.picture(1)!) == .stays, "or both of them")
         l.scope = "all"; l.setMode(.film); l.scope = "duplicates"; await wait(0.4); check(l.mode == .list && !l.film, "also after the film strip"); l.scope = "all"; check(l.mode == .film, "which returns"); l.setMode(.tiles)
         l.scope = phone; await wait(0.4); check(l.folderCopies == 3 && g.canvas.line.superview != nil && g.canvas.line.frame.maxY < l.layout.rects[0].minY, "the folder tells of them"); await picture("copies-line")
         let top = l.layout.rects[0].minY; l.setGroup(.folder); await wait(0.4); let row = l.layout.headings[0].pos + 10

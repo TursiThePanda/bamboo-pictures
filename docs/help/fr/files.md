@@ -10,7 +10,7 @@
 
 Faites un clic droit sur un dossier et choisissez **Rechercher les doublons**, ou ouvrez **Doublons** dans le panneau de gauche pour toute la photothèque. L’application trouve les fichiers dont le contenu est exactement le même, quel que soit leur nom. Elle ne cherche pas les images semblables.
 
-- Les mêmes images sont réunies, chacune sur sa propre ligne avec le nom, le chemin complet, la taille et la date. Celle marquée **Reste** est gardée, les images estompées sont proposées à la suppression. L’application préfère un nom sans ajout comme « (1) », puis le fichier le plus ancien.
+- Les mêmes images sont réunies, chacune sur sa propre ligne avec le nom, le chemin complet, la taille et la date. Celles où **Reste** est coché sont gardées, les images estompées sont proposées à la suppression. Cliquez sur **Reste** pour changer. Il en reste toujours au moins une. L’application préfère un nom sans ajout comme « (1) », puis le fichier le plus ancien.
 - Un clic droit sur une image permet de choisir **Garder celle-ci** ou **Garder toutes les copies**. L’application s’en souvient.
 - **Mettre les copies à la corbeille…** demande d’abord confirmation. Chaque fichier est comparé encore une fois, une image de chaque groupe reste toujours et reçoit les étoiles et les albums de ses copies. Annuler rétablit tout.
 

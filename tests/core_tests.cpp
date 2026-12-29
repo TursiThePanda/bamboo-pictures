@@ -645,13 +645,29 @@ private slots:
             l.keepAllCopies(find(l, "small.png"));
             QCOMPARE(state(l, "small copy.png"), "stays");
             QCOMPARE(l.spare(), 2);
+            // Ticks: more may stay, one always does.
+            l.tickCopy(find(l, "one.png"));
+            QCOMPARE(state(l, "one.png") + state(l, "other.png") + state(l, "one (1).png"), "staysstaysgoes");
+            QCOMPARE(l.spare(), 1);
+            const int where = find(l, "one.png");
+            l.tickCopy(where);
+            QCOMPARE(find(l, "one.png"), where); // the row does not jump away
+            QSignalSpy refused(&l, &Library::failed);
+            l.tickCopy(find(l, "other.png"));
+            QCOMPARE(state(l, "other.png"), "stays");
+            QCOMPARE(refused.size(), 1);
+            QCOMPARE(l.spare(), 2);
+            l.tickCopy(find(l, "one (1).png"));
             l.setSort("name");
+            l.setScope("all");
+            l.setScope("duplicates");
             QCOMPARE(l.info(l.count() - 1).value("name").toString().startsWith("small"), true); // those that stay whole are at the end
         }
         Library l(data.path()); // remembered, without reading again
-        QCOMPARE(l.spare(), 2);
+        QCOMPARE(l.spare(), 1);
         l.setScope("duplicates");
-        QCOMPARE(state(l, "other.png"), "stays");
+        QCOMPARE(state(l, "other.png") + state(l, "one (1).png") + state(l, "one.png"), "staysstaysgoes");
+        l.tickCopy(find(l, "one (1).png"));
         searched(l);
         bytes(root + "/B/other.png", png(60, Qt::green, 300000), 1); // changed: not a copy any more
         l.rescan();
@@ -1108,6 +1124,51 @@ private slots:
         QCOMPARE(ask(now), QSize()); // there is no such file
         Thumbnails::follow(cache.path(), old, now, 77);
         QCOMPARE(ask(now), QSize(320, 213)); // only from the disk
+    }
+
+    void formatFromTheFirstBytes()
+    {
+        const auto of = [](const char *b, int n, const char *name) { return Metadata::format(QByteArray(b, n), QString::fromLatin1(name)); };
+        QCOMPARE(of("\xff\xd8\xff\xe1", 4, "a.png"), QByteArray("jpeg"));
+        QCOMPARE(of("II*\0\x08", 5, "a.tif"), QByteArray("tiff"));
+        QCOMPARE(of("II*\0\x10", 5, "a.CR2"), QByteArray("cr2"));
+        QCOMPARE(of("MM\0*\0", 5, "a.dng"), QByteArray("dng"));
+        QCOMPARE(of("IIU\0", 4, "a.rw2"), QByteArray("rw2"));
+        QCOMPARE(of("\0\0\0\x18" "ftypheic", 12, "a.jpg"), QByteArray("heic"));
+        QCOMPARE(of("\0\0\0\x18" "ftypmif1", 12, "a.heic"), QByteArray());
+        QCOMPARE(of("hello", 5, "a.jpg"), QByteArray());
+        QCOMPARE(of("", 0, "a.jpg"), QByteArray());
+        // A wrong name does not matter, a wrong content does.
+        QTemporaryDir d;
+        picture(d.path() + "/a.png", 90, 60);
+        QVERIFY(QFile::rename(d.path() + "/a.png", d.path() + "/a.jpg"));
+        Picture p;
+        p.path = d.path() + "/a.jpg";
+        Metadata::read(p);
+        QCOMPARE(QSize(p.width, p.height), QSize(90, 60));
+        QCOMPARE(Thumbnails::decode(p.path, 45, nullptr).size(), QSize(45, 30));
+    }
+
+    // The engine deletes a response in its thread once it is finished. Heard in a worker, that would be under the worker's feet.
+    void previewsEndInTheirThread()
+    {
+        QTemporaryDir pics, cache;
+        picture(pics.path() + "/a.png", 900, 600);
+        std::atomic<int> elsewhere = 0, ended = 0;
+        {
+            Thumbnails t(cache.path());
+            for (int n = 0; n < 400; ++n) {
+                QQuickImageResponse *r = t.requestImageResponse(Thumbnails::url(false, 320, n % 7, pics.path() + "/a.png").section(u'/', 3), {});
+                connect(r, &QQuickImageResponse::finished, r, [&, r] { if (QThread::currentThread() != r->thread()) ++elsewhere; ++ended; r->deleteLater(); }, Qt::DirectConnection);
+                if (n % 3 == 0) r->cancel();
+                if (n % 50 == 49) QCoreApplication::processEvents();
+            }
+            QTRY_COMPARE_WITH_TIMEOUT(ended.load(), 400, 20000);
+            QCOMPARE(elsewhere.load(), 0);
+            // Gone before the picture is ready, as when the window closes.
+            for (int n = 0; n < 50; ++n) delete t.requestImageResponse(Thumbnails::url(false, 640, n, pics.path() + "/a.png").section(u'/', 3), {});
+        }
+        QCoreApplication::processEvents();
     }
 
     void movedByOthers()

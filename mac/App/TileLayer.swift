@@ -18,7 +18,7 @@ final class Tile {
     var told: (path: String, room: Double, need: Double) { ((facts.count > 1 && !facts[1].isHidden ? facts[1].string as? String ?? "" : "").replacingOccurrences(of: "\u{200B}", with: ""), facts.count > 1 ? facts[1].frame.height : 0, facts.count > 1 ? max(Self.height(facts[1].string as? String ?? "", facts[1].frame.width), Self.height(facts[2].string as? String ?? "", facts[2].frame.width) - facts[2].frame.height + facts[1].frame.height) : 0) }
 #endif
     private let art = StillLayer(), ring = StillLayer(), row = StillLayer()
-    private var caption: CALayer?, nameText: CATextLayer?, folderText: CATextLayer?, star: CALayer?, pill: CALayer?, pillText: CATextLayer?, circle: CALayer?, checkmark: CALayer?, unreadable: CATextLayer?
+    private var caption: CALayer?, nameText: CATextLayer?, folderText: CATextLayer?, star: CALayer?, pill: CALayer?, pillText: CATextLayer?, pillBox: CALayer?, pillTick: CALayer?, circle: CALayer?, checkmark: CALayer?, unreadable: CATextLayer?
     private var cells: [CATextLayer] = [], facts: [CATextLayer] = []
 
     struct Look { var kind: Kind; var radius: Double; var marked: Bool; var hot: Bool; var cursor: Bool; var current: Bool; var ghost: Bool; var scale: Double; var moment = 0; var copy = Library.CopyState.none }
@@ -107,10 +107,11 @@ final class Tile {
             d.frame = CGRect(x: 10, y: 27, width: bounds.width - 20, height: 16)
         }
 
-        let stays = look.copy == .stays && line && !look.ghost
+        let stays = look.copy != .none && line && !look.ghost, on = look.copy == .stays
         if stays && pill == nil {
             let l = StillLayer(), t = Self.text(12, .semibold, .end)
-            l.cornerRadius = 11
+            l.cornerRadius = 12
+            l.borderColor = CGColor(gray: 1, alpha: 0.5)
             t.alignmentMode = .center
             t.foregroundColor = .white
             l.addSublayer(t)
@@ -119,12 +120,21 @@ final class Tile {
         }
         pill?.isHidden = !stays
         if stays, let l = pill, let t = pillText {
-            let text = tr("Stays"), w = ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width) + 18
+            let text = tr("Stays"), w = ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width) + 38
             t.string = text
             t.contentsScale = look.scale
-            t.frame = CGRect(x: 0, y: 3, width: w, height: 16)
-            l.backgroundColor = NSColor.controlAccentColor.cgColor
-            l.frame = CGRect(x: art.frame.minX + 7, y: art.frame.minY + 7, width: w, height: 22)
+            t.frame = CGRect(x: 26, y: 4, width: w - 34, height: 16)
+            l.backgroundColor = on ? NSColor.controlAccentColor.cgColor : CGColor(gray: 0.05, alpha: 0.65)
+            l.borderWidth = on ? 0 : 1
+            if pillBox == nil {
+                let b = StillLayer(), k = Self.symbol("checkmark", 9, .white, look.scale)
+                b.cornerRadius = 4; b.borderWidth = 1.5; b.borderColor = .white; b.addSublayer(k); l.addSublayer(b)
+                pillBox = b; pillTick = k
+            }
+            pillBox!.frame = CGRect(x: 7, y: 5, width: 14, height: 14)
+            pillTick!.position = CGPoint(x: 7, y: 7)
+            pillTick!.isHidden = !on
+            l.frame = CGRect(x: art.frame.minX + 7, y: art.frame.minY + 7, width: w, height: 24)
         }
 
         let starred = p.starred && tile && !look.ghost && f.width > 70
@@ -136,7 +146,7 @@ final class Tile {
         star?.isHidden = !starred
         if let s = star { s.frame.origin = CGPoint(x: 9, y: 9) }
 
-        let choice = (look.hot || look.marked) && look.kind != .strip && !look.ghost && f.width > 50
+        let choice = (look.hot && look.copy == .none || look.marked) && look.kind != .strip && !look.ghost && f.width > 50
         if choice && circle == nil {
             let c = StillLayer()
             c.cornerRadius = 12
@@ -202,6 +212,8 @@ final class Tile {
 
     /// The picture in a row of the list.
     static func linePicture(_ r: CGRect) -> CGRect { CGRect(x: r.minX + 4, y: r.minY + 2, width: ((r.height - 4) * 10 / 7).rounded(), height: r.height - 4) }
+    /// Where a click changes whether the copy stays, in the view.
+    func onPill(_ p: CGPoint) -> Bool { pill.map { !$0.isHidden && $0.frame.insetBy(dx: -6, dy: -6).contains(CGPoint(x: p.x - frame.minX, y: p.y - frame.minY)) } ?? false }
     func circleFrame(_ line: Bool) -> CGRect { CGRect(x: bounds.width - 24 - 8, y: line ? ((bounds.height - 24) / 2).rounded() : 8, width: 24, height: 24) }
 
     private func load(_ p: Picture, _ pixels: Int, _ thumbs: Thumbs) {

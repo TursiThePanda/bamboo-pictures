@@ -691,11 +691,16 @@ do {
         l.search = "other"; same(l.count, 3); same(l.shownSpare, 2); l.search = ""      // a search shows the whole group
         l.keepCopy(find(l, "other.png")); same(state(l, "other.png"), "stays"); same(state(l, "one.png"), "goes")
         l.keepAllCopies(find(l, "small.png")); same(state(l, "small copy.png"), "stays"); same(l.spare, 2)
-        l.setSort(.name); check(names(l).last!.hasPrefix("small"), "those that stay whole are at the end: \(names(l))")
+        // Ticks: more may stay, one always does.
+        check(l.tickCopy(find(l, "one.png")), "ticked"); same(state(l, "one.png") + state(l, "other.png") + state(l, "one (1).png"), "staysstaysgoes"); same(l.spare, 1)
+        let at = find(l, "one.png"); check(l.tickCopy(at), "taken away"); same(find(l, "one.png"), at)        // the row does not jump away
+        check(!l.tickCopy(find(l, "other.png")), "the last one stays"); same(state(l, "other.png"), "stays"); same(l.spare, 2)
+        _ = l.tickCopy(find(l, "one (1).png"))
+        l.setSort(.name); l.scope = "all"; l.scope = "duplicates"; check(names(l).last!.hasPrefix("small"), "those that stay whole are at the end: \(names(l))")
         same(l.settings.last, "all"); check(!l.canSaveRule, "not a smart album"); l.stop()
     }
-    let l = Library(data: data, reader: LocalReader()); same(l.spare, 2)       // remembered, without reading again
-    l.scope = "duplicates"; same(state(l, "other.png"), "stays"); searched(l)
+    let l = Library(data: data, reader: LocalReader()); same(l.spare, 1)       // remembered, without reading again
+    l.scope = "duplicates"; same(state(l, "other.png") + state(l, "one (1).png") + state(l, "one.png"), "staysstaysgoes"); _ = l.tickCopy(find(l, "one (1).png")); searched(l)
     bytes(root + "/B/other.png", png(61, 300_000), 1); l.rescan(); searched(l)      // changed: not a copy any more
     same(state(l, "other.png"), "none"); same(l.spare, 1); same(state(l, "one.png"), "stays")
 }

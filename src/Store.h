@@ -54,8 +54,8 @@ public:
 
     QHash<int, Sum> sums();
     bool setSums(const std::vector<std::pair<int, Sum>> &sums); // one without a head is forgotten
-    QHash<QByteArray, int> choices();                 // which of the same files stays, by their sum; 0 = all of them
-    bool setChoice(const QByteArray &sum, int keep);
+    QHash<QByteArray, QList<int>> choices();          // which of the same files stay, by their sum; 0 = all of them
+    bool setChoice(const QByteArray &sum, const QList<int> &keep);
     bool give(const std::vector<Given> &gifts, bool back = false);
 
     QString takeError();                  // of a write or a read since the last call

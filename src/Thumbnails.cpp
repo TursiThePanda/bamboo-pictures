@@ -1,4 +1,5 @@
 #include "Thumbnails.h"
+#include "Metadata.h"
 #include <QColorSpace>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -6,6 +7,7 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QMutex>
 #include <QSaveFile>
 #include <QSemaphore>
 #include <QSemaphoreReleaser>
@@ -18,10 +20,30 @@ class Response : public QQuickImageResponse
 public:
     QImage image;
     QString problem;
-    std::shared_ptr<std::atomic<bool>> stop = std::make_shared<std::atomic<bool>>(false);
+    // What a worker holds instead of the response. The engine deletes a response in its own thread as soon as it hears finished(), so
+    // a worker that emits it stands in an object that is going away, and the program crashed once in some thirty fast scrolls.
+    // Here the response emits it itself, in the thread it lives in.
+    struct Line {
+        std::atomic<bool> stop = false;
+        QMutex lock;
+        Response *to;
+        explicit Line(Response *r) : to(r) {}
+        void done(QImage image, QString problem)
+        {
+            const QMutexLocker hold(&lock);
+            if (!to) return;
+            QMetaObject::invokeMethod(to, [r = to, image = std::move(image), problem = std::move(problem)]() mutable {
+                r->image = std::move(image);
+                r->problem = std::move(problem);
+                emit r->finished();
+            }, Qt::QueuedConnection);
+        }
+    };
+    const std::shared_ptr<Line> line = std::make_shared<Line>(this);
+    ~Response() override { const QMutexLocker hold(&line->lock); line->to = nullptr; }
     QQuickTextureFactory *textureFactory() const override { return QQuickTextureFactory::textureFactoryForImage(image); }
     QString errorString() const override { return problem; }
-    void cancel() override { *stop = true; }
+    void cancel() override { line->stop = true; }
 };
 }
 
@@ -52,10 +74,15 @@ QString Thumbnails::url(bool full, int pixels, qint64 modified, const QString &p
 
 QImage Thumbnails::decode(const QString &path, int pixels, QString *error)
 {
-    QImageReader reader(path);
-    reader.setDecideFormatFromContent(true);
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (error) *error = file.errorString();
+        return {};
+    }
+    QImageReader reader;
+    Metadata::prepare(reader, file, path);
     reader.setAutoTransform(true);
-    QSize size = reader.size();
+    QSize size = Metadata::size(reader, file);
     size.setHeight(std::abs(size.height())); // a BMP stored from the top down has it negative
     if (size.isValid() && std::max(size.width(), size.height()) > pixels)
         reader.setScaledSize(size.scaled(pixels, pixels, Qt::KeepAspectRatio).expandedTo({1, 1}));
@@ -86,25 +113,29 @@ QQuickImageResponse *Thumbnails::requestImageResponse(const QString &id, const Q
     const QString base = m_folder + u'/' + QLatin1StringView(key.first(2));
 
     // The newest request goes first: after a fast scroll the visible tiles must not wait for those already gone.
-    (full ? m_large : m_small).start([=, stop = response->stop] {
-        if (!*stop) {
+    (full ? m_large : m_small).start([=, line = response->line] {
+        QImage image;
+        QString problem;
+        if (!line->stop) {
             const QString file = base + u'/' + QLatin1StringView(key);
             if (!full) {
-                QImageReader cached(file);
-                cached.setDecideFormatFromContent(true);
-                if (QFile::exists(file)) response->image = cached.read();
+                if (QFile saved(file); saved.open(QIODevice::ReadOnly)) {
+                    QImageReader cached;
+                    Metadata::prepare(cached, saved, file);
+                    image = cached.read();
+                }
             }
-            if (response->image.isNull()) {
-                response->image = decode(path, pixels, &response->problem);
-                if (!full && !response->image.isNull()) {
+            if (image.isNull()) {
+                image = decode(path, pixels, &problem);
+                if (!full && !image.isNull()) {
                     QDir().mkpath(base);
                     QSaveFile out(file);
-                    if (out.open(QIODevice::WriteOnly) && response->image.save(&out, response->image.hasAlphaChannel() ? "PNG" : "JPEG", response->image.hasAlphaChannel() ? -1 : 88))
+                    if (out.open(QIODevice::WriteOnly) && image.save(&out, image.hasAlphaChannel() ? "PNG" : "JPEG", image.hasAlphaChannel() ? -1 : 88))
                         out.commit();
                 }
             }
         }
-        emit response->finished();
+        line->done(std::move(image), std::move(problem));
     }, m_turn++);
     return response;
 }

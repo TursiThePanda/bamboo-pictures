@@ -8,6 +8,8 @@ endif()
 
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick QuickControls2 Network Sql Concurrent Test ShaderTools Svg)
 find_package(exiv2 REQUIRED CONFIG)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(heif REQUIRED IMPORTED_TARGET libheif)
 qt_standard_project_setup(REQUIRES 6.9)
 
 add_library(core STATIC
@@ -21,7 +23,7 @@ add_library(core STATIC
   src/Store.h src/Store.cpp
   src/Thumbnails.h src/Thumbnails.cpp)
 target_include_directories(core PUBLIC src)
-target_link_libraries(core PUBLIC Qt6::Quick Qt6::Sql Qt6::Concurrent Exiv2::exiv2lib)
+target_link_libraries(core PUBLIC Qt6::Quick Qt6::Sql Qt6::Concurrent Exiv2::exiv2lib PkgConfig::heif)
 if(WIN32)
   target_sources(core PRIVATE src/TreeWatch.h src/TreeWatch.cpp)
   target_link_libraries(core PRIVATE cfgmgr32)

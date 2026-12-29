@@ -16,7 +16,7 @@ cat > run.sh <<X
 export QT_QPA_PLATFORM=wayland QT_FORCE_STDERR_LOGGING=1 XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6
 export XDG_DATA_HOME="$2/share" # so that its Trash is not the one of the user
 $play
-timeout 150 "$build/bamboo-pictures" --data "$2/data" --script "$src/tests/$script" "$2/own" >log.txt 2>&1
+timeout 150 "$build/bamboo-pictures" --data "$2/data" --script "$src/tests/$script" "$2/own" >log.txt 2>&1 || echo "FAIL the program ended with \$?" >>log.txt
 X
 chmod +x run.sh
 env -u DISPLAY -u WAYLAND_DISPLAY KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 timeout 160 dbus-run-session kwin_wayland --virtual --width 1280 --height 860 --no-lockscreen --socket bamboo-test --exit-with-session "$2/run.sh" >kwin.txt 2>&1 || true

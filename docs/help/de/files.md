@@ -10,7 +10,7 @@
 
 Klicken Sie mit der rechten Maustaste auf einen Ordner und wählen Sie **Duplikate suchen**, oder öffnen Sie für die ganze Bibliothek **Duplikate** in der linken Leiste. Die App findet Dateien mit genau gleichem Inhalt, egal wie sie heißen. Ähnliche Bilder findet sie nicht.
 
-- Gleiche Bilder stehen beieinander, jedes in einer eigenen Zeile mit Name, ganzem Pfad, Größe und Datum. Das mit **Bleibt** wird behalten, die abgedunkelten sind zum Entfernen vorgeschlagen. Bevorzugt wird ein Name ohne Zusatz wie „(1)“, danach die ältere Datei.
+- Gleiche Bilder stehen beieinander, jedes in einer eigenen Zeile mit Name, ganzem Pfad, Größe und Datum. Die mit einem Haken bei **Bleibt** werden behalten, die abgedunkelten sind zum Entfernen vorgeschlagen. Ein Klick auf **Bleibt** ändert das. Mindestens eines bleibt immer. Bevorzugt wird ein Name ohne Zusatz wie „(1)“, danach die ältere Datei.
 - Mit der rechten Maustaste auf einem Bild wählen Sie **Diese behalten** oder **Alle Kopien behalten**. Die App merkt sich das.
 - **Kopien in den Papierkorb legen…** fragt zuerst. Jede Datei wird noch einmal verglichen, eine von jeder Gruppe bleibt immer und bekommt die Sterne und Alben ihrer Kopien. Rückgängig holt alles zurück.
 

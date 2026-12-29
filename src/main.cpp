@@ -21,15 +21,18 @@
 #include <QQuickStyle>
 #include <QStandardPaths>
 #include <QtConcurrent>
+#include <cmath>
 
 // KDE gives its own folder dialog only to a QApplication; a QGuiApplication gets the plain one of Qt.
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <psapi.h>
 #include "WinFrame.h"
 #endif
 #ifdef Q_OS_LINUX
 #include <QApplication>
 #include <QWidget>
+#include <malloc.h>
 using App = QApplication;
 #else
 using App = QGuiApplication;
@@ -74,6 +77,23 @@ public:
         QCoreApplication::sendEvent(w, &e);
     }
     Q_INVOKABLE QString folder() const { return QDir::currentPath(); }
+    // Megabytes that only this program holds, and the most it ever had. Without files of the disk that the system keeps for it.
+    Q_INVOKABLE QVariantList memory() const
+    {
+#ifdef Q_OS_WIN
+        PROCESS_MEMORY_COUNTERS_EX m{};
+        K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&m), sizeof m);
+        return {double(m.PrivateUsage >> 20), double(m.PeakWorkingSetSize >> 20)};
+#else
+        QFile f(QStringLiteral("/proc/self/status"));
+        double now = 0, most = 0;
+        if (f.open(QIODevice::ReadOnly)) for (const QByteArray &l : f.readAll().split('\n')) {
+            if (l.startsWith("RssAnon:")) now = l.mid(8).trimmed().split(' ').value(0).toDouble() / 1024;
+            if (l.startsWith("VmHWM:")) most = l.mid(6).trimmed().split(' ').value(0).toDouble() / 1024;
+        }
+        return {std::round(now), std::round(most)};
+#endif
+    }
     Q_INVOKABLE void saveWindow(QQuickWindow *w, const QString &file) { w->grabWindow().save(file); }
 #ifdef Q_OS_LINUX
     // The dialog of the desktop, which is no part of QML. Its class name, or nothing.
@@ -160,6 +180,12 @@ private:
 
 int main(int argc, char *argv[])
 {
+#ifdef __GLIBC__
+    // Pictures are read by many threads, and the C library keeps what each of them gave back: gigabytes after a large library.
+    // Blocks this large are asked from the system one by one and go back to it at once.
+    mallopt(M_MMAP_THRESHOLD, 512 * 1024);
+    mallopt(M_ARENA_MAX, 4);
+#endif
     App app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("bamboo-pictures"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Bamboo Pictures"));

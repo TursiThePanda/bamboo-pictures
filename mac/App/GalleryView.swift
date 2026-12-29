@@ -12,6 +12,7 @@ protocol GalleryHost: AnyObject {
     func trash(_ index: Int?)
     func copyPictures()
     func undoTrash()
+    func say(_ text: String)
 }
 /// What a key or a menu of the window works on. Never a picture that nobody pointed at.
 enum Pointed: Equatable { case nothing, selection, one(Int) }
@@ -240,6 +241,7 @@ final class TileCanvas: NSView {
         guard let i = pressed, index(at: p) == i else { pressed = nil; return }
         pressed = nil
         if strip { gallery.show(i); return }
+        if tiles[i]?.onPill(p) == true { gallery.tick(i); return }
         let m = e.modifierFlags
         let onCircle = tiles[i].map { $0.circleFrame(lib.mode == .list).insetBy(dx: -6, dy: -6).contains(CGPoint(x: p.x - $0.frame.minX, y: p.y - $0.frame.minY)) } ?? false
         if m.contains(.shift) || m.contains(.command) || onCircle { gallery.choose(i, range: m.contains(.shift)) } else { gallery.touch(i) }
@@ -499,6 +501,7 @@ final class GalleryView: NSView {
 
     func takeKeys() { window?.makeFirstResponder(canvas); if keys { keys = false; refresh() } }
     func choose(_ i: Int, range: Bool) { current = i; card = nil; library.toggle(i, range: range) }
+    func tick(_ i: Int) { current = i; card = nil; if !library.tickCopy(i) { host?.say(tr("One of the copies has to stay")) } }
     func show(_ i: Int) { current = i; reveal(i, centre: true); refresh() }
     func touch(_ i: Int) {
         current = i
