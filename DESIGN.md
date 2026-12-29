@@ -293,6 +293,10 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
   2026-12-28). They stay hidden while going to other pictures with the arrow keys. In the editor a
   click hides nothing.
 - Details slide in from the right as a side panel, 290 wide, and the picture moves beside it (David, 2026-12-28).
+- The pictures of the viewer lie beside each other on a reel (David, 2026-12-29: "more fluid, like going through pictures on
+  a phone"). Two fingers on a touchpad pull it directly; on release it goes on or comes back, by speed or by half the way.
+  Keys, buttons and the wheel move it by one in 0.28 s. Steps less than 0.15 s apart change without moving. Neighbours are
+  decoded beforehand and the former picture stays until the new one is ready, so nothing flickers. Settings can turn it off.
 - Scrolling an open picture goes to the next or previous one; Settings can change it to zoom, on all three
   systems (David, 2026-12-28). One picture for a notch of the wheel or for one movement of the fingers.
 - Zoom: always a pinch, or Ctrl and the wheel (David, 2026-12-28), on the Mac Cmd too, because macOS can take

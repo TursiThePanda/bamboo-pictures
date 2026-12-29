@@ -2,7 +2,7 @@
 
 Kliknięcie otwiera obraz. Kolejne ukrywa przyciski i zostawia sam obraz; jeszcze jedno je przywraca.
 
-- Kółko myszy lub strzałki przechodzą do następnego i poprzedniego obrazu. W Ustawieniach kółko może zamiast tego przybliżać.
+- Kółko myszy lub strzałki przechodzą do następnego i poprzedniego obrazu. W Ustawieniach kółko może zamiast tego przybliżać. Następny obraz wsuwa się z boku; można to wyłączyć w Ustawieniach.
 - Szczypanie albo Ctrl i kółko przybliża. Przybliżony obraz przesuwa się przeciąganiem.
 - **Szczegóły** pokazują po prawej datę, rozmiar, aparat i folder.
 - **Taśma filmowa** pokazuje na dole sąsiednie obrazy.

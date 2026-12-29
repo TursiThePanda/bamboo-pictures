@@ -2,7 +2,7 @@
 
 Ein Klick öffnet ein Bild. Ein weiterer Klick blendet die Bedienelemente aus, noch einer holt sie zurück.
 
-- Das Mausrad oder die Pfeiltasten führen zum nächsten und vorigen Bild. In den Einstellungen kann das Rad stattdessen zoomen.
+- Das Mausrad oder die Pfeiltasten führen zum nächsten und vorigen Bild. In den Einstellungen kann das Rad stattdessen zoomen. Das nächste Bild gleitet von der Seite herein; das lässt sich in den Einstellungen ausschalten.
 - Zwei Finger, oder Strg und das Rad, zoomen. Ein vergrößertes Bild bewegen Sie durch Ziehen.
 - **Details** zeigt rechts Datum, Größe, Kamera und Ordner.
 - **Filmstreifen** zeigt unten die benachbarten Bilder.

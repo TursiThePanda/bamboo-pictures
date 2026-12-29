@@ -151,6 +151,7 @@ private struct ViewSettings: View {
                     Text(tr("Next or previous picture")).tag("step")
                     Text(tr("Zoom")).tag("zoom")
                 }
+                Toggle(tr("Slide to the next picture"), isOn: Binding(get: { library.settings.slides }, set: { library.setSlides($0) }))
             } footer: {
                 Text(tr("Fit shows the whole picture and never enlarges it, so a small one stays sharp. Fill enlarges small ones to the window. At actual size a large picture reaches over the edges and is moved by dragging. A pinch on the trackpad, or ⌃ or ⌘ and the mouse wheel, always zooms."))
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)

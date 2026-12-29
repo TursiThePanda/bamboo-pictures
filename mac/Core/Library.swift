@@ -13,6 +13,7 @@ final class Library: ObservableObject {
         var viewerFilm = false      // small pictures under the open one
         var pictureSize = "fit"     // of an open one: fit, fill or actual
         var autoLook = true         // for new pictures
+        var slides = true           // the next picture comes from the side
         var subfolders = true       // a folder shows also what is in its subfolders
         var flipped: Set<String> = []
         var start = "all"         // shown after the start: all, last, albums, starred, album:3 or folder:/path
@@ -320,6 +321,7 @@ final class Library: ObservableObject {
         watchFolders()
         if on { rescan() } else { rescanning?.cancel(); regular?.cancel() }
     }
+    func setSlides(_ on: Bool) { set { $0.slides = on } }
     func setViewerFilm(_ on: Bool) { set { $0.viewerFilm = on } }
     func setGlass(_ g: Double) { let v = min(1, max(0, (g * 100).rounded() / 100)); set { $0.glass = abs(v - 0.6) < 0.025 ? 0.6 : v } }
     func setTheme(_ t: String) { set { $0.theme = t } }
@@ -937,7 +939,7 @@ extension Library.Settings {
         func read<T: Decodable>(_ key: CodingKeys, _ to: inout T) { if let v = try? c.decode(T.self, forKey: key) { to = v } }
         read(.mode, &mode); read(.group, &group); read(.theme, &theme); read(.sort, &sort); read(.ascending, &ascending)
         read(.gap, &gap); read(.tileSize, &tileSize); read(.rowSize, &rowSize)
-        read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.pictureSize, &pictureSize); read(.autoLook, &autoLook); read(.flipped, &flipped)
+        read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.pictureSize, &pictureSize); read(.autoLook, &autoLook); read(.slides, &slides); read(.flipped, &flipped)
         read(.start, &start); read(.last, &last)
     }
 }

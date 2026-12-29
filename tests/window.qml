@@ -56,6 +56,7 @@ TestCase {
         wheel(480, Qt.ControlModifier); check(view.zoom > 1.2 && view.index === 1, "Ctrl and wheel zooms: " + view.zoom.toFixed(2)); shot("zoom")
         mouseDrag(app.contentItem, app.width / 2, app.height / 2, 80, 60); wait(50); check(!view.bare && (view.shift.x !== 0 || view.shift.y !== 0), "dragging moves the picture and keeps the controls")
         key(Qt.Key_Right); check(view.index === 2 && view.zoom === 1, "right arrow")
+        flicker(lib, view)
         key(Qt.Key_I); wait(120); shot("details-moving"); wait(500); shot("details")
         const side = named(app.contentItem, "details"); check(near(side.x + side.width, app.width) && view.room === app.width - side.width, "the details are at the right and the picture moved over")
         mouseClick(app.contentItem, 300, 400); wait(500); check(view.bare && view.room === app.width, "a click hides the details too"); mouseClick(app.contentItem, 300, 400); wait(500); check(view.room < app.width, "and brings them back")
@@ -206,6 +207,34 @@ TestCase {
         lib.theme = "light"; lib.scope = "albums"; wait(500); shot("albums-light"); lib.theme = "dark"
         lib.starPlace("folder:" + lib.roots[0]); for (const x of [a, smart].concat(made)) lib.deleteAlbum(x)
         lib.scope = "all"; g.forceActiveFocus(); g.keys = false; wait(200); check(lib.cards.length === 0 && lib.count === lib.total, "all is as before")
+    }
+    // Going through pictures: at no moment is the window empty or a picture drawn into the frame of another one.
+    function flicker(lib, view) {
+        const seen = () => { const out = []; const f = i => { for (const c of i.children ?? []) { if (c.visible && c.held !== undefined && c.wanted !== undefined && c.ready) out.push(c) } }; f(view); return out }
+        const good = i => lib.info(i).readable !== false
+        const empty = [], wrong = [], look = what => { const s = seen(); if (!s.length) empty.push(what); for (const p of s) if (p.sharp && p.held !== p.source) wrong.push(what) }
+        const both = what => { const s = seen(); if (s.length !== 2 || Math.abs(Math.abs(s[0].x + s[0].width / 2 - s[1].x - s[1].width / 2) - view.pitch) > 2) wrong.push("not side by side " + what + " " + s.length) }
+        let first = 3; while (![0, 1, 2, 3, 4, 5].every(k => good(first + k))) ++first
+        view.show(first); wait(900); let moved = false
+        for (let n = 0; n < 4; ++n) { view.step(1); look("step " + n); if (!view.art.sharp) wrong.push("not ready before it moves " + n)
+            for (let k = 0; k < 14; ++k) { wait(20); look("step " + n + "/" + k); if (Math.abs(view.pull) > 0.02) { both(n + "/" + k); if (!moved) shot("sliding"); moved = true } } wait(300) }
+        check(moved, "the next picture comes from the side"); check(view.pull === 0 && seen().length === 1, "and stops")
+        check(empty.length === 0, "never an empty window: " + empty); check(wrong.length === 0, "never a wrong picture: " + wrong)
+        // Fingers
+        const x = app.width / 2, y = 300, at = view.index, send = (dx, dy, p) => shots.fingers(app, x, y, dx, dy, p)
+        send(0, 0, 1); for (let k = 0; k < 10; ++k) { send(-20, 0, 2); wait(10) }
+        check(Math.abs(view.pull * view.pitch + 200) < 1 && view.index === at, "the picture follows the fingers: " + view.pull * view.pitch); both("pulled"); shot("pulled"); wait(300); check(view.held && view.pull < 0, "and waits while they rest")
+        send(0, 0, 3); check(view.index === at, "a short pull that rests goes back"); wait(400); check(view.pull === 0, "to its place")
+        send(0, 0, 1); for (let k = 0; k < 5; ++k) { send(-40, 0, 2); wait(10) } send(0, 0, 3); check(view.index === at + 1 && view.pull > 0.5, "a flick goes on from where the fingers left it: " + view.pull)
+        wait(60); const mid = view.pull; send(0, 0, 1); check(Math.abs(view.pull - mid) < 0.2 && view.pull > 0, "the next touch catches it on the way"); for (let k = 0; k < 5; ++k) { send(-40, 0, 2); wait(10) } send(0, 0, 3); check(view.index === at + 2, "and a second flick goes one further"); wait(400); check(view.pull === 0 && seen().length === 1, "all stops")
+        send(0, 0, 1); for (let k = 0; k < 5; ++k) { send(0, 40, 2); wait(10) } send(0, 0, 3); check(view.index === at + 1, "up and down work too"); wait(400)
+        view.show(0); wait(400); send(0, 0, 1); for (let k = 0; k < 10; ++k) { send(60, 0, 2); wait(5) } check(view.pull > 0 && view.pull < 0.4, "nothing before the first: it only gives way " + view.pull); send(0, 0, 3); wait(400); check(view.index === 0 && view.pull === 0, "and comes back")
+        view.show(first); wait(400)
+        view.lastStep = 0; view.step(1); view.step(1); check(view.pull === 0, "two at once do not queue up")
+        empty.length = 0; for (let n = 0; n < 12; ++n) { view.step(1); wait(30); if (good(view.index) && good(view.index - 1)) look("fast " + n) } check(empty.length === 0, "nor is it empty when going fast: " + empty)
+        wait(300); view.step(8); check(view.pull === 1 && view.art.index === view.index, "a jump slides too"); wait(400)
+        lib.slides = false; view.step(-1); check(view.pull === 0 && view.art.index === view.index, "Settings turn it off"); lib.slides = true
+        view.show(2); wait(500)
     }
     // Every language fits: no text is cut and none runs into the control beside it.
     function languages(lib) {

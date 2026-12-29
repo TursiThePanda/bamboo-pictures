@@ -77,6 +77,7 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     m_subfolders = m_settings->value("subfolders", true).toBool();
     m_pictureSize = m_settings->value("pictureSize", "fit").toString();
     m_autoLook = m_settings->value("autoLook", true).toBool();
+    m_slides = m_settings->value("slides", true).toBool();
     m_in.gap = std::clamp(m_settings->value("gap", 6).toDouble(), 0.0, 24.0);
     m_in.row = std::clamp(m_settings->value("rowSize", 1).toDouble(), 0.7, 5.0);
     m_in.size = std::clamp(m_settings->value("tileSize", 1).toDouble(), 0.4, 2.4);
@@ -138,6 +139,7 @@ void Library::saveSettings()
     m_settings->setValue("subfolders", m_subfolders);
     m_settings->setValue("pictureSize", m_pictureSize);
     m_settings->setValue("autoLook", m_autoLook);
+    m_settings->setValue("slides", m_slides);
     m_settings->setValue("gap", m_in.gap);
     m_settings->setValue("tileSize", m_in.size);
     m_settings->setValue("rowSize", m_in.row);
@@ -532,6 +534,14 @@ void Library::setViewerFilm(bool on)
     if (on == m_viewerFilm) return;
     m_viewerFilm = on;
     emit viewerFilmChanged();
+    m_save.start();
+}
+
+void Library::setSlides(bool on)
+{
+    if (on == m_slides) return;
+    m_slides = on;
+    emit slidesChanged();
     m_save.start();
 }
 

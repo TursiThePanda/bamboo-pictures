@@ -164,6 +164,8 @@ Window {
                 Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Scrolling an open picture") }
                 Choice { choices: [["step", qsTr("Next, previous")], ["zoom", qsTr("Zoom")]]; value: root.library.wheel; onChosen: v => root.library.wheel = v }
             }
+            Line {}
+            Toggle { objectName: "slides"; width: parent.width; height: 48; text: qsTr("Slide to the next picture"); on: root.library.slides; onTurned: v => root.library.slides = v }
         }
         Note { text: qsTr("Fit shows the whole picture and never enlarges it, so a small one stays sharp. Fill enlarges small ones to the window. At actual size a large picture reaches over the edges and is moved by dragging. A pinch on the touchpad, or Ctrl and the mouse wheel, always zooms.") }
     }

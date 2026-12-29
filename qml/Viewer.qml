@@ -38,12 +38,13 @@ FocusScope {
     property real rise: film ? 1 : 0
     Behavior on rise { NumberAnimation { duration: 280; easing { type: Easing.Bezier; bezierCurve: [0.2, 0.8, 0.2, 1, 1, 1] } } }
     readonly property real tall: height - 96 * rise
-    readonly property size fit: { const h = Math.min(tall, room / aspect); return Qt.size(h * aspect, h) }
+    readonly property size fit: fitOf(aspect)
+    function fitOf(a) { const h = Math.min(tall, room / a); return Qt.size(h * a, h) }
 
-    function start(i) { index = i; pictureId = library.info(i).id ?? 0; goHome() }
+    function start(i) { index = i; pictureId = library.info(i).id ?? 0; goHome(); prepare() }
     function tile() { const r = gallery.frameOf(index); return Qt.rect(gallery.x + r.x, gallery.y + r.y, r.width, r.height) }
     function open(i) {
-        leaving = false; bare = false; details = false
+        rest(); leaving = false; bare = false; details = false
         start(i); from = tile()
         forceActiveFocus()
         motion.to = 1; motion.restart()
@@ -51,20 +52,92 @@ FocusScope {
     // At once, for a picture that comes from outside or back from the Trash.
     function show(i) {
         if (!library.count || i < 0) return
-        motion.stop(); leaving = false; bare = false
+        motion.stop(); rest(); leaving = false; bare = false
         if (!active) details = false
         start(i); from = tile(); grow = 1
         forceActiveFocus()
     }
     function close() {
         if (!active || leaving) return
-        details = false
+        rest(); details = false
         from = tile(); leaving = true
         motion.to = 0; motion.restart()
     }
     function step(n) {
         const i = Math.max(0, Math.min(library.count - 1, index + n))
-        if (i !== index && !leaving) { start(i); gallery.current = i }
+        if (i === index || leaving) return
+        const now = Date.now(), quick = !library.slides || now - lastStep < 150 || grow < 1
+        lastStep = now
+        go(i, !quick)
+    }
+
+    // The pictures lie beside each other on a reel. Fingers on a touchpad pull it, as on a phone; keys and the wheel move it by one.
+    // Going through many quickly just changes them.
+    property real pull: 0           // where the open picture is, in widths: 1 = outside on the right
+    property int side: 1
+    property int former: -1         // the picture that was open before
+    property bool jump: false       // it is no neighbour, but lies beside the open one until the reel stops
+    property bool cut: false        // changed without moving: the former one stays until the new one is ready
+    property real leftZoom: 1
+    property point leftShift: Qt.point(0, 0)
+    property real lastStep: 0
+    readonly property real pitch: room + 24
+    NumberAnimation { id: glide; target: root; property: "pull"; to: 0; duration: 280; easing { type: Easing.Bezier; bezierCurve: [0.2, 0.8, 0.2, 1, 1, 1] } }
+    function go(i, moves) {
+        const n = i - index, s = Math.sign(n), at = pull
+        glide.stop(); former = index; leftZoom = zoom; leftShift = shift; side = s
+        jump = Math.abs(n) > 1; cut = !moves
+        start(i); gallery.current = i
+        pull = moves ? (jump ? s : Math.max(-1.9, Math.min(1.9, at + s))) : 0
+        if (moves) glide.restart()
+    }
+    function rest() { glide.stop(); release.stop(); pull = 0; held = false }
+
+    property bool held: false       // by fingers
+    property real heldFrom: 0
+    property int axis: 0
+    property real speed: 0          // widths in a second
+    property real lastPull: 0
+    function hold() {
+        if (held) return
+        glide.stop(); held = true; heldFrom = pull; axis = 0; speed = 0; lastPull = Date.now()
+        if (pull === 0) { jump = false; cut = false }
+    }
+    function drag(dx, dy) {
+        hold()
+        if (!axis && (dx || dy)) axis = Math.abs(dx) >= Math.abs(dy) ? 1 : 2
+        let d = (axis === 2 ? dy : dx) / pitch
+        const now = Date.now(), t = Math.max(4, now - lastPull) / 1000
+        speed = t > 0.1 ? 0 : speed * 0.4 + d / t * 0.6
+        lastPull = now
+        const to = pull + d
+        if (to > 0 && index <= 0 || to < 0 && index >= library.count - 1) d *= 0.3 // nothing there: it only gives way a little
+        pull = Math.max(-1.9, Math.min(1.9, pull + d))
+    }
+    function letGo() {
+        if (!held) return
+        held = false; release.stop()
+        const v = Date.now() - lastPull > 100 ? 0 : speed
+        const n = Math.abs(v) > 0.35 ? -Math.sign(v) : Math.abs(pull) > 0.5 ? -Math.sign(pull) : 0
+        // Back towards the open picture is no step, unless the reel was still coming in from there.
+        if (n && (pull * n <= 0 || heldFrom * n > 0) && index + n >= 0 && index + n < library.count) { lastStep = Date.now(); go(index + n, true) }
+        else glide.restart()
+    }
+    Timer { id: release; onTriggered: root.letGo() }
+
+    // Four places for pictures: the open one, the last one and both neighbours, which are ready before they are needed.
+    // A place keeps its picture as long as it can, so nothing is loaded again.
+    property var art: null
+    function prepare() {
+        const want = []
+        for (const i of [index, former, index + side, index - side, index - 2 * side]) if (i >= 0 && i < library.count && !want.includes(i)) want.push(i)
+        const free = []
+        for (let k = 0; k < places.count; ++k) { const p = places.itemAt(k), at = want.indexOf(p.index); if (at >= 0) want.splice(at, 1); else free.push(p) }
+        for (const p of free) { p.index = want.length ? want.shift() : -1; p.pictureId = p.index < 0 ? 0 : library.info(p.index).id ?? 0 }
+        for (let k = 0; k < places.count; ++k) if (places.itemAt(k).index === index) art = places.itemAt(k)
+    }
+    function follow() { // the order has changed
+        for (let k = 0; k < places.count; ++k) { const p = places.itemAt(k); if (p.index === former && former >= 0) former = library.indexOf(p.pictureId); p.index = p.pictureId ? library.indexOf(p.pictureId) : -1 }
     }
     function zoomAt(factor, px, py) {
         if (grow < 1) return
@@ -78,7 +151,8 @@ FocusScope {
     }
     // The zoom counts from the size that fits the window. Home is where a picture starts and where 0 goes back to:
     // fit = the whole picture, never enlarged; fill = as large as the window; actual = one point of it is one point of the screen.
-    readonly property real home: {
+    readonly property real home: homeOf(pic, fit)
+    function homeOf(pic, fit) {
         if (library.pictureSize === "fill" || !(pic.width > 0) || fit.width <= 0) return 1
         const actual = pic.width / Screen.devicePixelRatio / fit.width
         return library.pictureSize === "actual" ? actual : Math.min(1, actual)
@@ -120,7 +194,8 @@ FocusScope {
         function onLayoutChanged() {
             if (!root.active) return
             const i = root.library.indexOf(root.pictureId)
-            if (i >= 0) root.index = i
+            root.rest(); root.follow()
+            if (i >= 0) { root.index = i; root.prepare() }
             else if (root.library.count > 0 && !root.leaving) { root.start(Math.min(root.index, root.library.count - 1)); root.gallery.current = root.index } // it is gone, the next one takes its place
             else { motion.stop(); root.grow = 0; root.index = -1; root.leaving = false; root.closed() }
         }
@@ -144,23 +219,46 @@ FocusScope {
         }
     }
 
-    Picture {
-        id: art
-        readonly property real t: root.grow
-        // On whole points of the screen, or a picture at its actual size would be blurred.
-        function whole(v) { return t === 1 ? Math.round(v * Screen.devicePixelRatio) / Screen.devicePixelRatio : v }
-        x: whole(root.from.x * (1 - t) + ((root.room - width) / 2 + root.shift.x) * t)
-        y: whole(root.from.y * (1 - t) + ((root.tall - height) / 2 + root.shift.y) * t)
-        width: root.from.width * (1 - t) + root.fit.width * root.zoom * t
-        height: root.from.height * (1 - t) + root.fit.height * root.zoom * t
-        aspect: root.aspect
-        radius: root.library.radius * (1 - t)
-        source: root.active ? root.library.thumb(root.index, 640, root.library.revision) : ""
-        // The large picture waits for the end of the animation, so decoding cannot disturb it.
-        better: root.active && t === 1 ? root.library.full(root.index, large, root.library.revision) : ""
-        readonly property int large: root.zoom > 1.2 || root.zoom > 1 && root.library.pictureSize === "actual" ? 8192 : Math.max(1024, Math.ceil(Math.max(root.width, root.height) * Screen.devicePixelRatio / 512) * 512)
+    Repeater {
+        id: places
+        model: 4
+        Picture {
+            id: place
+            property int index: -1
+            property int pictureId: 0
+            readonly property bool now: root.active && index === root.index
+            readonly property bool last: !now && index >= 0 && index === root.former
+            readonly property var pic: root.library.info(index, root.library.revision)
+            readonly property size fit: now ? root.fit : root.fitOf(aspect)
+            readonly property real home: root.homeOf(pic, fit)
+            readonly property real zoom: now ? root.zoom : last ? root.leftZoom : home
+            readonly property point shift: now ? root.shift : last ? root.leftShift : Qt.point(0, 0)
+            readonly property real t: root.grow
+            readonly property real aside: now ? root.pull : root.jump ? (last ? root.pull - root.side : 2) : index - root.index + root.pull
+            // The former one stays under a new one that is not ready yet, so the window is never empty in between.
+            readonly property bool waits: root.cut && last && !(root.art?.ready || root.art?.failed || root.pic.readable === false)
+            visible: root.active && index >= 0 && (now || t === 1 && (waits || root.pull !== 0 && Math.abs(aside) < 1))
+            z: now ? 1 : 0
+            // On whole points of the screen, or a picture at its actual size would be blurred.
+            function whole(v) { return t === 1 ? Math.round(v * Screen.devicePixelRatio) / Screen.devicePixelRatio : v }
+            x: whole(root.from.x * (1 - t) + ((root.room - width) / 2 + shift.x + (waits ? 0 : aside * root.pitch)) * t)
+            y: whole(root.from.y * (1 - t) + ((root.tall - height) / 2 + shift.y) * t)
+            width: root.from.width * (1 - t) + fit.width * zoom * t
+            height: root.from.height * (1 - t) + fit.height * zoom * t
+            aspect: pic.aspect ?? 1
+            radius: root.library.radius * (1 - t)
+            source: root.active && index >= 0 ? root.library.thumb(index, 640, root.library.revision) : ""
+            // The large picture waits for the end of the animation, so decoding cannot disturb it. Neighbours wait for the open one.
+            property bool wanted: false
+            readonly property bool may: root.active && t === 1 && index >= 0 && root.pull === 0 && (now || root.art?.sharp === true && large < 8192)
+            onMayChanged: if (may) wanted = true
+            onIndexChanged: wanted = may
+            Connections { target: root; function onActiveChanged() { if (!root.active) { place.index = -1; place.pictureId = 0; place.wanted = false; root.former = -1 } } }
+            better: wanted && index >= 0 ? root.library.full(index, large, root.library.revision) : ""
+            readonly property int large: zoom > 1.2 || zoom > 1 && root.library.pictureSize === "actual" ? 8192 : Math.max(1024, Math.ceil(Math.max(root.width, root.height) * Screen.devicePixelRatio / 512) * 512)
+        }
     }
-    Text { x: (root.room - width) / 2; y: (root.tall - height) / 2; visible: root.grow === 1 && (root.pic.readable === false || art.failed); text: qsTr("This picture cannot be read"); color: Theme.dim; font.pixelSize: 15 }
+    Text { x: (root.room - width) / 2; y: (root.tall - height) / 2; visible: root.grow === 1 && (root.pic.readable === false || root.art?.failed); text: qsTr("This picture cannot be read"); color: Theme.dim; font.pixelSize: 15 }
 
     MouseArea {
         anchors.fill: parent
@@ -173,7 +271,7 @@ FocusScope {
         onPositionChanged: mouse => {
             if (!(mouse.buttons & Qt.LeftButton) || root.grow < 1) return
             const far = Math.hypot(mouse.x - at.x, mouse.y - at.y)
-            if (root.zoom <= 1) { if (far > 10 && !dragged) { dragged = true; root.dragged(art) } return } // out into another program
+            if (root.zoom <= 1) { if (far > 10 && !dragged) { dragged = true; root.dragged(root.art) } return } // out into another program
             if (far > 4) dragged = true
             if (dragged) root.place(root.zoom, was.x + mouse.x - at.x, was.y + mouse.y - at.y)
         }
@@ -183,8 +281,17 @@ FocusScope {
         }
         onWheel: wheel => {
             const ctrl = wheel.modifiers & Qt.ControlModifier, stepping = !ctrl && root.library.wheel !== "zoom"
-            const touchpad = (wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0) && Math.abs(wheel.angleDelta.y) < 120
-            if (touchpad && stepping && root.roams) root.place(root.zoom, root.shift.x + wheel.pixelDelta.x, root.shift.y + wheel.pixelDelta.y)
+            // Fingers send phases on Wayland, and steps smaller than a notch elsewhere.
+            const phased = wheel.phase !== undefined && wheel.phase !== Qt.NoScrollPhase
+            const touchpad = phased || wheel.angleDelta.y % 120 !== 0 || wheel.angleDelta.x % 120 !== 0
+            const px = wheel.pixelDelta.x || wheel.pixelDelta.y ? wheel.pixelDelta : Qt.point(wheel.angleDelta.x * 0.8, wheel.angleDelta.y * 0.8)
+            if (touchpad && stepping && root.roams) root.place(root.zoom, root.shift.x + px.x, root.shift.y + px.y)
+            else if (touchpad && stepping && root.library.slides && root.grow === 1 && !root.leaving) {
+                if (wheel.phase === Qt.ScrollEnd) { root.letGo(); return }
+                if (wheel.phase === Qt.ScrollMomentum) return
+                root.drag(px.x, px.y)
+                release.interval = phased ? 1500 : 110; release.restart()
+            }
             else if (stepping) root.turn(Math.abs(wheel.angleDelta.x) > Math.abs(wheel.angleDelta.y) ? wheel.angleDelta.x : wheel.angleDelta.y, touchpad)
             else root.zoomAt(Math.exp(Math.max(-240, Math.min(240, wheel.angleDelta.y)) * 0.002), wheel.x, wheel.y)
         }

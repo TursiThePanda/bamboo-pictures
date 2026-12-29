@@ -179,6 +179,27 @@ final class WindowTest {
         wheel(2, .maskControl); check(v.zoom > 1.05 && v.index == i, "⌃ and the wheel zooms: \(v.zoom)"); key("0")
         l.setWheel("zoom"); wheel(2); check(v.zoom > 1.05 && v.index == i, "or the wheel alone, as Settings say"); key("0"); l.setWheel("step")
         key(right, 124); check(v.index == i + 1, "→ next"); key(left, 123); check(v.index == i && l.picture(v.index!)!.id == id, "← back")
+        await wait(0.3); key(right, 124); check(v.sliding, "the next picture comes from the side"); await wait(0.5); check(!v.sliding, "and stops"); key(left, 123); await wait(0.5)
+        if let k = (0..<l.count - 3).first(where: { k in (k...k + 3).allSatisfy { l.picture($0)!.readable } }) {
+            v.show(k); await wait(1)
+            func fingers(_ dx: Int, _ dy: Int, _ phase: Int64) {    // 1 began, 2 changed, 4 ended
+                let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(dy), wheel2: Int32(dx), wheel3: 0)!
+                e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                e.setIntegerValueField(CGEventField(rawValue: 99)!, value: phase)
+                v.scrollWheel(with: NSEvent(cgEvent: e)!)
+            }
+            key(right, 124); check(v.drawn >= 2 && v.sliding, "both pictures are drawn while they move: \(v.drawn)"); await wait(0.04)
+            if CGPreflightScreenCaptureAccess() { m.window.alphaValue = 1; await shot("sliding", 0); m.window.alphaValue = 0 }
+            await wait(0.6); check(v.drawn == 1 && v.sharp, "then only the open one, sharp"); key(left, 123); await wait(0.6)
+            fingers(0, 0, 1); for _ in 0..<10 { fingers(-20, 0, 2); await wait(0.01) }
+            check(abs(v.pull + 200) < 1 && v.index == k && v.drawn >= 2, "the picture follows the fingers: \(v.pull) \(v.drawn)")
+            if CGPreflightScreenCaptureAccess() { m.window.alphaValue = 1; await shot("pulled", 0.1); m.window.alphaValue = 0 }
+            await wait(0.2); fingers(0, 0, 4); check(v.index == k, "a short pull that rests goes back"); await wait(0.5); check(v.pull == 0 && !v.sliding, "to its place")
+            fingers(0, 0, 1); for _ in 0..<5 { fingers(-40, 0, 2); await wait(0.01) }; fingers(0, 0, 4); check(v.index == k + 1 && v.sliding, "a flick goes to the next")
+            await wait(0.06); fingers(0, 0, 1); for _ in 0..<5 { fingers(-40, 0, 2); await wait(0.01) }; fingers(0, 0, 4); check(v.index == k + 2, "a second flick on the way goes one further: \(v.index ?? -1)"); await wait(0.5); check(v.pull == 0 && !v.sliding && v.drawn == 1, "all stops")
+        } else { check(false, "good pictures beside each other") }
+        l.setSlides(false); key(right, 124); check(!v.sliding, "Settings turn it off"); l.setSlides(true)
+        v.close(); await until("closed again") { !v.active }; v.open(i); await wait(0.6)
         for _ in 0..<5 { key(right, 124) }
         await wait(0.3)
         check(g.isHidden && c.drawn > 6, "the tiles wait behind the viewer: \(c.drawn)")

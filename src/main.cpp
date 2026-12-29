@@ -42,6 +42,12 @@ public:
     {
         if (auto *w = qobject_cast<QQuickWindow *>(engine->rootObjects().value(0))) w->grabWindow().save(file);
     }
+    // Two fingers on a touchpad, as Wayland reports them.
+    Q_INVOKABLE void fingers(QQuickWindow *w, qreal x, qreal y, int dx, int dy, int phase)
+    {
+        QWheelEvent e(QPointF(x, y), w->mapToGlobal(QPointF(x, y)), QPoint(dx, dy), QPoint(dx, dy) * 8, Qt::NoButton, Qt::NoModifier, Qt::ScrollPhase(phase), false);
+        QCoreApplication::sendEvent(w, &e);
+    }
     Q_INVOKABLE QString folder() const { return QDir::currentPath(); }
     Q_INVOKABLE void saveWindow(QQuickWindow *w, const QString &file) { w->grabWindow().save(file); }
 #ifdef Q_OS_LINUX

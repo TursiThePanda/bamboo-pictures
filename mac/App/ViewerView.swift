@@ -33,6 +33,13 @@ final class ViewerView: NSView, NSMenuItemValidation {
     private(set) var index: Int?
     private var pictureId = 0
     private let art = StillLayer()
+    /// The pictures lie beside each other on a reel. Fingers on a trackpad pull it, as on a phone; keys and the wheel move it by one.
+    private let reel = CALayer(), beside: [Int: StillLayer] = [-2: StillLayer(), -1: StillLayer(), 1: StillLayer(), 2: StillLayer()]
+    private let under = StillLayer()    // the former picture, while the new one is not ready
+    private var lastStep = 0.0, pass = 0
+    private(set) var pull = 0.0         // where the reel is, in points
+    private var held = false, heldFrom = 0.0, axis = 0, speed = 0.0, lastPull = 0.0
+    private(set) var sliding = false
     private let message = Tile.text(15, .regular, .end)
     private(set) var zoom = 1.0
     private(set) var shift = CGPoint.zero
@@ -62,7 +69,15 @@ final class ViewerView: NSView, NSMenuItemValidation {
         art.minificationFilter = .trilinear
         message.string = tr("This picture cannot be read")
         message.alignmentMode = .center
-        layer!.addSublayer(art)
+        for l in [under] + beside.values {
+            l.masksToBounds = true
+            l.contentsGravity = .resizeAspectFill
+            l.minificationFilter = .trilinear
+            l.isHidden = true
+            reel.addSublayer(l)
+        }
+        reel.addSublayer(art)
+        layer!.addSublayer(reel)
         layer!.addSublayer(message)
         isHidden = true
         addSubview(strip)
@@ -97,22 +112,25 @@ final class ViewerView: NSView, NSMenuItemValidation {
     /// How much the small pictures take at the bottom.
     var lift: Double { filmed ? ViewerFilm.tall : 0 }
     var area: CGRect { CGRect(x: 0, y: 0, width: max(1, bounds.width - (aside ? Self.sideWidth : 0)), height: max(1, bounds.height - lift)) }
-    private var fit: CGSize {
-        let a = model.picture?.aspect ?? 1, h = min(area.height, area.width / a)
+    private var fit: CGSize { fit(model.picture) }
+    private func fit(_ p: Picture?) -> CGSize {
+        let a = p?.aspect ?? 1, h = min(area.height, area.width / a)
         return CGSize(width: h * a, height: h)
     }
     /// The zoom counts from the size that fits the window. Home is where a picture starts and where 0 goes back to:
     /// fit = the whole picture, never enlarged; fill = as large as the window; actual = one point of it is one point of the screen.
-    var home: Double {
-        let size = library.settings.pictureSize
-        guard size != "fill", let p = model.picture, p.width > 0, fit.width > 0 else { return 1 }
+    var home: Double { home(model.picture) }
+    private func home(_ p: Picture?) -> Double {
+        let size = library.settings.pictureSize, fit = fit(p)
+        guard size != "fill", let p, p.width > 0, fit.width > 0 else { return 1 }
         let actual = Double(p.width) / (window?.backingScaleFactor ?? 2) / fit.width
         return size == "actual" ? actual : min(1, actual)
     }
     private var free = false            // zoomed by hand
     private func goHome() { free = false; place(home, .zero) }
     func toggleActual() { free = false; library.setPictureSize(library.settings.pictureSize == "actual" ? "fit" : "actual") }
-    var pictureFrame: CGRect {
+    var pictureFrame: CGRect { frame(fit, zoom, shift) }
+    private func frame(_ fit: CGSize, _ zoom: Double, _ shift: CGPoint) -> CGRect {
         let w = fit.width * zoom, h = fit.height * zoom, scale = window?.backingScaleFactor ?? 2
         // On whole points of the screen, or a picture at its actual size would be blurred.
         func whole(_ v: Double) -> Double { (v * scale).rounded() / scale }
@@ -212,6 +230,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         guard let host, library.picture(i) != nil else { return }
         let fresh = !active
         turn += 1
+        endSlide()
         moving = false; leaving = false; bare = false; isHidden = false
         if fresh { model.details = false; _ = host.tileFrame(i) }     // brings the tile into view
         art.removeAllAnimations()
@@ -226,6 +245,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
     func close() {
         guard let i = index, let host, !leaving else { return }
         leaving = true
+        endSlide()
         model.details = false
         showControls()
         let from = art.presentation()?.frame ?? pictureFrame
@@ -235,6 +255,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
     }
     private func gone() {
         index = nil
+        endSlide()
         leaving = false; moving = false
         ticket?.cancel(); ahead.forEach { $0.cancel() }; ahead = []
         art.removeAllAnimations()
@@ -272,10 +293,109 @@ final class ViewerView: NSView, NSMenuItemValidation {
         let next = max(0, min(library.count - 1, i + n))
         guard next != i else { return }
         if moving { turn += 1; moving = false; art.removeAllAnimations(); showControls() }
+        let now = ProcessInfo.processInfo.systemUptime, quick = !library.settings.slides || now - lastStep < 0.15
+        lastStep = now
+        go(next, moves: !quick)
+    }
+    private func go(_ next: Int, moves: Bool) {
+        guard let i = index else { return }
+        let n = next - i, side = n > 0 ? 1 : -1, at = moves ? offset : 0
+        let former = (art.contents, art.backgroundColor, art.frame)
+        endSlide()
         start(next)
         art.cornerRadius = 0
         art.frame = pictureFrame
+        guard moves else {
+            // Going through many quickly just changes them.
+            if art.contents == nil, message.isHidden { show(under, former, 0); art.backgroundColor = nil }
+            return
+        }
+        sliding = true
+        fill(jump: abs(n) > 1 ? side : nil)
+        show(beside[-side]!, former, Double(-side) * pitch)
+        slide(from: abs(n) > 1 ? Double(side) * pitch : max(-1.9 * pitch, min(1.9 * pitch, at + Double(side) * pitch)))
     }
+
+    // MARK: The reel
+
+    private var pitch: Double { area.width + 24 }
+    /// Where the reel is on the screen now.
+    private var offset: Double { sliding && !held ? reel.presentation().map { Double($0.transform.m41) } ?? pull : pull }
+    private func show(_ l: StillLayer, _ p: (Any?, CGColor?, CGRect), _ x: Double) {
+        l.contents = p.0; l.backgroundColor = p.1; l.frame = p.2.offsetBy(dx: x, dy: 0); l.isHidden = false
+    }
+    /// The neighbours get their places. After a jump only the former picture lies beside the open one.
+    private func fill(jump: Int? = nil) {
+        guard let i = index else { return }
+        let pixels = max(1024, Int((max(bounds.width, bounds.height) * (window?.backingScaleFactor ?? 2) / 512).rounded(.up)) * 512)
+        for (n, l) in beside {
+            guard jump == nil, let p = library.picture(i + n) else { l.isHidden = true; l.contents = nil; continue }
+            let image = p.readable ? thumbs.cached(p, pixels, large: true) ?? thumbs.cached(p, 1280) ?? thumbs.cached(p, 640) ?? thumbs.cached(p, 320) : nil
+            show(l, (image, image == nil && p.readable ? art.backgroundColor ?? plate : nil, frame(fit(p), home(p), .zero)), Double(n) * pitch)
+        }
+    }
+    private var plate: CGColor { var c = CGColor.clear; effectiveAppearance.performAsCurrentDrawingAppearance { c = NSColor.labelColor.withAlphaComponent(0.09).cgColor }; return c }
+    private func set(_ x: Double) { pull = x; reel.transform = CATransform3DMakeTranslation(x, 0, 0); message.transform = reel.transform }
+    private func slide(from x: Double) {
+        pass += 1
+        let mine = pass, time = duration
+        sliding = true
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        set(0)
+        for l in [reel, message] {
+            let a = CABasicAnimation(keyPath: "transform.translation.x")
+            a.fromValue = x; a.toValue = 0
+            a.duration = time
+            a.timingFunction = Self.timing
+            l.add(a, forKey: "slide")
+        }
+        CATransaction.commit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + time) { [weak self] in if let self, self.pass == mine { self.endSlide() } }
+    }
+    private func endSlide() {
+        pass += 1
+        sliding = false; held = false
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        reel.removeAnimation(forKey: "slide"); message.removeAnimation(forKey: "slide")
+        set(0)
+        for l in [under] + beside.values { l.isHidden = true; l.contents = nil }
+        CATransaction.commit()
+    }
+    private func hold() {
+        guard !held else { return }
+        let x = offset, moved = sliding
+        pass += 1
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        reel.removeAnimation(forKey: "slide"); message.removeAnimation(forKey: "slide")
+        if !moved { fill() }
+        set(x)
+        CATransaction.commit()
+        held = true; sliding = true; heldFrom = x; axis = 0; speed = 0; lastPull = ProcessInfo.processInfo.systemUptime
+    }
+    private func drag(_ dx: Double, _ dy: Double) {
+        guard let i = index else { return }
+        if axis == 0, dx != 0 || dy != 0 { axis = abs(dx) >= abs(dy) ? 1 : 2 }
+        var d = axis == 2 ? dy : dx
+        let now = ProcessInfo.processInfo.systemUptime, t = max(0.004, now - lastPull)
+        speed = t > 0.1 ? 0 : speed * 0.4 + d / t * 0.6
+        lastPull = now
+        if pull + d > 0 && i == 0 || pull + d < 0 && i == library.count - 1 { d *= 0.3 }    // nothing there: it only gives way a little
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        set(max(-1.9 * pitch, min(1.9 * pitch, pull + d)))
+        CATransaction.commit()
+    }
+    private func letGo() {
+        guard held, let i = index else { return }
+        let v = ProcessInfo.processInfo.systemUptime - lastPull > 0.1 ? 0 : speed / pitch, x = pull
+        let n = abs(v) > 0.35 ? (v > 0 ? -1 : 1) : abs(x) > pitch / 2 ? (x > 0 ? -1 : 1) : 0
+        // Back towards the open picture is no step, unless the reel was still coming in from there.
+        if n != 0, x * Double(n) <= 0 || heldFrom * Double(n) > 0, (0..<library.count).contains(i + n) {
+            lastStep = ProcessInfo.processInfo.systemUptime
+            go(i + n, moves: true)
+        } else { held = false; slide(from: x) }
+    }
+    /// For the test: how many pictures are drawn.
+    var drawn: Int { ([art] + beside.values).filter { !$0.isHidden && $0.contents != nil && abs($0.frame.midX - art.frame.midX) < pitch * 1.5 }.count }
     /// While pictures are being read the order changes: stay on the same picture.
     private func follow() {
         guard active else { return }
@@ -307,11 +427,11 @@ final class ViewerView: NSView, NSMenuItemValidation {
         ticket?.cancel()
         ticket = thumbs.load(p, pixels, large: true) { [weak self] i in
             guard let self, self.shownKey == key else { return }
-            if let i { self.put(i) } else if self.art.contents == nil { self.message.isHidden = false; self.art.backgroundColor = nil }
+            if let i { self.put(i) } else if self.art.contents == nil { self.message.isHidden = false; self.art.backgroundColor = nil; self.under.isHidden = true }
             self.prepare(screen)
         }
     }
-    private func put(_ i: CGImage) { art.contents = i; art.backgroundColor = nil; sharp = true }
+    private func put(_ i: CGImage) { art.contents = i; art.backgroundColor = nil; sharp = true; under.isHidden = true; under.contents = nil }
     /// The next and the previous picture are made ready.
     private func prepare(_ pixels: Int) {
         ahead.forEach { $0.cancel() }
@@ -372,11 +492,17 @@ final class ViewerView: NSView, NSMenuItemValidation {
             return
         }
         if fine && free && zoom > 1 { place(zoom, CGPoint(x: shift.x + dx, y: shift.y + dy)); return }
-        guard d != 0 || e.phase == .began else { return }
+        guard d != 0 || e.phase != [] else { return }
         if !fine { step(d < 0 ? 1 : -1); return }      // one picture for each notch of the wheel
         // One picture for one movement of the fingers. A mouse that scrolls smoothly has no phases, there a pause ends it.
         if e.phase == .began || e.phase == [] && e.momentumPhase == [] && e.timestamp - lastScroll > 0.25 { swipe = 0; swiped = false }
         lastScroll = e.timestamp
+        if library.settings.slides, e.phase != [] || e.momentumPhase != [] {      // the picture follows the fingers
+            if e.momentumPhase != [] || moving || leaving { return }
+            if e.phase == .ended || e.phase == .cancelled { letGo(); return }
+            if e.phase == .began || e.phase == .changed { hold(); drag(dx, dy) }
+            return
+        }
         guard e.momentumPhase == [], !swiped else { return }
         swipe += d
         if abs(swipe) > 50 { swiped = true; step(swipe < 0 ? 1 : -1) }

@@ -46,6 +46,7 @@ class Library : public QObject
     Q_PROPERTY(bool subfolders READ subfolders WRITE setSubfolders NOTIFY subfoldersChanged) // a folder shows also what is in its subfolders
     Q_PROPERTY(QString pictureSize READ pictureSize WRITE setPictureSize NOTIFY pictureSizeChanged) // of an open one: fit, fill or actual
     Q_PROPERTY(bool autoLook READ autoLook WRITE setAutoLook NOTIFY autoLookChanged)         // for new pictures
+    Q_PROPERTY(bool slides READ slides WRITE setSlides NOTIFY slidesChanged)                // the next picture comes from the side
     Q_PROPERTY(bool viewerFilm READ viewerFilm WRITE setViewerFilm NOTIFY viewerFilmChanged) // small pictures under the open one
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
 
@@ -123,6 +124,8 @@ public:
     void setPictureSize(const QString &s);
     bool autoLook() const { return m_autoLook; }
     void setAutoLook(bool on);
+    bool slides() const { return m_slides; }
+    void setSlides(bool on);
     static inline int lookEvery = 5 * 60 * 1000; // ms; network folders do not report what other computers change
     bool viewerFilm() const { return m_viewerFilm; }
     void setViewerFilm(bool on);
@@ -234,6 +237,7 @@ signals:
     void viewerFilmChanged();
     void pictureSizeChanged();
     void autoLookChanged();
+    void slidesChanged();
     void subfoldersChanged();
     void layoutChanged();
     void cardsChanged();
@@ -305,7 +309,7 @@ private:
     QFuture<void> m_ask, m_startAsk;
 
     QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_sort, m_theme, m_wheel, m_pictureSize;
-    bool m_viewerFilm = false, m_subfolders = true, m_autoLook = true, m_ascending = false;
+    bool m_viewerFilm = false, m_subfolders = true, m_autoLook = true, m_slides = true, m_ascending = false;
     QVariantMap m_fields;
     Filter m_filter;
     TileLayout::Input m_in;

@@ -2,7 +2,7 @@
 
 Un clic apre un’immagine. Un altro clic nasconde i comandi e lascia solo l’immagine; uno in più li riporta.
 
-- La rotellina o le frecce passano all’immagine successiva e precedente. Nelle Impostazioni la rotellina può invece fare lo zoom.
+- La rotellina o le frecce passano all’immagine successiva e precedente. Nelle Impostazioni la rotellina può invece fare lo zoom. L’immagine successiva entra di lato; si può disattivare nelle Impostazioni.
 - Il pizzico, o Ctrl e la rotellina, fa lo zoom. Un’immagine ingrandita si sposta trascinandola.
 - **Dettagli** mostra a destra data, dimensione, fotocamera e cartella.
 - **Pellicola** mostra in basso le immagini vicine.
