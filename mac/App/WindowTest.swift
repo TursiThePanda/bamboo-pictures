@@ -78,6 +78,10 @@ final class WindowTest {
         let scanItem = PlaceMenu.items("folder:" + l.roots[0], l, m.state).compactMap { $0 }.first { $0.title == "Scan Folder" }
         await until("ready") { !l.scanning }; scanItem?.run(); await until("one folder is scanned") { m.state.note.hasPrefix("No new pictures in") }
         l.setMode(.tiles); l.setGroup(.folder); check(l.layout.headings.count > 1, "groups by folder"); await picture("tiles-folder"); l.setGroup(.none)
+        do {    // hiding a part of the panel
+            l.hideSection("albums", true); m.state.hiddenOpen = true; check(l.settings.hiddenSections == ["albums"], "the albums are hidden"); l.hideSection("folders", true); await picture("panel-hidden")
+            l.hideSection("folders", false); m.state.newAlbum(); check(l.settings.hiddenSections.isEmpty, "a new album brings the albums back"); m.state.naming = nil; m.state.hiddenOpen = false; await wait(0.2)
+        }
         do {    // the edge of the panel
             let e = m.edge
             func mouse(_ t: NSEvent.EventType, _ x: Double, _ n: Int = 1) -> NSEvent { NSEvent.mouseEvent(with: t, location: CGPoint(x: x, y: 300), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: m.window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1)! }

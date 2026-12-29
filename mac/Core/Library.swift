@@ -15,6 +15,7 @@ final class Library: ObservableObject {
         var autoLook = true         // for new pictures
         var slides = true           // the next picture comes from the side
         var panelWidth = 232.0      // of the left panel
+        var hiddenSections: [String] = []   // of the left panel: albums, folders
         var subfolders = true       // a folder shows also what is in its subfolders
         var flipped: Set<String> = []
         var start = "all"         // shown after the start: all, last, albums, starred, album:3 or folder:/path
@@ -350,6 +351,11 @@ final class Library: ObservableObject {
         if on { rescan() } else { rescanning?.cancel(); regular?.cancel() }
     }
     func setPanelWidth(_ w: Double) { set { $0.panelWidth = min(480, max(180, w.rounded())) } }
+    func hides(_ section: String) -> Bool { settings.hiddenSections.contains(section) }
+    func hideSection(_ name: String, _ hide: Bool) {
+        guard hides(name) != hide else { return }
+        set { $0.hiddenSections = ["albums", "folders"].filter { $0 == name ? hide : hides($0) } }
+    }
     func setSlides(_ on: Bool) { set { $0.slides = on } }
     func setViewerFilm(_ on: Bool) { set { $0.viewerFilm = on } }
     func setGlass(_ g: Double) { let v = min(1, max(0, (g * 100).rounded() / 100)); set { $0.glass = abs(v - 0.6) < 0.025 ? 0.6 : v } }
@@ -708,6 +714,7 @@ final class Library: ObservableObject {
         if !roots.contains(path) {
             guard write({ try $0.setRoot(path, true); roots = try $0.roots() }) else { return }
             rootsChanged()
+            hideSection("folders", false)
         }
         rescan()
     }
@@ -982,7 +989,7 @@ extension Library.Settings {
         func read<T: Decodable>(_ key: CodingKeys, _ to: inout T) { if let v = try? c.decode(T.self, forKey: key) { to = v } }
         read(.mode, &mode); read(.group, &group); read(.theme, &theme); read(.sort, &sort); read(.ascending, &ascending)
         read(.gap, &gap); read(.tileSize, &tileSize); read(.rowSize, &rowSize)
-        read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.pictureSize, &pictureSize); read(.autoLook, &autoLook); read(.slides, &slides); read(.panelWidth, &panelWidth); read(.flipped, &flipped)
+        read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.pictureSize, &pictureSize); read(.autoLook, &autoLook); read(.slides, &slides); read(.panelWidth, &panelWidth); read(.hiddenSections, &hiddenSections); read(.flipped, &flipped)
         read(.start, &start); read(.last, &last)
     }
 }

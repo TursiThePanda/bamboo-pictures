@@ -123,6 +123,15 @@ TestCase {
         pick("Folder"); wait(100); check(lib.group === "folder" && lib.headingCount > 1 && lib.info(0).path.split("/").slice(-2)[0] === lib.heading(0).title.split(" / ").pop(), "and by folder: " + lib.heading(0).title)
         const grouped = () => { shot("folders"); lib.group = "none" }
         mouseClick(app.contentItem, app.width - 20, app.height - 20); wait(200); lib.clearSelection(); check(!app.viewer.active, "a click beside the menu only closes it"); grouped()
+        // Hiding a part of the panel
+        const part = n => named(app.sidebar, n), hit = i => { mouseClick(i, i.width / 2, i.height / 2); wait(150) }
+        const eye = part("albumsHeader"); check(!part("hiddenHeader").visible, "nothing is hidden"); hit(named(eye, "hide")); check(!eye.visible && part("hiddenHeader").visible && part("hidden-albums") !== null && lib.hiddenSections.join() === "albums", "the eye hides the albums")
+        hit(named(part("foldersHeader"), "hide")); check(lib.hiddenSections.join() === "albums,folders" && !part("foldersHeader").visible, "and the folders"); shot("panel-hidden")
+        hit(part("hidden-folders")); check(part("foldersHeader").visible && lib.hiddenSections.join() === "albums", "a click brings them back")
+        app.sidebar.newAlbum(0); wait(100); check(eye.visible && !part("hiddenHeader").visible, "a new album brings the albums back"); app.sidebar.endNaming(false, ""); wait(100)
+        const helpIcon = part("helpButton"), gearRow = part("settingsRow"), a1 = helpIcon.mapToItem(app.contentItem, 0, 0), b1 = gearRow.mapToItem(app.contentItem, 0, 0)
+        check(a1.y === b1.y && helpIcon.height === gearRow.height && a1.x >= b1.x + gearRow.width && a1.x + helpIcon.width <= app.panel, "help is an icon beside Settings")
+        hit(helpIcon); check(app.help.visible, "and opens the help"); app.help.close(); wait(200)
         // The edge of the panel
         const pull = (from, by) => { mousePress(app.contentItem, from, 500); for (let n = 1; n <= 5; ++n) mouseMove(app.contentItem, from + by * n / 5, 500, 10, Qt.LeftButton); mouseRelease(app.contentItem, from + by, 500); wait(150) }
         pull(app.panel, 100); check(app.panel === 332 && app.sidebar.width === 332 && app.gallery.x === 332 && lib.selected === 0, "the edge makes the panel wider: " + app.panel); shot("panel-wide")
@@ -192,7 +201,7 @@ TestCase {
         for (const [n, name] of [[0, "Holidays"], [1, "House"], [2, "Autumn"]]) { const x = lib.createAlbum(name, 0); made.push(x); lib.addIds(x, [0, 1, 2, 3, 4].map(k => id(n * 4 + k))) }
         mouseClick(app.contentItem, 60, header.mapToItem(app.contentItem, 0, 13).y); wait(700)
         check(lib.scope === "albums" && header.open && lib.cards.length === 4 && lib.count === 0, "the heading Albums opens the overview: " + lib.cards.map(c => c.name)); shot("albums")
-        mouseClick(header, header.width - 36, 13); wait(100); check(!header.open && lib.scope === "albums", "its arrow folds the list"); mouseClick(header, header.width - 36, 13); wait(100)
+        mouseClick(header, header.width - 59, 13); wait(100); check(!header.open && lib.scope === "albums", "its arrow folds the list"); mouseClick(header, header.width - 59, 13); wait(100)
         g.forceActiveFocus(); key(Qt.Key_Right); check(g.card === 0, "arrows go to the albums"); key(Qt.Key_Right); wait(150); shot("albums-cursor"); const at = lib.cards[g.card].key; key(Qt.Key_Return); check(lib.scope === at, "Return opens the album")
         lib.scope = "albums"; lib.mode = "film"; wait(100); check(!g.film && pane.visible && lib.cards.length === 4, "also in the film strip"); lib.mode = "tiles"; wait(100)
         const p = mid("Mountains"); mouseClick(app.contentItem, p.x, p.y, Qt.RightButton); wait(250); shot("album-menu"); press("Add Star"); check(lib.place("album:" + a).starred, "a star for an album")

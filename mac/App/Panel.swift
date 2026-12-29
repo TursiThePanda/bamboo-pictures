@@ -11,7 +11,9 @@ final class WindowState: ObservableObject {
     @Published var editing = 0          // the smart album whose rule is in the search field
     @Published var note = ""
     @Published var noteUndo = false     // the note offers to take it back
-    @Published var albumsOpen = true
+    @Published var albumsOpen = true { didSet { if albumsOpen { onAlbumsOpen?() } } }
+    var onAlbumsOpen: (() -> Void)?     // hidden albums come back when something wants to show them
+    @Published var hiddenOpen = false
     @Published var foldersOpen = true
     /// A new album may be made for pictures: they go in as soon as it has a name.
     enum Waiting: Equatable { case nothing, selection, picture(id: Int) }
@@ -296,6 +298,7 @@ struct Panel: View {
                     }
                     .help(library.guest).tag("opened")
                 }
+                if !library.hides("albums") {
                 Section {
                     if state.albumsOpen {
                     ForEach(library.albumRows) { a in
@@ -313,14 +316,35 @@ struct Panel: View {
                     }
                     if state.naming?.rename == 0 && state.naming?.parent == 0 { NameField(state: state, library: library, depth: 0) }
                     }
-                } header: { header(tr("Albums"), tr("New Album"), $state.albumsOpen, go: "albums") { state.newAlbum() } }
+                } header: { header(tr("Albums"), tr("New Album"), $state.albumsOpen, "albums", go: "albums") { state.newAlbum() } }
+                }
+                if !library.hides("folders") {
                 Section {
                     if state.foldersOpen {
                     ForEach(library.folderRows) { f in
                         tree(f, "folder").help(f.path).contextMenu { PlaceItems(key: f.key, library: library, state: state) }
                     }
                     }
-                } header: { header(tr("Folders"), tr("Add Folder"), $state.foldersOpen) { state.addFolder() } }
+                } header: { header(tr("Folders"), tr("Add Folder"), $state.foldersOpen, "folders") { state.addFolder() } }
+                }
+                // What was put away, and the way back
+                if !library.settings.hiddenSections.isEmpty {
+                    Section {
+                        if state.hiddenOpen {
+                            ForEach(library.settings.hiddenSections, id: \.self) { s in
+                                Button { withAnimation(.easeOut(duration: 0.15)) { library.hideSection(s, false) } } label: {
+                                    HStack { Label(s == "albums" ? tr("Albums") : tr("Folders"), systemImage: s == "albums" ? "rectangle.stack" : "folder"); Spacer(); Image(systemName: "eye").foregroundStyle(.secondary).frame(width: 18) }.contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain).help(tr("Show Again"))
+                            }
+                        }
+                    } header: {
+                        Button { withAnimation(.easeOut(duration: 0.15)) { state.hiddenOpen.toggle() } } label: {
+                            HStack { Text(tr("Hidden")); Spacer(); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(state.hiddenOpen ? 90 : 0)).frame(width: 18, height: 18) }.contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityValue(state.hiddenOpen ? tr("Unfolded") : tr("Folded")).foregroundStyle(.secondary).frame(height: 26).padding(.trailing, 8)
+                    }
+                }
             }
             .listStyle(.sidebar).scrollContentBackground(.hidden)
             VStack(alignment: .leading, spacing: 6) {
@@ -349,7 +373,7 @@ struct Panel: View {
     }
     /// The arrow is always there. The one of the system shows only under the pointer and pushes the plus aside.
     /// With `go` the name shows that place and only the arrow folds.
-    private func header(_ name: String, _ help: String, _ open: Binding<Bool>, go: String? = nil, _ add: @escaping () -> Void) -> some View {
+    private func header(_ name: String, _ help: String, _ open: Binding<Bool>, _ section: String, go: String? = nil, _ add: @escaping () -> Void) -> some View {
         HStack(spacing: 4) {
             if let go {
                 Button { library.scope = go } label: { HStack { Text(name); Spacer() }.frame(height: 18).contentShape(Rectangle()) }
@@ -359,6 +383,8 @@ struct Panel: View {
                 HStack { if go == nil { Text(name); Spacer() }; Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open.wrappedValue ? 90 : 0)).frame(width: 18, height: 18) }.contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityLabel(name).accessibilityValue(open.wrappedValue ? tr("Unfolded") : tr("Folded"))
+            Button { withAnimation(.easeOut(duration: 0.15)) { library.hideSection(section, true); state.hiddenOpen = true } } label: { Image(systemName: "eye.slash").font(.system(size: 10.5)).frame(width: 18, height: 18).contentShape(Rectangle()) }
+                .buttonStyle(.plain).help(tr("Hide")).accessibilityLabel(tr("Hide")).accessibilityHint(name)
             Button { open.wrappedValue = true; add() } label: { Image(systemName: "plus").frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help(help).accessibilityLabel(help)
         }
         .foregroundStyle(go != nil && library.scope == go ? .primary : .secondary)

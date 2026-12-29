@@ -17,7 +17,11 @@ Rectangle {
     property var naming: null
     color: Theme.panel
 
-    function newAlbum(parent) { albums.open = true; naming = { parent: parent, rename: 0, text: "" } }
+    readonly property bool noAlbums: library.hiddenSections.includes("albums")
+    readonly property bool noFolders: library.hiddenSections.includes("folders")
+    function openAlbums() { library.hideSection("albums", false); albums.open = true }
+    function hide(section) { library.hideSection(section, true); hidden.open = true }
+    function newAlbum(parent) { openAlbums(); naming = { parent: parent, rename: 0, text: "" } }
     function find() { search.forceActiveFocus(); search.selectAll() }
     function clearSearch() { search.text = ""; wait.stop() }
     function endNaming(save, text) {
@@ -68,7 +72,7 @@ Rectangle {
         objectName: "placeMenu"
         library: root.library
         onNewAlbum: parent => root.newAlbum(parent)
-        onRename: (id, name) => { albums.open = true; root.library.unfold(id); root.naming = { parent: -1, rename: id, text: name } }
+        onRename: (id, name) => { root.openAlbums(); root.library.unfold(id); root.naming = { parent: -1, rename: id, text: name } }
         onChangeRule: id => root.editRule(id)
         onRemove: place => remove.ask(place)
     }
@@ -122,7 +126,7 @@ Rectangle {
                     property var waiting: null // the search that becomes an album when it has a name
                     onSave: root.saveSearch()
                     // Later: the closing popup still gives the keys back to where they were.
-                    onClosed: if (waiting) Qt.callLater(() => { albums.open = true; root.naming = { parent: 0, rename: 0, text: "", rule: waiting }; waiting = null })
+                    onClosed: if (waiting) Qt.callLater(() => { root.openAlbums(); root.naming = { parent: 0, rename: 0, text: "", rule: waiting }; waiting = null })
                     library: root.library; y: narrow.height + 8; closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent }
             }
         }
@@ -170,9 +174,9 @@ Rectangle {
                 onGo: root.library.scope = "opened"; onAdd: root.library.keepGuest()
             }
             Item { width: 1; height: 9 }
-            SectionHeader { id: albums; objectName: "albumsHeader"; text: qsTr("Albums"); addTip: qsTr("New album"); place: true; current: root.library.scope === "albums"; onGo: root.library.scope = "albums"; onAdd: root.newAlbum(0) }
+            SectionHeader { id: albums; objectName: "albumsHeader"; visible: !root.noAlbums; canHide: true; onHide: root.hide("albums"); text: qsTr("Albums"); addTip: qsTr("New album"); place: true; current: root.library.scope === "albums"; onGo: root.library.scope = "albums"; onAdd: root.newAlbum(0) }
             Repeater {
-                model: albums.open ? root.library.albumRows : []
+                model: albums.open && !root.noAlbums ? root.library.albumRows : []
                 Column {
                     id: album
                     required property var modelData
@@ -189,11 +193,11 @@ Rectangle {
                     Loader { active: root.naming !== null && root.naming.rename === 0 && root.naming.parent === album.modelData.id; visible: active; width: parent.width; sourceComponent: NameField { depth: album.modelData.depth + 1 } }
                 }
             }
-            Loader { active: albums.open && root.naming !== null && root.naming.rename === 0 && root.naming.parent === 0; visible: active; width: parent.width; sourceComponent: NameField {} }
-            Item { width: 1; height: 9 }
-            SectionHeader { id: folders; text: qsTr("Folders"); addTip: qsTr("Add a folder"); onAdd: root.askFolder() }
+            Loader { active: albums.open && !root.noAlbums && root.naming !== null && root.naming.rename === 0 && root.naming.parent === 0; visible: active; width: parent.width; sourceComponent: NameField {} }
+            Item { visible: !root.noAlbums; width: 1; height: 9 }
+            SectionHeader { id: folders; objectName: "foldersHeader"; visible: !root.noFolders; canHide: true; onHide: root.hide("folders"); text: qsTr("Folders"); addTip: qsTr("Add a folder"); onAdd: root.askFolder() }
             Repeater {
-                model: folders.open ? root.library.folderRows : []
+                model: folders.open && !root.noFolders ? root.library.folderRows : []
                 NavRow {
                     required property var modelData
                     tree: true; glyph: "folder"; text: modelData.name; count: modelData.count; depth: modelData.depth; kids: modelData.kids; open: modelData.open
@@ -202,13 +206,29 @@ Rectangle {
                     onMenu: places.show(modelData.key)
                 }
             }
+            // What was put away, and the way back
+            Item { visible: hidden.visible && !root.noFolders; width: 1; height: 9 }
+            SectionHeader { id: hidden; objectName: "hiddenHeader"; visible: root.library.hiddenSections.length > 0; open: false; text: qsTr("Hidden") }
+            Repeater {
+                model: hidden.open ? root.library.hiddenSections : []
+                NavRow {
+                    required property string modelData
+                    objectName: "hidden-" + modelData
+                    glyph: modelData === "albums" ? "album" : "folder"; text: modelData === "albums" ? qsTr("Albums") : qsTr("Folders")
+                    canAdd: true; addGlyph: "eye"; addAlways: true; addTip: qsTr("Show Again")
+                    onGo: root.library.hideSection(modelData, false); onAdd: root.library.hideSection(modelData, false)
+                }
+            }
         }
     }
     Column {
         id: bottom
         x: 10; width: parent.width - 20; anchors { bottom: parent.bottom; bottomMargin: 12 }
         Text { visible: root.library.scanning && root.library.scanned > 0; x: 10; height: 24; text: qsTr("Reading pictures: %1").arg(root.library.scanned); color: Theme.dim; font.pixelSize: 12 }
-        NavRow { glyph: "gear"; text: qsTr("Settings"); onGo: root.askSettings() }
-        NavRow { glyph: "help"; text: qsTr("Help"); onGo: root.askHelp() }
+        Row {
+            width: parent.width; spacing: 4
+            NavRow { id: gear; objectName: "settingsRow"; width: parent.width - height - 4; glyph: "gear"; text: qsTr("Settings"); onGo: root.askSettings() }
+            IconButton { objectName: "helpButton"; width: gear.height; height: gear.height; corner: 7; glyph: "help"; ink: Theme.ink; hoverFill: Theme.hover; tip: qsTr("Help"); onClicked: root.askHelp() }
+        }
     }
 }

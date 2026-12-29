@@ -83,6 +83,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         edge.change = { [weak self] w in if let self { self.library.setPanelWidth(min(w, self.root.bounds.width - 480)); self.root.needsLayout = true } }
         root.onLayout = { [weak self] in self?.place() }
 
+        state.onAlbumsOpen = { [weak self] in self?.library.hideSection("albums", false) }
         state.addFolder = { [weak self] in self?.addFolder(nil) }
         state.askDelete = { [weak self] in self?.askDelete($0) }
         state.setGap = { [weak self] in self?.gallery.setGap($0) }

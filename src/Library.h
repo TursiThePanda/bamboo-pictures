@@ -48,6 +48,7 @@ class Library : public QObject
     Q_PROPERTY(QString pictureSize READ pictureSize WRITE setPictureSize NOTIFY pictureSizeChanged) // of an open one: fit, fill or actual
     Q_PROPERTY(bool autoLook READ autoLook WRITE setAutoLook NOTIFY autoLookChanged)         // for new pictures
     Q_PROPERTY(double panelWidth READ panelWidth WRITE setPanelWidth NOTIFY panelWidthChanged) // of the left panel
+    Q_PROPERTY(QStringList hiddenSections READ hiddenSections NOTIFY hiddenSectionsChanged) // of the left panel: albums, folders
     Q_PROPERTY(bool slides READ slides WRITE setSlides NOTIFY slidesChanged)                // the next picture comes from the side
     Q_PROPERTY(bool viewerFilm READ viewerFilm WRITE setViewerFilm NOTIFY viewerFilmChanged) // small pictures under the open one
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
@@ -126,6 +127,8 @@ public:
     void setPictureSize(const QString &s);
     bool autoLook() const { return m_autoLook; }
     void setAutoLook(bool on);
+    QStringList hiddenSections() const { return m_hiddenSections; }
+    Q_INVOKABLE void hideSection(const QString &name, bool hide);
     double panelWidth() const { return m_panelWidth; }
     void setPanelWidth(double w);
     bool slides() const { return m_slides; }
@@ -244,6 +247,7 @@ signals:
     void autoLookChanged();
     void slidesChanged();
     void panelWidthChanged();
+    void hiddenSectionsChanged();
     void subfoldersChanged();
     void layoutChanged();
     void cardsChanged();
@@ -317,6 +321,7 @@ private:
 
     QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_sort, m_theme, m_wheel, m_pictureSize;
     double m_panelWidth = 232;
+    QStringList m_hiddenSections;
     QSet<QString> m_twins; // names that more than one of the shown folders has
     bool m_viewerFilm = false, m_subfolders = true, m_autoLook = true, m_slides = true, m_ascending = false;
     QVariantMap m_fields;

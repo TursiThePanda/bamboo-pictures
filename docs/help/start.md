@@ -11,6 +11,8 @@ The app only remembers where the pictures are. It does not copy, move or change 
 - **Albums** are your own collections. A click on the word Albums shows them all.
 - **Folders** are the folders you added. The arrow shows the folders inside.
 
+The crossed out eye beside Albums or Folders hides that whole part. It is then at the very bottom under **Hidden**, and a click brings it back.
+
 Drag the right edge of the panel to make it wider or narrower. A double click on the edge brings back the usual width.
 
 A right click on an album or a folder opens its menu.

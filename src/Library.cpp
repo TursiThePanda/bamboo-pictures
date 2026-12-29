@@ -79,6 +79,8 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     m_pictureSize = m_settings->value("pictureSize", "fit").toString();
     m_autoLook = m_settings->value("autoLook", true).toBool();
     m_slides = m_settings->value("slides", true).toBool();
+    for (const QString &s : {QStringLiteral("albums"), QStringLiteral("folders")})
+        if (m_settings->value("hiddenSections").toStringList().contains(s)) m_hiddenSections << s;
     m_panelWidth = std::clamp(m_settings->value("panelWidth", 232).toDouble(), 180.0, 480.0);
     m_in.gap = std::clamp(m_settings->value("gap", 6).toDouble(), 0.0, 24.0);
     m_in.row = std::clamp(m_settings->value("rowSize", 1).toDouble(), 0.7, 5.0);
@@ -143,6 +145,7 @@ void Library::saveSettings()
     m_settings->setValue("autoLook", m_autoLook);
     m_settings->setValue("slides", m_slides);
     m_settings->setValue("panelWidth", m_panelWidth);
+    m_settings->setValue("hiddenSections", m_hiddenSections);
     m_settings->setValue("gap", m_in.gap);
     m_settings->setValue("tileSize", m_in.size);
     m_settings->setValue("rowSize", m_in.row);
@@ -572,6 +575,16 @@ void Library::setPanelWidth(double w)
     if (w == m_panelWidth) return;
     m_panelWidth = w;
     emit panelWidthChanged();
+    m_save.start();
+}
+
+void Library::hideSection(const QString &name, bool hide)
+{
+    if (m_hiddenSections.contains(name) == hide || (name != u"albums" && name != u"folders")) return;
+    if (hide) m_hiddenSections << name;
+    else m_hiddenSections.removeAll(name);
+    m_hiddenSections.sort(); // in the order they have above
+    emit hiddenSectionsChanged();
     m_save.start();
 }
 
@@ -1130,6 +1143,7 @@ void Library::addFolder(const QUrl &url)
     const QString path = QDir(url.isLocalFile() ? url.toLocalFile() : url.toString()).absolutePath();
     if (path.isEmpty() || !QFileInfo(path).isDir()) return;
     if (!m_roots.contains(path)) {
+        hideSection(QStringLiteral("folders"), false);
         m_store.setRoot(path, true);
         m_roots = m_store.roots();
         refresh();

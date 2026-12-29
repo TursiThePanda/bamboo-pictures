@@ -271,6 +271,9 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
   always keep 480 px (David, 2026-12-29).
 - "Scan Folder" in the menu of a folder reads only that folder and what is inside it, at once, and says how many new pictures
   it found (David, 2026-12-29). Looking through all folders by hand stays in Settings.
+- A crossed out eye beside the plus of Albums and Folders hides that part of the panel. It moves to the very bottom under Hidden,
+  where a click brings it back (David, 2026-12-29). What needs it, a new album or an added folder, also brings it back.
+- Linux and Windows: Help is an icon right of Settings, as high as that row (David, 2026-12-29). The Mac has the Help menu.
 - Groups by folder (David, 2026-12-29) go from A to Z by the name of the folder, whatever the sorting inside them. Two folders
   with the same name also show the folder they are in: "Trip / Raw".
 - Views: Tiles (default), Squares, List, Film strip (David, 2026-12-28). The panel can be hidden.

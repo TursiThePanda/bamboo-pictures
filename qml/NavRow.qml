@@ -13,6 +13,8 @@ Item {
     property bool current: false
     property bool canAdd: false
     property bool addSpace: canAdd // keeps the numbers of a list in one column
+    property string addGlyph: "plus"
+    property bool addAlways: false // not only under the pointer
     property bool tree: false
     property string addTip: qsTr("New album inside %1").arg(text)
     signal go()
@@ -58,8 +60,8 @@ Item {
         id: tail
         anchors { right: parent.right; rightMargin: root.tree ? 4 : 0; verticalCenter: parent.verticalCenter }
         IconButton {
-            visible: root.addSpace; enabled: root.canAdd; opacity: root.canAdd && (hover.hovered || visualFocus) ? 1 : 0
-            implicitWidth: 20; implicitHeight: 22; corner: 6; glyphSize: 12; glyph: "plus"; ink: root.ink
+            visible: root.addSpace; enabled: root.canAdd; opacity: root.canAdd && (root.addAlways || hover.hovered || visualFocus) ? 1 : 0
+            implicitWidth: 20; implicitHeight: 22; corner: 6; glyphSize: root.addGlyph === "plus" ? 12 : 13; glyph: root.addGlyph; ink: root.ink
             tip: root.addTip; onClicked: root.add()
         }
         IconButton {

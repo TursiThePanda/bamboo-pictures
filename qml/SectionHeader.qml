@@ -8,6 +8,8 @@ Item {
     property bool open: true
     property bool place: false   // the name shows a place, only the arrow folds
     property bool current: false
+    property bool canHide: false
+    signal hide()
     signal add()
     signal go()
     readonly property color ink: current ? Theme.accentInk : Theme.dim
@@ -17,7 +19,7 @@ Item {
     HoverHandler { id: hover }
     AbstractButton {
         id: fold
-        anchors { left: parent.left; right: root.place ? arrow.left : plus.left; top: parent.top; bottom: parent.bottom }
+        anchors { left: parent.left; right: root.place ? arrow.left : root.canHide ? eye.left : plus.left; top: parent.top; bottom: parent.bottom }
         focusPolicy: Qt.TabFocus
         Accessible.name: root.text
         onClicked: if (root.place) root.go(); else root.open = !root.open
@@ -28,12 +30,20 @@ Item {
     }
     IconButton {
         id: arrow
-        visible: root.place; anchors { right: plus.left; verticalCenter: parent.verticalCenter }
+        visible: root.place; anchors { right: root.canHide ? eye.left : plus.left; verticalCenter: parent.verticalCenter }
         implicitWidth: 22; implicitHeight: 22; corner: 6; glyphSize: 12; glyph: "chevron"; ink: root.ink; rotation: root.open ? 0 : -90
         Accessible.name: qsTr("Inside %1").arg(root.text); onClicked: root.open = !root.open
     }
     IconButton {
+        id: eye
+        objectName: "hide"
+        visible: root.canHide; anchors { right: plus.left; verticalCenter: parent.verticalCenter }
+        implicitWidth: 22; implicitHeight: 22; corner: 6; glyphSize: 13; glyph: "eyeOff"; ink: root.ink; tip: qsTr("Hide")
+        Accessible.description: root.text; onClicked: root.hide()
+    }
+    IconButton {
         id: plus
+        visible: root.addTip !== ""
         anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
         implicitWidth: 22; implicitHeight: 22; corner: 6; glyphSize: 12; glyph: "plus"; ink: root.ink; tip: root.addTip
         onClicked: { root.open = true; root.add() }
