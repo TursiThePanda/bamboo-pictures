@@ -146,7 +146,7 @@ final class TileCanvas: NSView {
                 } else {
                     let x = max(16, lib.margin), w = ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 15, weight: .semibold)]).width) + 2
                     a.frame = CGRect(x: x, y: h[i].pos, width: w, height: 20)
-                    b.string = h[i].count == 1 ? "1 picture" : "\(h[i].count) pictures"
+                    b.string = trn("%n pictures", h[i].count)
                     b.frame = CGRect(x: x + w + 10, y: h[i].pos + 3, width: 160, height: 17)
                 }
                 used += 1
@@ -248,7 +248,7 @@ final class TileCanvas: NSView {
             guard cards[c.key] != nil, let window else { return nil }
             let e = TileElement()
             e.setAccessibilityRole(.button)
-            e.setAccessibilityLabel(c.starred ? "\(c.name), \(c.detail), starred" : "\(c.name), \(c.detail)")
+            e.setAccessibilityLabel(c.starred ? "\(c.name), \(c.detail), " + tr("starred") : "\(c.name), \(c.detail)")
             e.setAccessibilityParent(self)
             e.setAccessibilityFrame(window.convertToScreen(convert(r, to: nil)))
             e.press = { [weak self] in self?.lib.scope = c.key }
@@ -258,7 +258,7 @@ final class TileCanvas: NSView {
             guard let p = lib.picture(i), let t = tiles[i], let window else { return nil }
             let e = TileElement()
             e.setAccessibilityRole(.button)
-            e.setAccessibilityLabel(p.starred ? "\(p.name), starred" : p.name)
+            e.setAccessibilityLabel(p.starred ? p.name + ", " + tr("starred") : p.name)
             e.setAccessibilityHelp(p.shownFolder)
             e.setAccessibilitySelected(lib.isSelected(i))
             e.setAccessibilityParent(self)

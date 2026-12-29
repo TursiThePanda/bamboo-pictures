@@ -29,7 +29,7 @@ struct Picture: Sendable, Equatable {
 /// What the pictures are sorted by. The same names as in ../src/Library.cpp.
 enum Sorting: String, Sendable, CaseIterable {
     case taken, created, modified, added, name, size, kind, dimensions
-    var title: String { ["Date Taken", "Date Created", "Date Modified", "Added to Library", "Name", "Size", "Kind", "Dimensions"][Self.allCases.firstIndex(of: self)!] }
+    var title: String { tr(["Date Taken", "Date Created", "Date Modified", "Added to Library", "Name", "Size", "Kind", "Dimensions"][Self.allCases.firstIndex(of: self)!]) }
     var isDate: Bool { self == .taken || self == .created || self == .modified }
     var usuallyAscending: Bool { self == .name || self == .kind }
 }

@@ -1,0 +1,65 @@
+{
+ "dates": {
+  "day": "%1 %2 %3",
+  "month": "%1 %2",
+  "hour": "%1, %2:00",
+  "week": "Week %1, %2 to %3",
+  "months": [
+   "January",
+   "February",
+   "March",
+   "April",
+   "May",
+   "June",
+   "July",
+   "August",
+   "September",
+   "October",
+   "November",
+   "December"
+  ]
+ },
+ "plurals": {
+  "%n pictures": [
+   "1 picture",
+   "%n pictures"
+  ],
+  "%n albums": [
+   "1 album",
+   "%n albums"
+  ],
+  "%n pictures copied": [
+   "1 picture copied",
+   "%n pictures copied"
+  ],
+  "%n pictures added to %1": [
+   "1 picture added to %1",
+   "%n pictures added to %1"
+  ],
+  "%n pictures moved to Trash": [
+   "1 picture moved to Trash",
+   "%n pictures moved to Trash"
+  ],
+  "%n pictures deleted": [
+   "1 picture deleted",
+   "%n pictures deleted"
+  ],
+  "%n pictures brought back from the Trash": [
+   "1 picture brought back from the Trash",
+   "%n pictures brought back from the Trash"
+  ],
+  "Delete %n pictures permanently?": [
+   "Delete 1 picture permanently?",
+   "Delete %n pictures permanently?"
+  ],
+  "%n filters are on": [
+   "1 filter is on",
+   "%n filters are on"
+  ],
+  "%n pictures could not be deleted": [
+   "1 picture could not be deleted",
+   "%n pictures could not be deleted"
+  ]
+ },
+ "texts": {}
+}

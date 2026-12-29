@@ -14,8 +14,8 @@ Item {
     signal menu()
     readonly property rect spot: library.cardRect(index, library.revision)
     readonly property string sign: card.kind === "folder" ? "folder" : card.kind === "smart" ? "smart" : "album"
-    readonly property string pictures: card.count === 0 ? qsTr("No pictures") : card.count === 1 ? qsTr("1 picture") : qsTr("%1 pictures").arg(card.count)
-    readonly property string detail: card.away ? qsTr("Not connected") : card.inside === 0 ? pictures : pictures + ", " + (card.inside === 1 ? qsTr("1 album") : qsTr("%1 albums").arg(card.inside))
+    readonly property string pictures: card.count === 0 ? card.kind === "folder" ? qsTr("Folder, no pictures") : qsTr("No pictures") : (card.kind === "folder" ? qsTr("Folder") + ", " : "") + qsTr("%n pictures", "", card.count)
+    readonly property string detail: card.away ? qsTr("Folder, not connected") : card.inside === 0 ? pictures : pictures + ", " + qsTr("%n albums", "", card.inside)
     x: spot.x; y: spot.y; width: spot.width; height: spot.height
     Accessible.role: Accessible.Button
     Accessible.name: card.name + ", " + detail
@@ -39,7 +39,7 @@ Item {
         Glyph { id: icon; visible: root.card.kind !== "album"; size: 14; anchors.verticalCenter: parent.verticalCenter; name: root.sign; color: Theme.accent }
         Text { width: parent.width - (icon.visible ? 20 : 0); text: root.card.name; color: root.card.away ? Theme.dim : Theme.ink; elide: Text.ElideRight; font { pixelSize: 13; weight: Font.DemiBold } textFormat: Text.PlainText }
     }
-    Text { x: 2; y: cover.height + 24; width: parent.width - 4; text: root.card.kind === "folder" ? qsTr("Folder") + ", " + root.detail.toLowerCase() : root.detail; color: Theme.dim; elide: Text.ElideRight; font.pixelSize: 12 }
+    Text { x: 2; y: cover.height + 24; width: parent.width - 4; text: root.detail; color: Theme.dim; elide: Text.ElideRight; font.pixelSize: 12 }
     HoverHandler { id: hover; enabled: root.enabled }
     TapHandler { onTapped: root.opened() }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.menu() }

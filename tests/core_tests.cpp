@@ -3,8 +3,14 @@
 #include <utility>
 #include "Metadata.h"
 #include "Thumbnails.h"
+#include "Words.h"
 #include <QClipboard>
 #include <QDateTime>
+#include <QDirIterator>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QRegularExpression>
 #include <QMimeData>
 #include <QImage>
 #include <QSignalSpy>
@@ -35,7 +41,86 @@ class CoreTests : public QObject
     }
 
 private slots:
-    void initTestCase() { Metadata::init(); }
+    void initTestCase()
+    {
+        Metadata::init();
+        Words::preferred = {"en"};
+        Words::the().use("system");
+    }
+
+    static QStringList parts(const QString &s)
+    {
+        QStringList out;
+        static const QRegularExpression part("%[0-9n]");
+        for (auto it = part.globalMatch(s); it.hasNext();) out << it.next().captured();
+        out.sort();
+        return out;
+    }
+    // Every text of all three systems is in every language, with the same parts.
+    void languagesAreComplete()
+    {
+        QSet<QString> texts, plurals;
+        static const QRegularExpression call("(?:qsTr|\\btrn?)\\(\"((?:[^\"\\\\]|\\\\.)*)\""); // no raw string: moc loses its way in one with quotes
+        int files = 0;
+        for (const char *folder : {"/qml", "/src", "/mac/App", "/mac/Core"})
+            for (QDirIterator it(SOURCES + QLatin1String(folder), {"*.qml", "*.cpp", "*.swift"}, QDir::Files); it.hasNext();) {
+                QFile f(it.next());
+                QVERIFY(f.open(QIODevice::ReadOnly));
+                ++files;
+                for (auto m = call.globalMatch(QString::fromUtf8(f.readAll())); m.hasNext();) {
+                    const QString k = m.next().captured(1);
+                    if (k != "Bamboo Pictures") (k.contains("%n") ? plurals : texts) << k;
+                }
+            }
+        QVERIFY2(files > 40 && texts.size() > 180 && plurals.size() == 10, qPrintable(QString("%1 %2 %3").arg(files).arg(texts.size()).arg(plurals.size())));
+        for (const QString &code : Words::codes()) {
+            QFile f(":/i18n/" + code + ".json");
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QJsonObject t = QJsonDocument::fromJson(f.readAll()).object(), p = t["plurals"].toObject(), x = t["texts"].toObject();
+            QCOMPARE(t["dates"].toObject()["months"].toArray().size(), 12);
+            const int forms = code == "cs" || code == "pl" ? 3 : 2;
+            for (auto it = p.begin(); it != p.end(); ++it) {
+                const QJsonArray a = it.value().toArray();
+                QVERIFY2(a.size() == forms || it.key() == "%n pictures could not be deleted", qPrintable(code + ": " + it.key()));
+                QVERIFY2(parts(a.last().toString()) == parts(it.key()), qPrintable(code + ": " + it.key()));
+            }
+            for (const QString &k : std::as_const(plurals)) QVERIFY2(p.contains(k), qPrintable(code + ": " + k));
+            if (code == "en") continue;
+            Words::the().use(code);
+            for (const QString &k : std::as_const(texts)) QVERIFY2(Words::the().knows(k), qPrintable(code + ": " + k));
+            for (auto it = x.begin(); it != x.end(); ++it) QVERIFY2(!it.value().toString().isEmpty() && parts(it.value().toString()) == parts(it.key()), qPrintable(code + ": " + it.key()));
+            for (const QString &page : QDir(":/docs/help").entryList({"*.md"})) QVERIFY2(QFile::exists(":/docs/help/" + code + "/" + page), qPrintable(code + ": " + page));
+        }
+        Words::the().use("system");
+    }
+    void wordsAndDates()
+    {
+        Words &w = Words::the();
+        const auto n = [&](int i) { return w.translate("", "%n pictures", "", i); };
+        QCOMPARE(n(1), "1 picture");
+        QCOMPARE(n(0), "%n pictures");
+        const qint64 day = ms(2024, 7, 15);
+        w.use("cs");
+        QCOMPARE(n(1), "1 obrázek");
+        QCOMPARE(n(3), "%n obrázky");
+        QCOMPARE(n(5), "%n obrázků");
+        QCOMPARE(n(22), "%n obrázků");
+        QCOMPARE(w.translate("", "MOVE TO TRASH"), "Přesunout do koše");
+        QCOMPARE(Grouping::dayText(day), "15. července 2024");
+        QCOMPARE(Grouping::title(day, Group::Month), "Červenec 2024");
+        QVERIFY(Grouping::searchText(day).contains("července") && Grouping::searchText(day).contains("July"));
+        w.use("pl");
+        QCOMPARE(n(22), "%n obrazy");
+        QCOMPARE(n(12), "%n obrazów");
+        w.use("fr");
+        QCOMPARE(n(0), "%n image");
+        Words::preferred = {"sk-SK", "de-AT", "cs"};
+        w.use("system");
+        QCOMPARE(w.language(), "de");
+        Words::preferred = {"en"};
+        w.use("system");
+        QCOMPARE(Grouping::dayText(day), "15 July 2024");
+    }
 
     void weekStartsOnMonday()
     {

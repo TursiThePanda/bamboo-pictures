@@ -1,0 +1,26 @@
+# Erste Schritte
+
+Klicken Sie links auf das Plus neben **Ordner** und wählen Sie einen Ordner mit Bildern. Er kann auf diesem Computer, auf einem USB-Laufwerk oder auf einem Netzlaufwerk liegen. Alle Unterordner werden mitgelesen.
+
+Das Programm merkt sich nur, wo die Bilder sind. Es kopiert, verschiebt und ändert sie nicht.
+
+## Die linke Leiste
+
+- **Alle Bilder** enthält alles aus allen Ordnern.
+- **Mit Stern** enthält, was Sie mit einem Stern versehen haben.
+- **Alben** sind Ihre eigenen Sammlungen. Ein Klick auf das Wort Alben zeigt sie alle.
+- **Ordner** sind die hinzugefügten Ordner. Der Pfeil zeigt die Ordner darin.
+
+Ein Rechtsklick auf ein Album oder einen Ordner öffnet das Menü.
+
+## Neue Bilder
+
+Neue Bilder in den hinzugefügten Ordnern erscheinen von selbst. Netzwerkordner werden alle fünf Minuten gelesen. Unter Einstellungen > Ordner können Sie das ausschalten und selbst nach neuen Bildern suchen.
+
+## Was nach dem Start zu sehen ist
+
+Einstellungen > Darstellung > Nach dem Start zeigen: alle Bilder, der letzte Ort, Alben, Bilder mit Stern oder ein bestimmtes Album oder ein Ordner.
+
+## Sprache
+
+Einstellungen > Darstellung > Sprache. „System“ übernimmt die Sprache des Computers.

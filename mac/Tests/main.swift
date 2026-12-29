@@ -13,6 +13,8 @@ struct LocalReader: ImageReading {
     func image(_ path: String, pixels: Int, large: Bool) -> CGImage? { nil }
 }
 
+Words.forced = "en"
+if CommandLine.arguments.count > 2 { Words.folder = URL(fileURLWithPath: CommandLine.arguments[2]) }
 nonisolated(unsafe) var bad = 0, good = 0
 func check(_ ok: Bool, _ what: @autoclosure () -> String, line: Int = #line) { if ok { good += 1 } else { bad += 1; print("FAIL line \(line): \(what())") } }
 func same<T: Equatable>(_ a: T, _ b: T, line: Int = #line) { check(a == b, "\(a) is not \(b)", line: line) }
@@ -396,6 +398,20 @@ do {
     until { !l.scanning }
     same(l.total, 1)
     same(l.picture(0)?.readable, false)
+}
+// Languages. That no text is missing is tested in ../../tests/core_tests.cpp, which reads the sources of the Mac too.
+if CommandLine.arguments.count > 2 {
+    let f = URL(fileURLWithPath: CommandLine.arguments[2])
+    for l in Words.languages { same(Words(l.code, in: f).language, l.code) }
+    let en = Words("en", in: f), cs = Words("cs", in: f), pl = Words("pl", in: f), fr = Words("fr", in: f)
+    same([1, 0, 5].map { en.text("%n pictures", count: $0) }, ["1 picture", "0 pictures", "5 pictures"])
+    same([1, 3, 5, 22].map { cs.text("%n pictures", count: $0) }, ["1 obrázek", "3 obrázky", "5 obrázků", "22 obrázků"])
+    same([22, 12].map { pl.text("%n pictures", count: $0) }, ["22 obrazy", "12 obrazów"])
+    same(fr.text("%n pictures", count: 0), "0 image")
+    same(cs.text("MOVE TO TRASH"), "Přesunout do koše"); same(cs.text("Unknown"), "Unknown")
+    same(cs.dates.inside?[6], "července"); same(cs.dates.months[6], "Červenec")
+    same(Words.fill("%2 a %1, 5 %", ["%2", "x"]), "x a %2, 5 %")
+    same(Words("xx", in: f).language, "en")
 }
 // A file that is not an index
 do {

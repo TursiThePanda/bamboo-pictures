@@ -1,10 +1,15 @@
 #include "Grouping.h"
+#include "Words.h"
 #include <QDateTime>
-#include <QLocale>
 #include <QTimeZone>
 
 static QDateTime at(qint64 taken) { return QDateTime::fromMSecsSinceEpoch(taken, QTimeZone::UTC); }
-static QString day(const QDate &d) { return QLocale(QLocale::English).toString(d, QStringLiteral("d MMMM yyyy")); }
+static QString day(const QDate &d, const Words::Dates &w = Words::the().dates())
+{
+    const QStringList &m = w.inside.isEmpty() ? w.months : w.inside;
+    return w.day.arg(QString::number(d.day()), m.value(d.month() - 1), QString::number(d.year()));
+}
+static QString month(const QDate &d) { return Words::the().dates().month.arg(Words::the().dates().months.value(d.month() - 1), QString::number(d.year())); }
 
 Group Grouping::fromName(const QString &n)
 {
@@ -36,13 +41,13 @@ QString Grouping::title(qint64 taken, Group group)
     const QDateTime t = at(taken);
     const QDate d = t.date();
     switch (group) {
-    case Group::Hour: return day(d) + QStringLiteral(", %1:00").arg(t.time().hour());
+    case Group::Hour: return Words::the().dates().hour.arg(day(d), QString::number(t.time().hour()));
     case Group::Day: return day(d);
     case Group::Week: {
         const QDate monday = d.addDays(1 - d.dayOfWeek());
-        return QStringLiteral("Week %1, %2 to %3").arg(d.weekNumber()).arg(day(monday), day(monday.addDays(6)));
+        return Words::the().dates().week.arg(QString::number(d.weekNumber()), day(monday), day(monday.addDays(6)));
     }
-    case Group::Month: return QLocale(QLocale::English).toString(d, QStringLiteral("MMMM yyyy"));
+    case Group::Month: return month(d);
     case Group::Year: return QString::number(d.year());
     default: return {};
     }
@@ -56,3 +61,12 @@ qint64 Grouping::wallClock(qint64 ms)
 
 QString Grouping::dayText(qint64 taken) { return day(at(taken).date()); }
 QString Grouping::dateTimeText(qint64 taken) { return day(at(taken).date()) + at(taken).toString(QStringLiteral(", H:mm")); }
+
+// Words of a date that a search finds: in the language of the program and in English.
+QString Grouping::searchText(qint64 taken)
+{
+    static const Words::Dates english;
+    const QDate d = at(taken).date();
+    const QString text = d.toString(Qt::ISODate) + u' ' + day(d, english);
+    return Words::the().language() == u"en" ? text : text + u' ' + day(d) + u' ' + month(d);
+}

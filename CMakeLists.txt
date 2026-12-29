@@ -13,6 +13,7 @@ qt_standard_project_setup(REQUIRES 6.9)
 add_library(core STATIC
   src/Picture.h src/Cards.h
   src/Filter.h src/Filter.cpp
+  src/Words.h src/Words.cpp
   src/Grouping.h src/Grouping.cpp
   src/TileLayout.h src/TileLayout.cpp
   src/Metadata.h src/Metadata.cpp
@@ -33,12 +34,14 @@ qt_add_qml_module(bamboo-pictures
   VERSION 1.0
   RESOURCE_PREFIX /qt/qml
   NO_PLUGIN
-  SOURCES src/Library.h src/Library.cpp src/Glyphs.h src/Glyphs.cpp
+  SOURCES src/Library.h src/Library.cpp src/Glyphs.h src/Glyphs.cpp src/Help.h src/Help.cpp
   QML_FILES qml/Main.qml qml/Sidebar.qml qml/NavRow.qml qml/SectionHeader.qml qml/Gallery.qml qml/Tile.qml
             qml/Viewer.qml qml/Glyph.qml qml/IconButton.qml qml/TextButton.qml qml/Picture.qml
             qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/Theme.qml qml/ActionMenu.qml qml/MenuRow.qml qml/OrderMenu.qml qml/FilterPopup.qml qml/Toggle.qml
-            qml/CardTile.qml qml/PlaceMenu.qml qml/Picker.qml)
+            qml/CardTile.qml qml/PlaceMenu.qml qml/Picker.qml qml/HelpWindow.qml)
 qt_add_shaders(bamboo-pictures "shaders" PREFIX "/" FILES shaders/picture.frag)
+file(GLOB texts RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS i18n/*.json docs/help/*.md docs/help/*/*.md)
+qt_add_resources(bamboo-pictures "texts" PREFIX "/" FILES ${texts})
 qt_add_resources(bamboo-pictures "assets" PREFIX "/" FILES assets/bamboo-pictures.png)
 target_link_libraries(bamboo-pictures PRIVATE core Qt6::QuickControls2 Qt6::Network Qt6::Svg)
 if(UNIX AND NOT APPLE)
@@ -49,6 +52,8 @@ endif()
 
 enable_testing()
 qt_add_executable(core-tests tests/core_tests.cpp src/Library.h src/Library.cpp)
+qt_add_resources(core-tests "texts" PREFIX "/" FILES ${texts})
+target_compile_definitions(core-tests PRIVATE SOURCES="${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(core-tests PRIVATE core Qt6::Test)
 add_test(NAME core COMMAND core-tests)
 

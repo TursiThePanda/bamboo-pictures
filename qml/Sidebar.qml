@@ -6,6 +6,7 @@ Rectangle {
     required property Library library
     signal askFolder()
     signal askSettings()
+    signal askHelp()
     signal made(int id)
     signal dropped()
     signal searchLeft() // the keys go back to the pictures
@@ -129,7 +130,7 @@ Rectangle {
         Item {
             visible: root.library.filters > 0
             width: parent.width; height: 24
-            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; color: Theme.ink; font.pixelSize: 12; text: root.library.filters === 1 ? qsTr("1 filter is on") : qsTr("%1 filters are on").arg(root.library.filters) }
+            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; color: Theme.ink; font.pixelSize: 12; text: qsTr("%n filters are on", "", root.library.filters) }
             IconButton { objectName: "noFilters"; anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter } implicitWidth: 24; implicitHeight: 24; corner: 6; glyph: "close"; glyphSize: 11; ink: Theme.ink; tip: qsTr("Clear filters"); onClicked: { filters.editing = 0; root.library.filter = {} } }
         }
         Row {
@@ -208,5 +209,6 @@ Rectangle {
         x: 10; width: parent.width - 20; anchors { bottom: parent.bottom; bottomMargin: 12 }
         Text { visible: root.library.scanning && root.library.scanned > 0; x: 10; height: 24; text: qsTr("Reading pictures: %1").arg(root.library.scanned); color: Theme.dim; font.pixelSize: 12 }
         NavRow { glyph: "gear"; text: qsTr("Settings"); onGo: root.askSettings() }
+        NavRow { glyph: "help"; text: qsTr("Help"); onGo: root.askHelp() }
     }
 }

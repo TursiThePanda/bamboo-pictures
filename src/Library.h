@@ -57,6 +57,8 @@ class Library : public QObject
     Q_PROPERTY(bool ownOrder READ ownOrder WRITE setOwnOrder NOTIFY layoutChanged) // of the shown album
     Q_PROPERTY(bool grouped READ grouped NOTIFY layoutChanged)          // an own order has no groups
     Q_PROPERTY(bool canSaveRule READ canSaveRule NOTIFY scopeChanged)
+    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged) // system or a code
+    Q_PROPERTY(QStringList languages READ languages CONSTANT)
     Q_PROPERTY(QString start READ start WRITE setStart NOTIFY startChanged) // shown after the start: all, last, albums, starred, album:3 or folder:/path
 
     Q_PROPERTY(int count READ count NOTIFY layoutChanged)
@@ -155,6 +157,10 @@ public:
     void setOwnOrder(bool on);
     bool grouped() const { return m_in.grouped; }
     bool canSaveRule() const { return m_filter.wrong().isEmpty() && m_scope != u"opened" && (m_filter.active() || !m_search.trimmed().isEmpty()); }
+    QString language() const { return m_language; }
+    void setLanguage(const QString &l);
+    QStringList languages() const;
+    Q_INVOKABLE QString languageName(const QString &code) const;
     QString start() const { return m_start; }
     void setStart(const QString &s);
     void goToStart(); // once, before a picture from the system is opened
@@ -232,6 +238,7 @@ signals:
     void layoutChanged();
     void cardsChanged();
     void startChanged();
+    void languageChanged();
     void treesChanged();
     void albumsChanged();  // only when a row really changed, so typing a name is not interrupted
     void foldersChanged();
@@ -294,7 +301,7 @@ private:
     QHash<QString, int> m_folderCounts;      // of those with a star
     QVariantList m_cardRows;
     CardLayout m_cards;
-    QString m_start, m_last;
+    QString m_start, m_last, m_language;
     QFuture<void> m_ask, m_startAsk;
 
     QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_sort, m_theme, m_wheel, m_pictureSize;

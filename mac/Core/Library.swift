@@ -124,7 +124,7 @@ final class Library: ObservableObject {
     private static func fold(_ s: String) -> [UInt8] { Array(s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).utf8) }
     private static func searchText(_ p: Picture) -> [UInt8] {
         let d = Grouping.day(p.taken)
-        return fold("\(p.path) \(p.camera) \(d.iso) \(d.text)")
+        return fold("\(p.path) \(p.camera) \(d.searchText)")
     }
     private static func contains(_ text: [UInt8], _ word: [UInt8]) -> Bool {
         text.withUnsafeBytes { t in word.withUnsafeBytes { w in memmem(t.baseAddress!, t.count, w.baseAddress!, w.count) != nil } }
@@ -159,7 +159,7 @@ final class Library: ObservableObject {
 
     private func card(_ a: Album) -> Card {
         let count = albumTree.first { $0.album == a.id }?.count ?? 0, inside = albums.filter { $0.parent == a.id }.count
-        let pictures = count == 0 ? "No pictures" : count == 1 ? "1 picture" : "\(count) pictures"
+        let pictures = count == 0 ? tr("No pictures") : trn("%n pictures", count)
         return Card(key: "album:\(a.id)", kind: a.rule == nil ? .album : .smart, name: a.name, detail: pictures + (inside == 0 ? "" : inside == 1 ? ", 1 album" : ", \(inside) albums"),
                     count: count, cover: covers["album:\(a.id)"].flatMap { byId[$0] }.map { all[$0] }, starred: a.starred)
     }
@@ -186,7 +186,7 @@ final class Library: ObservableObject {
             new = albums.filter(\.starred).map(card) + starredFolders.filter { f in roots.contains { f == $0 || isUnder(f, $0) } }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { f in
                 let count = folderCounts[f] ?? 0
                 let gone = awayFolders.contains(f)
-                return Card(key: "folder:" + f, kind: .folder, name: (f as NSString).lastPathComponent, detail: gone ? "Folder, not connected" : count == 0 ? "Folder, no pictures" : count == 1 ? "Folder, 1 picture" : "Folder, \(count) pictures",
+                return Card(key: "folder:" + f, kind: .folder, name: (f as NSString).lastPathComponent, detail: gone ? tr("Folder, not connected") : count == 0 ? tr("Folder, no pictures") : tr("Folder") + ", " + trn("%n pictures", count),
                             count: count, cover: covers["folder:" + f].flatMap { byId[$0] }.map { all[$0] }, starred: true, away: gone)
             }
         } else if limits.active == 0, scopeAlbum != 0 { new = albums.filter { $0.parent == scopeAlbum }.map(card) }
@@ -588,10 +588,10 @@ final class Library: ObservableObject {
         guard to != "all", problem.isEmpty else { return }
         if to.hasPrefix("album:") {
             // An album that was open last and is deleted now needs no words.
-            if album(Int(to.dropFirst(6)) ?? 0) == nil { if settings.start != "last" { onNews?(.failed("The album chosen for the start is gone")) }; return }
+            if album(Int(to.dropFirst(6)) ?? 0) == nil { if settings.start != "last" { onNews?(.failed(tr("The album chosen for the start is gone"))) }; return }
         } else if to.hasPrefix("folder:") {
             let f = String(to.dropFirst(7)), name = (f as NSString).lastPathComponent
-            guard roots.contains(where: { f == $0 || isUnder(f, $0) }) else { if settings.start != "last" { onNews?(.failed("\(name) is not in the library any more")) }; return }
+            guard roots.contains(where: { f == $0 || isUnder(f, $0) }) else { if settings.start != "last" { onNews?(.failed(tr("%1 is not in the library any more", name))) }; return }
             // A disk that does not answer must not hold the window back.
             Thread.detachNewThread { [weak self] in
                 if FileManager.default.fileExists(atPath: f) { return }
@@ -600,7 +600,7 @@ final class Library: ObservableObject {
                     let last = self.settings.last
                     self.scope = "all"
                     self.set { $0.last = last }     // its disk may be back at the next start
-                    self.onNews?(.failed("\(name) is not connected"))
+                    self.onNews?(.failed(tr("%1 is not connected", name)))
                 } }
             }
         } else if to != "starred" && to != "albums" { return }
@@ -717,10 +717,10 @@ final class Library: ObservableObject {
     /// In a folder of the library the picture is shown there. Any other folder is only looked at: nothing of it is written down.
     func open(_ url: URL) {
         let path = url.standardizedFileURL.path, name = url.lastPathComponent
-        guard let v = try? URL(fileURLWithPath: path).resourceValues(forKeys: Scan.keys), v.isDirectory == true || v.isRegularFile == true else { onNews?(.failed("\(name) is not there")); return }
+        guard let v = try? URL(fileURLWithPath: path).resourceValues(forKeys: Scan.keys), v.isDirectory == true || v.isRegularFile == true else { onNews?(.failed(tr("%1 is not there", name))); return }
         if v.isDirectory == true { addFolder(url); return }
         let p = Metadata.read(Scan.fresh(path, v), with: reader), folder = p.folder
-        guard p.readable || Metadata.suffixes.contains(url.pathExtension.lowercased()) else { onNews?(.failed("\(name) is not a picture this app can read")); return }
+        guard p.readable || Metadata.suffixes.contains(url.pathExtension.lowercased()) else { onNews?(.failed(tr("%1 is not a picture this app can read", name))); return }
         search = ""
         filter = Filter()
         // A scan leaves some folders out.
@@ -870,7 +870,7 @@ final class Library: ObservableObject {
                 guard let self else { return }
                 self.moving = false
                 if !ids.isEmpty { self.setMissing(ids, false); self.onNews?(.restored(ids.compactMap { self.index(of: $0) }.min(), ids.count)) }
-                if !name.isEmpty { self.onNews?(.failed("\(name) could not be brought back. Look for it in the Trash.")) }
+                if !name.isEmpty { self.onNews?(.failed(tr("%1 could not be brought back. Look for it in the Trash.", name))) }
             } }
         }
     }

@@ -1,0 +1,26 @@
+# Getting started
+
+Click the plus beside **Folders** in the left panel and choose a folder with pictures. It can be on this computer, on a USB disk or on a network drive. All its subfolders are read too.
+
+The app only remembers where the pictures are. It does not copy, move or change them.
+
+## The left panel
+
+- **All Pictures** has everything from all folders.
+- **Starred** has what you gave a star.
+- **Albums** are your own collections. A click on the word Albums shows them all.
+- **Folders** are the folders you added. The arrow shows the folders inside.
+
+A right click on an album or a folder opens its menu.
+
+## New pictures
+
+New pictures in the added folders appear on their own. Folders on a network are read every five minutes. You can turn this off in Settings > Folders and look for new pictures by hand.
+
+## What is shown after the start
+
+Settings > View > After start show: all pictures, the last place, albums, starred pictures, or one album or folder.
+
+## Language
+
+Settings > View > Language. System takes the language of your computer.

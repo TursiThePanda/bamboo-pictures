@@ -208,7 +208,7 @@ FocusScope {
                 visible: head.pos !== undefined
                 x: Math.max(16, root.margin); y: head.pos ?? 0; height: 21; spacing: 10
                 Text { text: parent.head.title ?? ""; color: Theme.ink; font { pixelSize: 15; weight: Font.DemiBold } }
-                Text { anchors.baseline: parent.children[0].baseline; text: parent.head.count === 1 ? qsTr("1 picture") : qsTr("%1 pictures").arg(parent.head.count ?? 0); color: Theme.dim; font.pixelSize: 12 }
+                Text { anchors.baseline: parent.children[0].baseline; text: qsTr("%n pictures", "", parent.head.count ?? 0); color: Theme.dim; font.pixelSize: 12 }
             }
         }
         Repeater {

@@ -1,0 +1,26 @@
+# Pierwsze kroki
+
+Kliknij plus obok **Foldery** w lewym panelu i wybierz folder z obrazami. Może być na tym komputerze, na dysku USB albo na dysku sieciowym. Wczytają się też wszystkie jego podfoldery.
+
+Aplikacja tylko pamięta, gdzie są obrazy. Nie kopiuje ich, nie przenosi ani nie zmienia.
+
+## Lewy panel
+
+- **Wszystkie obrazy** to wszystko ze wszystkich folderów.
+- **Z gwiazdką** to wszystko, czemu dano gwiazdkę.
+- **Albumy** to własne zbiory. Kliknięcie słowa Albumy pokazuje je wszystkie.
+- **Foldery** to dodane foldery. Strzałka pokazuje foldery w środku.
+
+Kliknięcie albumu lub folderu prawym przyciskiem otwiera menu.
+
+## Nowe obrazy
+
+Nowe obrazy w dodanych folderach pojawiają się same. Foldery sieciowe są czytane co pięć minut. Można to wyłączyć w Ustawienia > Foldery i szukać nowych obrazów ręcznie.
+
+## Co widać po uruchomieniu
+
+Ustawienia > Widok > Po uruchomieniu pokaż: wszystkie obrazy, ostatnie miejsce, albumy, obrazy z gwiazdką albo jeden album lub folder.
+
+## Język
+
+Ustawienia > Widok > Język. „System” oznacza język komputera.

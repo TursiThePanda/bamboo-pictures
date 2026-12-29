@@ -25,8 +25,8 @@ final class SettingsWindow {
             i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
             tabs.addTabViewItem(i)
         }
-        tab("View", "eye", ViewSettings(library: library, state: state))
-        tab("Folders", "folder", FolderSettings(library: library, state: state))
+        tab(tr("View"), "eye", ViewSettings(library: library, state: state))
+        tab(tr("Folders"), "folder", FolderSettings(library: library, state: state))
         window.contentViewController = tabs
         window.toolbarStyle = .preference
         window.isReleasedWhenClosed = false
@@ -91,71 +91,103 @@ private struct ViewSettings: View {
     var body: some View {
         Form {
             Section {
-                Picker("Appearance", selection: Binding(get: { library.settings.theme }, set: { library.setTheme($0) })) {
-                    Text("Same as the system").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
+                Picker(tr("Appearance"), selection: Binding(get: { library.settings.theme }, set: { library.setTheme($0) })) {
+                    Text(tr("Same as the system")).tag("system")
+                    Text(tr("Light")).tag("light")
+                    Text(tr("Dark")).tag("dark")
                 }
-                LabeledContent("Transparency") {
+                LanguageSettings()
+                LabeledContent(tr("Transparency")) {
                     HStack {
-                        Slider(value: Binding(get: { library.settings.glass }, set: { library.setGlass($0) }), in: 0...1).accessibilityLabel("Transparency of the window")
-                        Text(library.settings.glass == 0 ? "None" : "\(Int((library.settings.glass * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 44, alignment: .trailing)
+                        Slider(value: Binding(get: { library.settings.glass }, set: { library.setGlass($0) }), in: 0...1).accessibilityLabel(tr("Transparency of the window"))
+                        Text("\(Int((library.settings.glass * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 56, alignment: .trailing)
                     }
                 }
                 .disabled(solid)
-                Picker("After start show", selection: Binding(get: { library.settings.start }, set: { library.setStart($0) })) {
-                    Text("All Pictures").tag("all")
-                    Text("Last place").tag("last")
-                    Text("Albums").tag("albums")
-                    Text("Starred").tag("starred")
+                Picker(tr("After start show"), selection: Binding(get: { library.settings.start }, set: { library.setStart($0) })) {
+                    Text(tr("All Pictures")).tag("all")
+                    Text(tr("Last place")).tag("last")
+                    Text(tr("Albums")).tag("albums")
+                    Text(tr("Starred")).tag("starred")
                     if !library.albumTree.isEmpty { Divider() }
                     ForEach(library.albumTree) { Label(String(repeating: "    ", count: $0.depth) + $0.name, systemImage: $0.smart ? "sparkles.rectangle.stack" : "rectangle.stack").tag($0.key) }
                     if !folders.isEmpty { Divider() }
                     ForEach(folders, id: \.self) { Label((String($0.dropFirst(7)) as NSString).lastPathComponent, systemImage: "folder").tag($0) }
                 }
             } footer: {
-                if solid { Text("Reduce Transparency is on in the settings of the Mac, so the window is solid.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
+                if solid { Text(tr("Reduce Transparency is on in the settings of the Mac, so the window is solid.")).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
             }
             Section {
-                LabeledContent("Gaps between pictures") {
+                LabeledContent(tr("Gaps between pictures")) {
                     HStack {
-                        Slider(value: Binding(get: { library.settings.gap }, set: { state.setGap($0) }), in: 0...24).accessibilityLabel("Gaps between pictures")
-                        Text(library.settings.gap == 0 ? "None" : "\(Int(library.settings.gap)) pt").foregroundStyle(.secondary).monospacedDigit().frame(width: 44, alignment: .trailing)
+                        Slider(value: Binding(get: { library.settings.gap }, set: { state.setGap($0) }), in: 0...24).accessibilityLabel(tr("Gaps between pictures"))
+                        Text(library.settings.gap == 0 ? tr("None") : "\(Int(library.settings.gap)) pt").foregroundStyle(.secondary).monospacedDigit().frame(width: 56, alignment: .trailing)
                     }
                 }
-                LabeledContent("Size of tiles") {
+                LabeledContent(tr("Size of tiles")) {
                     HStack {
-                        Slider(value: Binding(get: { library.settings.tileSize }, set: { state.setTileSize($0) }), in: 0.4...2.4).accessibilityLabel("Size of tiles")
-                        Text("\(Int((library.settings.tileSize * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 44, alignment: .trailing)
+                        Slider(value: Binding(get: { library.settings.tileSize }, set: { state.setTileSize($0) }), in: 0.4...2.4).accessibilityLabel(tr("Size of tiles"))
+                        Text("\(Int((library.settings.tileSize * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 56, alignment: .trailing)
                     }
                 }
-                LabeledContent("Size of list rows") {
+                LabeledContent(tr("Size of list rows")) {
                     HStack {
-                        Slider(value: Binding(get: { library.settings.rowSize }, set: { state.setRowSize($0) }), in: 0.7...5).accessibilityLabel("Size of list rows")
-                        Text("\(Int((library.settings.rowSize * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 44, alignment: .trailing)
+                        Slider(value: Binding(get: { library.settings.rowSize }, set: { state.setRowSize($0) }), in: 0.7...5).accessibilityLabel(tr("Size of list rows"))
+                        Text("\(Int((library.settings.rowSize * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 56, alignment: .trailing)
                     }
                 }
-                Button("Default Sizes") { state.setTileSize(1); state.setRowSize(1); state.setGap(6) }.disabled(library.settings.gap == 6 && library.settings.tileSize == 1 && library.settings.rowSize == 1)
+                Button(tr("Default Sizes")) { state.setTileSize(1); state.setRowSize(1); state.setGap(6) }.disabled(library.settings.gap == 6 && library.settings.tileSize == 1 && library.settings.rowSize == 1)
             } footer: {
-                Text("The margin and the round corners follow the gap. Without a gap the pictures go from edge to edge. The size of tiles and rows also changes with a pinch on the trackpad or with ⌃ or ⌘ and the mouse wheel.")
+                Text(tr("The margin and the round corners follow the gap. Without a gap the pictures go from edge to edge. The size of tiles and rows also changes with a pinch on the trackpad or with ⌃ or ⌘ and the mouse wheel."))
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
             Section {
-                Picker("Size of an open picture", selection: Binding(get: { library.settings.pictureSize }, set: { library.setPictureSize($0) })) {
-                    Text("Fit in the window").tag("fit")
-                    Text("Fill the window").tag("fill")
-                    Text("Actual size").tag("actual")
+                Picker(tr("Size of an open picture"), selection: Binding(get: { library.settings.pictureSize }, set: { library.setPictureSize($0) })) {
+                    Text(tr("Fit in the window")).tag("fit")
+                    Text(tr("Fill the window")).tag("fill")
+                    Text(tr("Actual size")).tag("actual")
                 }
-                Picker("Scrolling an open picture", selection: Binding(get: { library.settings.wheel }, set: { library.setWheel($0) })) {
-                    Text("Next or previous picture").tag("step")
-                    Text("Zoom").tag("zoom")
+                Picker(tr("Scrolling an open picture"), selection: Binding(get: { library.settings.wheel }, set: { library.setWheel($0) })) {
+                    Text(tr("Next or previous picture")).tag("step")
+                    Text(tr("Zoom")).tag("zoom")
                 }
             } footer: {
-                Text("Fit shows the whole picture and never enlarges it, so a small one stays sharp. Fill enlarges small ones to the window. At actual size a large picture reaches over the edges and is moved by dragging. A pinch on the trackpad, or ⌃ or ⌘ and the mouse wheel, always zooms.")
+                Text(tr("Fit shows the whole picture and never enlarges it, so a small one stays sharp. Fill enlarges small ones to the window. At actual size a large picture reaches over the edges and is moved by dragging. A pinch on the trackpad, or ⌃ or ⌘ and the mouse wheel, always zooms."))
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
         }
         .formStyle(.grouped).scrollDisabled(true)
+    }
+}
+
+/// macOS reads the language of an app when it starts, so a change needs a restart.
+private struct LanguageSettings: View {
+    private static var set: String { (UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?["AppleLanguages"] as? [String])?.first ?? "" }
+    @State private var choice = Self.set
+    private let before = Self.set
+    var body: some View {
+        Picker(tr("Language"), selection: $choice) {
+            Text(tr("Same as the system")).tag("")
+            Divider()
+            ForEach(Words.languages, id: \.code) { Text(verbatim: $0.name).tag($0.code) }
+        }
+        .onChange(of: choice) { _, code in
+            if code.isEmpty { UserDefaults.standard.removeObject(forKey: "AppleLanguages") } else { UserDefaults.standard.set([code], forKey: "AppleLanguages") }
+        }
+        if choice != before {
+            HStack {
+                Text(tr("Bamboo Pictures uses the new language after it restarts.")).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button(tr("Restart Now")) { Self.restart() }
+            }
+        }
+    }
+    private static func restart() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "while kill -0 \(getpid()) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+        try? p.run()
+        NSApp.terminate(nil)
     }
 }
 
@@ -165,26 +197,26 @@ private struct FolderSettings: View {
     var body: some View {
         Form {
             Section {
-                if library.roots.isEmpty { Text("No folders yet").foregroundStyle(.secondary) }
+                if library.roots.isEmpty { Text(tr("No folders yet")).foregroundStyle(.secondary) }
                 ForEach(library.roots, id: \.self) { path in
                     LabeledContent {
-                        Button("Remove") { library.removeFolder(path) }.accessibilityLabel("Remove \(path)")
+                        Button(tr("Remove")) { library.removeFolder(path) }.accessibilityLabel(tr("Remove %1", path))
                     } label: {
                         Label { Text(verbatim: (path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle).help(path) } icon: { Image(systemName: "folder") }
                     }
                 }
                 HStack {
-                    Button("Add Folder…") { state.addFolder() }
-                    if !library.settings.autoLook { Button("Look for New Pictures") { library.rescan() }.disabled(library.roots.isEmpty || library.scanning) }
+                    Button(tr("Add Folder…")) { state.addFolder() }
+                    if !library.settings.autoLook { Button(tr("Look for New Pictures")) { library.rescan() }.disabled(library.roots.isEmpty || library.scanning) }
                 }
             } footer: {
-                Text("Pictures stay where they are. A removed folder only leaves the library; its stars and albums come back when you add it again.")
+                Text(tr("Pictures stay where they are. A removed folder only leaves the library; its stars and albums come back when you add it again."))
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
             Section {
-                Toggle("Look for new pictures automatically", isOn: Binding(get: { library.settings.autoLook }, set: { library.setAutoLook($0) }))
+                Toggle(tr("Look for new pictures automatically"), isOn: Binding(get: { library.settings.autoLook }, set: { library.setAutoLook($0) }))
             } footer: {
-                Text("The folders are watched and also read every five minutes, because network folders do not report what other computers change.")
+                Text(tr("The folders are watched and also read every five minutes, because network folders do not report what other computers change."))
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
         }

@@ -10,12 +10,12 @@ Popup {
     signal save()
     function set(name, value) { const f = Object.assign({}, library.filter); f[name] = value; library.filter = f }
     popupType: Popup.Item
-    width: 340; padding: 14
+    width: 360; padding: 14
     background: Rectangle { radius: 10; color: Theme.popup; border { width: 1; color: Theme.line } }
     onAboutToShow: { kinds.model = [""].concat(library.present("kind")); cameras.model = [""].concat(library.present("camera")) }
     onOpened: first.box.forceActiveFocus()
 
-    component Name: Text { width: 84; anchors.verticalCenter: parent?.verticalCenter; color: Theme.dim; font.pixelSize: 13; elide: Text.ElideRight }
+    component Name: Text { width: 104; anchors.verticalCenter: parent?.verticalCenter; color: Theme.dim; font.pixelSize: 13; elide: Text.ElideRight }
     component Box: TextField {
         id: box
         required property string field
@@ -65,23 +65,23 @@ Popup {
     contentItem: Column {
         spacing: 9
         Range { id: first; label: qsTr("Taken"); low: "from"; high: "to" }
-        Text { x: 90; width: 222; wrapMode: Text.Wrap; color: root.library.wrongFilters.some(w => w === "from" || w === "to") ? "#e5484d" : Theme.dim; font.pixelSize: 11; text: qsTr("2024, 2024-07 or 2024-07-15") }
+        Text { x: 110; width: 222; wrapMode: Text.Wrap; color: root.library.wrongFilters.some(w => w === "from" || w === "to") ? "#e5484d" : Theme.dim; font.pixelSize: 11; text: qsTr("2024, 2024-07 or 2024-07-15") }
         Range { label: qsTr("File size"); low: "minSize"; high: "maxSize"; unit: qsTr("MB") }
         Range { label: qsTr("Resolution"); low: "minMp"; high: "maxMp"; unit: qsTr("MP") }
         Pick { id: kinds; label: qsTr("Kind"); field: "kind"; show: v => v.toUpperCase() }
         Pick { id: cameras; label: qsTr("Camera"); field: "camera" }
         Pick { label: qsTr("Shape"); field: "shape"; model: ["", "landscape", "portrait", "square"]; show: v => ({ landscape: qsTr("Landscape"), portrait: qsTr("Portrait"), square: qsTr("Square") })[v] }
-        Toggle { objectName: "filter-starred"; width: 312; inset: 0; ink: Theme.dim; text: qsTr("Starred only"); on: root.now.starred ?? false; onTurned: v => root.set("starred", v) }
+        Toggle { objectName: "filter-starred"; width: 332; inset: 0; ink: Theme.dim; text: qsTr("Starred only"); on: root.now.starred ?? false; onTurned: v => root.set("starred", v) }
         Item {
-            width: 312; height: 34
-            Text { anchors.verticalCenter: parent.verticalCenter; color: Theme.dim; font.pixelSize: 13; text: root.library.count === 1 ? qsTr("1 picture") : qsTr("%1 pictures").arg(root.library.count) }
+            width: 332; height: 34
+            Text { anchors.verticalCenter: parent.verticalCenter; color: Theme.dim; font.pixelSize: 13; text: qsTr("%n pictures", "", root.library.count) }
             TextButton { anchors.right: parent.right; text: qsTr("Clear Filters"); enabled: Object.keys(root.now).length > 0; onClicked: root.library.filter = {} }
         }
-        TextButton { objectName: "saveRule"; width: 312; enabled: root.library.canSaveRule; text: root.editing ? qsTr("Save in “%1”").arg(root.library.place("album:" + root.editing).name ?? "") : qsTr("Save as Smart Album…"); onClicked: root.save() }
+        TextButton { objectName: "saveRule"; width: 332; enabled: root.library.canSaveRule; text: root.editing ? qsTr("Save in “%1”").arg(root.library.place("album:" + root.editing).name ?? "") : qsTr("Save as Smart Album…"); onClicked: root.save() }
         Text {
             readonly property string within: root.library.scope
             readonly property string name: within === "starred" ? qsTr("Starred") : root.library.scopeAlbum ? root.library.place(within).name ?? "" : within.startsWith("folder:") ? within.split("/").pop() : ""
-            width: 312; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 11; textFormat: Text.PlainText
+            width: 332; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 11; textFormat: Text.PlainText
             text: name ? qsTr("The album fills itself with what fits these filters and the searched words, only from “%1”.").arg(name) : qsTr("The album fills itself with what fits these filters and the searched words.")
         }
     }

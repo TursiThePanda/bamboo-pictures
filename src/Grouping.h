@@ -11,4 +11,5 @@ QString title(qint64 taken, Group group);
 qint64 wallClock(qint64 ms); // a moment as the clock of this computer shows it, as ms as if it were UTC
 QString dayText(qint64 taken);
 QString dateTimeText(qint64 taken);
+QString searchText(qint64 taken);
 }

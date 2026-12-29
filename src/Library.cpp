@@ -1,6 +1,7 @@
 #include "Library.h"
 #include "Metadata.h"
 #include "Thumbnails.h"
+#include "Words.h"
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
@@ -69,6 +70,8 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     m_collator.setNumericMode(true); // 2 before 10
     m_collator.setCaseSensitivity(Qt::CaseInsensitive);
     m_theme = m_settings->value("theme", "system").toString();
+    m_language = m_settings->value("language", "system").toString();
+    Words::the().use(m_language);
     m_wheel = m_settings->value("wheel", "step").toString();
     m_viewerFilm = m_settings->value("viewerFilm", false).toBool();
     m_subfolders = m_settings->value("subfolders", true).toBool();
@@ -139,6 +142,7 @@ void Library::saveSettings()
     m_settings->setValue("tileSize", m_in.size);
     m_settings->setValue("rowSize", m_in.row);
     m_settings->setValue("start", m_start);
+    m_settings->setValue("language", m_language);
     m_settings->setValue("last", m_last);
     m_settings->setValue("flipped", QStringList(m_flipped.begin(), m_flipped.end()));
 }
@@ -198,8 +202,7 @@ static QStringList wordsOf(const QString &text) { return text.simplified().split
 static bool matches(const Picture &p, const QStringList &words)
 {
     if (words.isEmpty()) return true;
-    const QDate d = QDateTime::fromMSecsSinceEpoch(p.taken, QTimeZone::UTC).date();
-    const QString text = p.path + u' ' + p.camera + u' ' + d.toString(Qt::ISODate) + u' ' + QLocale(QLocale::English).toString(d, QStringLiteral("d MMMM yyyy"));
+    const QString text = p.path + u' ' + p.camera + u' ' + Grouping::searchText(p.taken);
     return std::all_of(words.begin(), words.end(), [&](const QString &w) { return text.contains(w, Qt::CaseInsensitive); });
 }
 
@@ -551,7 +554,7 @@ QVariantMap Library::info(int i, int) const
     if (folder == home || under(folder, home)) folder = u'~' + folder.mid(home.size());
     return {{"id", p->id}, {"guest", p->id < 0}, {"path", p->path}, {"name", p->name()}, {"folder", QDir::toNativeSeparators(folder)}, {"aspect", p->aspect()}, {"starred", p->starred},
             {"readable", p->width > 0}, {"camera", p->camera}, {"when", Grouping::dateTimeText(p->taken)}, {"moment", Grouping::dateTimeText(moment(*p))}, {"fromFile", p->takenFromFile},
-            {"size", QLocale(QLocale::English).formattedDataSize(p->bytes, 1, QLocale::DataSizeSIFormat)}, {"width", p->width}, {"height", p->height}};
+            {"size", QLocale(Words::the().language()).formattedDataSize(p->bytes, 1, QLocale::DataSizeSIFormat)}, {"width", p->width}, {"height", p->height}};
 }
 
 int Library::indexOf(int id) const { return m_place.value(id, -1); }
@@ -948,6 +951,18 @@ void Library::moveTo(const QVariantList &list, int index, bool after)
     order();
     relayout();
 }
+
+void Library::setLanguage(const QString &l)
+{
+    if (l == m_language) return;
+    m_language = l;
+    Words::the().use(l);
+    relayout(); // the dates over the groups
+    emit languageChanged();
+    m_save.start();
+}
+QStringList Library::languages() const { return Words::codes(); }
+QString Library::languageName(const QString &code) const { return Words::nameOf(code); }
 
 // ---- the start
 
@@ -1366,7 +1381,7 @@ void Library::remove(std::vector<Gone> files, bool forGood)
             if (kept.empty()) return;
             const QString name = QFileInfo(kept.front().path).fileName();
             const int n = int(kept.size());
-            if (forGood) { emit failed(n == 1 ? tr("%1 could not be deleted").arg(name) : tr("%1 pictures could not be deleted").arg(n)); return; }
+            if (forGood) { emit failed(n == 1 ? tr("%1 could not be deleted").arg(name) : tr("%n pictures could not be deleted", nullptr, n)); return; }
             m_refused = std::move(kept);
             emit cannotTrash(n, name);
         }, Qt::QueuedConnection);

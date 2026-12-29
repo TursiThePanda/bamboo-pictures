@@ -60,7 +60,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         art.masksToBounds = true
         art.contentsGravity = .resizeAspectFill
         art.minificationFilter = .trilinear
-        message.string = "This picture cannot be read"
+        message.string = tr("This picture cannot be read")
         message.alignmentMode = .center
         layer!.addSublayer(art)
         layer!.addSublayer(message)
@@ -444,7 +444,7 @@ struct ViewerTop: View {
     let viewer: ViewerView
     var body: some View {
         HStack(spacing: 6) {
-            RoundButton(symbol: "chevron.left", help: "Back to the pictures") { viewer.close() }
+            RoundButton(symbol: "chevron.left", help: tr("Back to the pictures")) { viewer.close() }
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: model.picture?.name ?? "").font(.system(size: 13, weight: .semibold))
                 Text(verbatim: model.picture?.shownFolder ?? "").font(.system(size: 12)).foregroundStyle(.secondary)
@@ -463,12 +463,12 @@ struct ViewerBottom: View {
     let viewer: ViewerView
     var body: some View {
         HStack(spacing: 4) {
-            RoundButton(symbol: "chevron.left", help: "Previous") { viewer.step(-1) }.disabled(model.index == 0)
-            RoundButton(symbol: "chevron.right", help: "Next") { viewer.step(1) }.disabled(model.index + 1 >= model.count)
-            if !guest { RoundButton(symbol: model.picture?.starred == true ? "star.fill" : "star", help: model.picture?.starred == true ? "Remove Star" : "Star") { library.star(viewer.index) } }
-            RoundButton(symbol: "info", help: "Details", on: model.details) { viewer.toggleDetails() }
-            RoundButton(symbol: "film", help: "Film Strip", on: library.settings.viewerFilm) { viewer.toggleFilm() }
-            RoundButton(symbol: "trash", help: "Move to Trash") { viewer.host?.trash(viewer.index) }
+            RoundButton(symbol: "chevron.left", help: tr("Previous")) { viewer.step(-1) }.disabled(model.index == 0)
+            RoundButton(symbol: "chevron.right", help: tr("Next")) { viewer.step(1) }.disabled(model.index + 1 >= model.count)
+            if !guest { RoundButton(symbol: model.picture?.starred == true ? "star.fill" : "star", help: model.picture?.starred == true ? tr("Remove Star") : tr("Star")) { library.star(viewer.index) } }
+            RoundButton(symbol: "info", help: tr("Details"), on: model.details) { viewer.toggleDetails() }
+            RoundButton(symbol: "film", help: tr("Film Strip"), on: library.settings.viewerFilm) { viewer.toggleFilm() }
+            RoundButton(symbol: "trash", help: tr("Move to Trash")) { viewer.host?.trash(viewer.index) }
             if !guest { AlbumMenu(library: library, target: { viewer.index }).padding(.horizontal, 8) }
         }
         .padding(5)
@@ -482,16 +482,16 @@ struct ViewerDetails: View {
     private var rows: [(String, String)] {
         guard let p = model.picture else { return [] }
         let size = Int64(p.bytes).formatted(.byteCount(style: .file))
-        return [("Name", p.name), ("Folder", p.shownFolder), (p.takenFromFile ? "File date" : "Taken", Grouping.dateTimeText(p.taken)),
-                ("Size", p.readable ? "\(p.width) × \(p.height), \(size)" : size), ("Camera", p.camera)].filter { !$0.1.isEmpty }
+        return [(tr("Name"), p.name), (tr("Folder"), p.shownFolder), (p.takenFromFile ? tr("File date") : tr("Taken"), Grouping.dateTimeText(p.taken)),
+                (tr("Size"), p.readable ? "\(p.width) × \(p.height), \(size)" : size), (tr("Camera"), p.camera)].filter { !$0.1.isEmpty }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("Details").font(.system(size: 16, weight: .semibold))
+                Text(tr("Details")).font(.system(size: 16, weight: .semibold))
                 Spacer()
                 Button(action: close) { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).frame(width: 26, height: 26).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).help("Close Details").accessibilityLabel("Close Details")
+                    .buttonStyle(.plain).help(tr("Close Details")).accessibilityLabel(tr("Close Details"))
             }
             ForEach(rows, id: \.0) { r in
                 VStack(alignment: .leading, spacing: 3) {

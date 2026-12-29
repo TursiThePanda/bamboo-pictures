@@ -20,7 +20,8 @@ final class App: NSObject, NSApplicationDelegate {
 #if TESTING
         var results: String?
         if let i = args.firstIndex(of: "--test"), i + 1 < args.count { results = args[i + 1]; args.removeSubrange(i...i + 1) }
-        if results != nil { NSApp.setActivationPolicy(.accessory) }
+        if results != nil { NSApp.setActivationPolicy(.accessory); Words.forced = "en" }
+        if let i = args.firstIndex(of: "--language"), i + 1 < args.count { Words.forced = args[i + 1]; args.removeSubrange(i...i + 1) }
 #endif
         let reader = DecoderClient(), files = FileManager.default
         let caches = data?.appendingPathComponent("thumbnails") ?? files.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(Bundle.main.bundleIdentifier ?? "bamboo-pictures")
@@ -56,6 +57,9 @@ final class App: NSObject, NSApplicationDelegate {
         if let picture = urls.first(where: { !folders.contains($0) }) { library.open(picture) }
     }
 
+    @objc private func showHelp(_ sender: Any?) { HelpWindow.shared.show("README") }
+    @objc private func showKeys(_ sender: Any?) { HelpWindow.shared.show("shortcuts") }
+
     private func menu() -> NSMenu {
         let bar = NSMenu()
         func top(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
@@ -73,26 +77,27 @@ final class App: NSObject, NSApplicationDelegate {
             return i
         }
         let line = NSMenuItem.separator, w = main!
-        _ = top("Bamboo Pictures", [item("About Bamboo Pictures", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), line(), item("Settings…", #selector(MainWindow.openSettings(_:)), ",", to: w), line(),
-                                    item("Hide Bamboo Pictures", #selector(NSApplication.hide(_:)), "h"), item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
-                                    item("Show All", #selector(NSApplication.unhideAllApplications(_:))), line(), item("Quit Bamboo Pictures", #selector(NSApplication.terminate(_:)), "q")])
-        _ = top("File", [item("Add Folder…", #selector(MainWindow.addFolder(_:)), "o", to: w), item("New Album", #selector(MainWindow.newAlbum(_:)), "n", to: w), item("Look for New Pictures", #selector(MainWindow.rescan(_:)), "r", to: w), line(),
-                         item("Move to Trash", #selector(MainWindow.moveToTrash(_:)), "\u{8}", to: w), line(), item("Close", #selector(NSWindow.performClose(_:)), "w")])
-        _ = top("Edit", [item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "Z"), line(), item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"),
-                         item("Paste", #selector(NSText.paste(_:)), "v"), item("Select All", #selector(NSResponder.selectAll(_:)), "a"), line(), item("Find", #selector(MainWindow.find(_:)), "f", to: w)])
-        let group = NSMenuItem(title: "Group By", action: nil, keyEquivalent: ""), groups = NSMenu()
-        for (i, g) in Grouping.allCases.enumerated() { groups.addItem(item(g.rawValue.capitalized, #selector(MainWindow.setGroup(_:)), to: w, tag: i)) }
+        _ = top("Bamboo Pictures", [item(tr("About Bamboo Pictures"), #selector(NSApplication.orderFrontStandardAboutPanel(_:))), line(), item(tr("Settings…"), #selector(MainWindow.openSettings(_:)), ",", to: w), line(),
+                                    item(tr("Hide Bamboo Pictures"), #selector(NSApplication.hide(_:)), "h"), item(tr("Hide Others"), #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+                                    item(tr("Show All"), #selector(NSApplication.unhideAllApplications(_:))), line(), item(tr("Quit Bamboo Pictures"), #selector(NSApplication.terminate(_:)), "q")])
+        _ = top(tr("File"), [item(tr("Add Folder…"), #selector(MainWindow.addFolder(_:)), "o", to: w), item(tr("New Album"), #selector(MainWindow.newAlbum(_:)), "n", to: w), item(tr("Look for New Pictures"), #selector(MainWindow.rescan(_:)), "r", to: w), line(),
+                         item(tr("Move to Trash"), #selector(MainWindow.moveToTrash(_:)), "\u{8}", to: w), line(), item(tr("Close"), #selector(NSWindow.performClose(_:)), "w")])
+        _ = top(tr("Edit"), [item(tr("Undo"), Selector(("undo:")), "z"), item(tr("Redo"), Selector(("redo:")), "Z"), line(), item(tr("Cut"), #selector(NSText.cut(_:)), "x"), item(tr("Copy"), #selector(NSText.copy(_:)), "c"),
+                         item(tr("Paste"), #selector(NSText.paste(_:)), "v"), item(tr("Select All"), #selector(NSResponder.selectAll(_:)), "a"), line(), item(tr("Find"), #selector(MainWindow.find(_:)), "f", to: w)])
+        let group = NSMenuItem(title: tr("Group By"), action: nil, keyEquivalent: ""), groups = NSMenu()
+        for (i, g) in Grouping.allCases.enumerated() { groups.addItem(item(tr(g.rawValue), #selector(MainWindow.setGroup(_:)), to: w, tag: i)) }
         group.submenu = groups
-        let sort = NSMenuItem(title: "Sort By", action: nil, keyEquivalent: ""), sorts = NSMenu()
+        let sort = NSMenuItem(title: tr("Sort By"), action: nil, keyEquivalent: ""), sorts = NSMenu()
         for (i, s) in Sorting.allCases.enumerated() { sorts.addItem(item(s.title, #selector(MainWindow.setSort(_:)), to: w, tag: i)) }
         sorts.addItem(line())
-        sorts.addItem(item("Ascending", #selector(MainWindow.setAscending(_:)), to: w, tag: 1))
-        sorts.addItem(item("Descending", #selector(MainWindow.setAscending(_:)), to: w, tag: 0))
+        sorts.addItem(item(tr("Ascending"), #selector(MainWindow.setAscending(_:)), to: w, tag: 1))
+        sorts.addItem(item(tr("Descending"), #selector(MainWindow.setAscending(_:)), to: w, tag: 0))
         sort.submenu = sorts
-        _ = top("View", zip(["Tiles", "Squares", "List", "Film Strip"], 0...).map { item($0, #selector(MainWindow.setView(_:)), String($1 + 1), to: w, tag: $1) }
-                + [line(), sort, group, item("Include Subfolders", #selector(MainWindow.setSubfolders(_:)), to: w), line(), item("Larger", #selector(MainWindow.larger(_:)), "+", to: w), item("Smaller", #selector(MainWindow.smaller(_:)), "-", to: w), line(),
-                   item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
-        NSApp.windowsMenu = top("Window", [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:)))])
+        _ = top(tr("View"), zip(["Tiles", "Squares", "List", "Film Strip"].map { tr($0) }, 0...).map { item($0, #selector(MainWindow.setView(_:)), String($1 + 1), to: w, tag: $1) }
+                + [line(), sort, group, item(tr("Include Subfolders"), #selector(MainWindow.setSubfolders(_:)), to: w), line(), item(tr("Larger"), #selector(MainWindow.larger(_:)), "+", to: w), item(tr("Smaller"), #selector(MainWindow.smaller(_:)), "-", to: w), line(),
+                   item(tr("Enter Full Screen"), #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
+        NSApp.windowsMenu = top(tr("Window"), [item(tr("Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m"), item(tr("Zoom"), #selector(NSWindow.performZoom(_:)))])
+        NSApp.helpMenu = top(tr("Help"), [item(tr("Bamboo Pictures Help"), #selector(showHelp(_:)), "?", to: self), item(tr("Keyboard Shortcuts"), #selector(showKeys(_:)), to: self)])
         return bar
     }
 }

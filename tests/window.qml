@@ -141,6 +141,7 @@ TestCase {
         lib.scope = "all"; wait(100)
 
         albums(lib)
+        languages(lib)
 
         // The Trash, and back
         const bin = text => { for (let n = 0; n < 60 && !text(); ++n) wait(50); return text() }, every = lib.total, note = named(app.contentItem, "note")
@@ -205,6 +206,29 @@ TestCase {
         lib.theme = "light"; lib.scope = "albums"; wait(500); shot("albums-light"); lib.theme = "dark"
         lib.starPlace("folder:" + lib.roots[0]); for (const x of [a, smart].concat(made)) lib.deleteAlbum(x)
         lib.scope = "all"; g.forceActiveFocus(); g.keys = false; wait(200); check(lib.cards.length === 0 && lib.count === lib.total, "all is as before")
+    }
+    // Every language fits: no text is cut and none runs into the control beside it.
+    function languages(lib) {
+        const s = app.settings, h = app.help
+        const cut = (item, out) => { for (const c of item.children ?? []) { if (!c.visible || c.objectName === "tile") continue
+            if (c.truncated && !/[\/\\]/.test(c.text)) out.push(c.text)
+            if (c.paintedWidth > 0 && c.wrapMode === Text.NoWrap && c.x >= 0) for (const o of item.children) if (o !== c && o.visible && o.width > 0 && o.x > c.x + c.leftPadding && o.width < item.width - 40 && o.y < c.y + c.height && o.y + o.height > c.y && c.x + c.leftPadding + c.paintedWidth > o.x + 1 && o.objectName !== "frame") out.push(c.text + " | " + Math.round(c.x + c.leftPadding + c.paintedWidth - o.x))
+            cut(c, out) } return out }
+        check(lib.languages.length === 7, "languages: " + lib.languages)
+        lib.scope = "all"; lib.group = "month"; const titles = []
+        for (const l of lib.languages) {
+            lib.language = l; wait(150); s.open()
+            for (const t of [0, 1]) { s.tab = t; wait(200); grabImage(s.contentItem); const bad = cut(s.contentItem, []); check(bad.length === 0, l + " settings " + t + " fit: " + bad); shots.saveWindow(s, "shot-" + l + "-settings" + t + ".png") }
+            s.close()
+            grabImage(app.contentItem); const side = cut(app.sidebar, []).filter(x => !/sample/.test(x)); check(side.length === 0, l + " panel fits: " + side)
+            click(1, Qt.ControlModifier); click(2, Qt.ControlModifier); wait(300); grabImage(app.contentItem); const bar = cut(app.contentItem, []); check(bar.length === 0, l + " selection fits: " + bar); shot(l + "-selected"); lib.clearSelection()
+            for (const b of ["order", "filters"]) { const w = named(app.sidebar, b); mouseClick(w, w.width / 2, w.height / 2); wait(300); grabImage(app.contentItem); const bad = cut(app.Overlay.overlay, []); check(bad.length === 0, l + " " + b + " fits: " + bad); shot(l + "-" + b); mouseClick(app.contentItem, app.width - 20, app.height - 20); wait(250) }
+            h.open(); wait(250); check(h.pages.length === 8 && h.pages.every(p => p.title && p.blocks.length > 3), l + " help has its pages"); titles.push(h.pages[1].title); const bad = cut(h.contentItem, []); check(bad.length === 0, l + " help fits: " + bad); h.go("albums"); wait(150); shots.saveWindow(h, "shot-" + l + "-help.png"); h.close()
+        }
+        check(new Set(titles).size === 7, "the help is in every language: " + titles)
+        lib.language = "cs"; wait(100); check(app.sidebar !== null && h.title === "Nápověda pro Bamboo Pictures", "the language changes at once: " + h.title)
+        lib.language = "en"; lib.group = "none"; wait(100); check(h.title === "Bamboo Pictures Help", "and back")
+        app.requestActivate(); app.gallery.forceActiveFocus(); wait(300); key(Qt.Key_F1); wait(300); check(h.visible, "F1 opens the help"); const f = named(h.contentItem, "helpSearch"); f.text = "smart"; wait(100); check(h.pages.length > 0 && h.pages.length < 5, "its search: " + h.pages.map(p => p.id)); h.close(); app.requestActivate(); app.gallery.forceActiveFocus(); wait(300)
     }
     function pick(text) { // a choice in the menu Sort and group, which stays open
         grabImage(app.contentItem)

@@ -31,11 +31,14 @@ enum Grouping: String, Sendable, CaseIterable {
             while Day(number: first - 7).year == thursday.year { first -= 7 }
             return (thursday.number - first) / 7 + 1
         }
-        var text: String { "\(day) \(Grouping.months[month - 1]) \(year)" }
+        func text(_ w: Words.Dates) -> String { Words.fill(w.day, [String(day), (w.inside ?? w.months)[month - 1], String(year)]) }
+        var text: String { text(Words.shared.dates) }
+        var monthText: String { let w = Words.shared.dates; return Words.fill(w.month, [w.months[month - 1], String(year)]) }
+        /// Words that a search finds: in the language of the app and in English.
+        var searchText: String { let e = "\(iso) \(text(Words.Dates()))"; return Words.shared.language == "en" ? e : "\(e) \(text) \(monthText)" }
         var iso: String { String(format: "%04d-%02d-%02d", year, month, day) }
     }
 
-    static let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
     private static let dayLength = 86_400_000
 
     static func day(_ taken: Int) -> Day { Day(number: Int((Double(taken) / Double(dayLength)).rounded(.down))) }
@@ -59,12 +62,12 @@ enum Grouping: String, Sendable, CaseIterable {
         let d = Self.day(taken)
         switch self {
         case .none: return ""
-        case .hour: return "\(d.text), \(Self.minutes(taken) / 60):00"
+        case .hour: return Words.fill(Words.shared.dates.hour, [d.text, String(Self.minutes(taken) / 60)])
         case .day: return d.text
         case .week:
             let monday = Day(number: d.number - (d.weekday - 1))
-            return "Week \(d.week), \(monday.text) to \(Day(number: monday.number + 6).text)"
-        case .month: return "\(Self.months[d.month - 1]) \(d.year)"
+            return Words.fill(Words.shared.dates.week, [String(d.week), monday.text, Day(number: monday.number + 6).text])
+        case .month: return d.monthText
         case .year: return String(d.year)
         }
     }

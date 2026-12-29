@@ -5,7 +5,7 @@ Pictures stay in their own folders. The app changes nothing in them, except that
 
 Two programs with one design: the Mac version is native, in Swift (folder `mac/`); the one for Linux and Windows is C++ with Qt 6.
 
-Version 0.1 is the viewer. Version 0.2 adds the overview of albums, covers, own order and smart albums. The plan is in [DESIGN.md](DESIGN.md).
+Version 0.1 is the viewer. Version 0.2 adds the overview of albums, covers, own order, smart albums, a help and seven languages. The plan is in [DESIGN.md](DESIGN.md), the help in [docs/help](docs/help/README.md).
 
 ## Build on the Mac
 
@@ -18,7 +18,8 @@ The test of the window is invisible and does not take the keyboard. It writes `r
 
     "Bamboo Pictures Test.app/Contents/MacOS/Bamboo Pictures" --data <new folder> --test <folder for results> <folder with pictures>
 
-`--data <folder>` keeps the library in that folder, also in the normal app.
+`--data <folder>` keeps the library in that folder, also in the normal app. The test app takes `--language de` and then only
+writes pictures of its windows in that language.
 
 ## Build on Linux
 
@@ -35,6 +36,15 @@ In the MSYS2 UCRT64 shell; the packages are listed in the first script.
 
     scripts/build-windows.sh <folder for the build>
     scripts/pack-windows.sh <folder for the build>
+
+## Languages and help
+
+English, Czech, German, French, Polish, Spanish and Italian. All three systems read the same tables, `i18n/<language>.json`,
+where the key is the English text, and the same pages, `docs/help`. The tests of the core on Linux and Windows read the sources
+and fail when a text or a page is missing in a language.
+
+A new language needs its table, its pages in `docs/help/<language>`, `mac/Languages/<language>.strings`, and a line in
+`src/Words.cpp`, `mac/Core/Words.swift` and `mac/build.sh`.
 
 ## Licence
 

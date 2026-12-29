@@ -77,7 +77,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         library.onError = { [weak self] text in
             guard let self else { return }
             let a = NSAlert()
-            a.messageText = "The change could not be saved"
+            a.messageText = tr("The change could not be saved")
             a.informativeText = text
             a.beginSheetModal(for: self.window)
         }
@@ -173,7 +173,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         guard !all.isEmpty else { return }
         board.clearContents()
         board.writeObjects(all.map { $0.url as NSURL })
-        state.say(all.count == 1 ? "Copied" : "\(all.count) pictures copied")
+        state.say(all.count == 1 ? tr("Copied") : trn("%n pictures copied", all.count))
         guard all.count == 1, let p = all.first, p.readable else { return }
         let mine = board.changeCount
         _ = thumbs.load(p, 8192, large: true) { image in
@@ -186,21 +186,20 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         }
     }
     private func tell(_ n: Library.News) {
-        func pictures(_ n: Int, _ one: String, _ more: String) -> String { n == 1 ? one : "\(n) pictures \(more)" }
         switch n {
         case .opened(let i): settings.window.close(); viewer.show(i)
-        case .trashed(let n): state.say(pictures(n, "Moved to Trash", "moved to Trash"), undo: true)
-        case .deleted(let n): state.say(pictures(n, "Deleted", "deleted"))
+        case .trashed(let n): state.say(n == 1 ? tr("Moved to Trash") : trn("%n pictures moved to Trash", n), undo: true)
+        case .deleted(let n): state.say(n == 1 ? tr("Deleted") : trn("%n pictures deleted", n))
         case .restored(let i, let n):
             if viewer.active, let i { viewer.show(i) }
-            state.say(pictures(n, "Brought back from the Trash", "brought back from the Trash"))
+            state.say(n == 1 ? tr("Brought back from the Trash") : trn("%n pictures brought back from the Trash", n))
         case .failed(let text): state.say(text)
         case .cannotTrash(let n, let name):
             let a = NSAlert()
-            a.messageText = n == 1 ? "Delete “\(name)” permanently?" : "Delete \(n) pictures permanently?"
-            a.informativeText = "There is no Trash on that disk. A deleted picture cannot be brought back."
-            a.addButton(withTitle: "Cancel")
-            a.addButton(withTitle: "Delete Permanently").hasDestructiveAction = true
+            a.messageText = n == 1 ? tr("Delete “%1” permanently?", name) : trn("Delete %n pictures permanently?", n)
+            a.informativeText = tr("There is no Trash on that disk. A deleted picture cannot be brought back.")
+            a.addButton(withTitle: tr("Cancel"))
+            a.addButton(withTitle: tr("Delete Permanently")).hasDestructiveAction = true
             a.beginSheetModal(for: window) { [weak self] r in if r == .alertSecondButtonReturn { self?.library.deleteForever() } }
         }
     }
@@ -212,34 +211,34 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         let open = viewer.active, many = !open && library.isSelected(index) && library.selection.count > 1, target: Int? = many ? nil : index
         let m = NSMenu()
         func add(_ title: String, _ to: NSMenu? = nil, _ run: @escaping @MainActor () -> Void) { (to ?? m).addItem(ActionItem(title, run)) }
-        if !open { add("Open") { [weak self] in self?.openPicture(index) } }
+        if !open { add(tr("Open")) { [weak self] in self?.openPicture(index) } }
         if library.scope != "opened" {      // what is not in the library has no stars and albums
-        add("Add or Remove Star") { [weak self] in self?.library.star(target) }
-        let item = NSMenuItem(title: "Add to Album", action: nil, keyEquivalent: ""), albums = NSMenu()
+        add(tr("Add or Remove Star")) { [weak self] in self?.library.star(target) }
+        let item = NSMenuItem(title: tr("Add to Album"), action: nil, keyEquivalent: ""), albums = NSMenu()
         let targets = library.albumTree.filter { !$0.smart }
         for a in targets {
             add(a.name, albums) { [weak self] in if let self { AlbumMenu.add(self.library, self.state, a.album, target) } }
             albums.items.last!.indentationLevel = a.depth
         }
         if !targets.isEmpty { albums.addItem(.separator()) }
-        add("New Album…", albums) { [weak self] in if let self { AlbumMenu.create(self.library, self.state, target) } }
+        add(tr("New Album…"), albums) { [weak self] in if let self { AlbumMenu.create(self.library, self.state, target) } }
         item.submenu = albums
         m.addItem(item)
-        if library.scopeAlbum != 0 { add("Use as Album Cover") { [weak self] in if let self { self.library.setCover(self.library.scopeAlbum, index); self.state.say("This is the cover of \(self.library.albumName(self.library.scopeAlbum)) now") } } }
-        if library.album(library.scopeAlbum)?.rule == nil, library.scopeAlbum != 0 { add("Remove from This Album") { [weak self] in if let self { self.library.removeFromAlbum(self.library.scopeAlbum, target) } } }
+        if library.scopeAlbum != 0 { add(tr("Use as Album Cover")) { [weak self] in if let self { self.library.setCover(self.library.scopeAlbum, index); self.state.say(tr("This is the cover of %1 now", self.library.albumName(self.library.scopeAlbum))) } } }
+        if library.album(library.scopeAlbum)?.rule == nil, library.scopeAlbum != 0 { add(tr("Remove from This Album")) { [weak self] in if let self { self.library.removeFromAlbum(self.library.scopeAlbum, target) } } }
         }
         m.addItem(.separator())
-        add("Show in Finder") { [weak self] in if let p = self?.library.picture(index) { NSWorkspace.shared.activateFileViewerSelecting([p.url]) } }
-        add("Copy") { [weak self] in self?.copy(target) }
-        add("Copy Path") { [weak self] in if let p = self?.library.picture(index) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.path, forType: .string) } }
+        add(tr("Show in Finder")) { [weak self] in if let p = self?.library.picture(index) { NSWorkspace.shared.activateFileViewerSelecting([p.url]) } }
+        add(tr("Copy")) { [weak self] in self?.copy(target) }
+        add(tr("Copy Path")) { [weak self] in if let p = self?.library.picture(index) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.path, forType: .string) } }
         if open {
             m.addItem(.separator())
-            add(library.settings.pictureSize == "actual" ? "Fit in the Window" : "Actual Size") { [weak self] in self?.viewer.toggleActual() }
-            add(viewer.model.details ? "Hide Details" : "Show Details") { [weak self] in self?.viewer.toggleDetails() }
-            add(library.settings.viewerFilm ? "Hide Film Strip" : "Show Film Strip") { [weak self] in self?.viewer.toggleFilm() }
+            add(library.settings.pictureSize == "actual" ? tr("Fit in the Window") : tr("Actual Size")) { [weak self] in self?.viewer.toggleActual() }
+            add(viewer.model.details ? tr("Hide Details") : tr("Show Details")) { [weak self] in self?.viewer.toggleDetails() }
+            add(library.settings.viewerFilm ? tr("Hide Film Strip") : tr("Show Film Strip")) { [weak self] in self?.viewer.toggleFilm() }
         }
         m.addItem(.separator())
-        add("Move to Trash") { [weak self] in self?.trash(target) }
+        add(tr("Move to Trash")) { [weak self] in self?.trash(target) }
         return m
     }
 
@@ -251,21 +250,21 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         }
         return m
     }
-    func added(_ count: Int, to album: Int) { state.say(count == 1 ? "Added to \(library.albumName(album))" : "\(count) pictures added to \(library.albumName(album))") }
+    func added(_ count: Int, to album: Int) { state.say(count == 1 ? tr("Added to %1", library.albumName(album)) : trn("%n pictures added to %1", count, library.albumName(album))) }
 
     @objc func addFolder(_ sender: Any?) {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = true
-        p.message = "Choose folders with pictures. The pictures stay where they are."
-        p.prompt = "Add"
+        p.message = tr("Choose folders with pictures. The pictures stay where they are.")
+        p.prompt = tr("Add")
         p.beginSheetModal(for: settings.window.isKeyWindow ? settings.window : window) { [weak self] r in if r == .OK { p.urls.forEach { self?.library.addFolder($0) } } }
     }
     func askDelete(_ row: TreeRow) {
         let a = NSAlert(), inside = library.albumsInside(row.album)
-        a.messageText = "Delete the album “\(row.name)”?"
-        a.informativeText = (inside > 0 ? "Albums inside it go too: \(inside). " : "") + "The pictures stay where they are."
-        a.addButton(withTitle: "Delete Album").hasDestructiveAction = true
-        a.addButton(withTitle: "Cancel")
+        a.messageText = tr("Delete the album “%1”?", row.name)
+        a.informativeText = (inside > 0 ? tr("Albums inside it go too: %1.", String(inside)) + " " : "") + tr("The pictures stay where they are.")
+        a.addButton(withTitle: tr("Delete Album")).hasDestructiveAction = true
+        a.addButton(withTitle: tr("Cancel"))
         a.beginSheetModal(for: window) { [weak self] r in if r == .alertFirstButtonReturn { self?.library.deleteAlbum(row.album) } }
     }
     @objc func newAlbum(_ s: Any?) { window.makeKeyAndOrderFront(nil); viewer.close(); state.newAlbum() }

@@ -77,7 +77,7 @@ final class Tile {
         if bad && unreadable == nil { unreadable = Self.text(12, .regular, .end); unreadable!.alignmentMode = .center; layer.addSublayer(unreadable!) }
         if let u = unreadable {
             u.isHidden = !bad
-            u.string = "Cannot be read"
+            u.string = tr("Cannot be read")
             u.foregroundColor = NSColor.secondaryLabelColor.cgColor
             u.contentsScale = look.scale
             u.frame = CGRect(x: 8, y: bounds.midY - 8, width: max(0, bounds.width - 16), height: 17)

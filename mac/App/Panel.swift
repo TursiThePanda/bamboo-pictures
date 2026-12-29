@@ -74,7 +74,7 @@ final class WindowState: ObservableObject {
         case .selection: library.addToAlbum(id); library.clearSelection()
         case .picture(let p): if let i = library.index(of: p) { library.addToAlbum(id, i) } else { return }
         }
-        say("Added to \(library.albumName(id))")
+        say(tr("Added to %1", library.albumName(id)))
     }
 }
 
@@ -83,21 +83,21 @@ final class WindowState: ObservableObject {
 enum PlaceMenu {
     struct Item { let title: String; let run: @MainActor () -> Void }
     static func items(_ key: String, _ library: Library, _ state: WindowState) -> [Item?] {
-        let star = Item(title: library.isStarred(key) ? "Remove Star" : "Add Star") { library.starPlace(key) }
-        let start = library.settings.start == key ? Item(title: "Do Not Show After Start") { library.setStart("all") } : Item(title: "Show After Start") { library.setStart(key) }
+        let star = Item(title: library.isStarred(key) ? tr("Remove Star") : tr("Add Star")) { library.starPlace(key) }
+        let start = library.settings.start == key ? Item(title: tr("Do Not Show After Start")) { library.setStart("all") } : Item(title: tr("Show After Start")) { library.setStart(key) }
         if key.hasPrefix("folder:") {
             let path = String(key.dropFirst(7))
             var out: [Item?] = [star, start, nil]
-            if !library.settings.autoLook { out.append(Item(title: "Look for New Pictures") { library.rescan() }) }
-            out.append(Item(title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) })
-            if library.roots.contains(path) { out += [nil, Item(title: "Remove from Library") { library.removeFolder(path) }] }
+            if !library.settings.autoLook { out.append(Item(title: tr("Look for New Pictures")) { library.rescan() }) }
+            out.append(Item(title: tr("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) })
+            if library.roots.contains(path) { out += [nil, Item(title: tr("Remove from Library")) { library.removeFolder(path) }] }
             return out
         }
         guard let id = Int(key.dropFirst(6)), let a = library.album(id) else { return [] }
-        let first = a.rule == nil ? Item(title: "New Album Inside…") { state.newAlbum(in: id) } : Item(title: "Change Search…") { state.editRule(id, library) }
-        var out: [Item?] = [first, Item(title: "Rename…") { state.albumsOpen = true; library.unfold(id); state.naming = .init(parent: -1, rename: id, text: a.name) }, nil, star, start]
-        if a.cover != 0 { out.append(Item(title: "Choose Cover Automatically") { library.setCover(id, nil) }) }
-        out += [nil, Item(title: "Delete Album…") { if let r = library.albumTree.first(where: { $0.album == id }) { state.askDelete(r) } }]
+        let first = a.rule == nil ? Item(title: tr("New Album Inside…")) { state.newAlbum(in: id) } : Item(title: tr("Change Search…")) { state.editRule(id, library) }
+        var out: [Item?] = [first, Item(title: tr("Rename…")) { state.albumsOpen = true; library.unfold(id); state.naming = .init(parent: -1, rename: id, text: a.name) }, nil, star, start]
+        if a.cover != 0 { out.append(Item(title: tr("Choose Cover Automatically")) { library.setCover(id, nil) }) }
+        out += [nil, Item(title: tr("Delete Album…")) { if let r = library.albumTree.first(where: { $0.album == id }) { state.askDelete(r) } }]
         return out
     }
 }
@@ -116,20 +116,20 @@ struct AlbumMenu: View {
     let target: () -> Int?
     @EnvironmentObject private var state: WindowState
     var body: some View {
-        Menu("Add to Album") {
+        Menu(tr("Add to Album")) {
             let targets = library.albumTree.filter { !$0.smart }     // a smart album fills itself
             ForEach(targets) { a in
                 Button(String(repeating: "    ", count: a.depth) + a.name) { AlbumMenu.add(library, state, a.album, target()) }
             }
             if !targets.isEmpty { Divider() }
-            Button("New Album…") { AlbumMenu.create(library, state, target()) }
+            Button(tr("New Album…")) { AlbumMenu.create(library, state, target()) }
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).font(.system(size: 13, weight: .medium)).fixedSize()
     }
     static func add(_ library: Library, _ state: WindowState, _ album: Int, _ target: Int?) {
         library.addToAlbum(album, target)
         if target == nil { library.clearSelection() }
-        state.say("Added to \(library.albumName(album))")
+        state.say(tr("Added to %1", library.albumName(album)))
     }
     static func create(_ library: Library, _ state: WindowState, _ target: Int?) {
         state.newAlbum(for: target.flatMap { library.picture($0) }.map { .picture(id: $0.id) } ?? .selection)
@@ -144,27 +144,27 @@ struct OrderMenu: View {
     @ObservedObject var library: Library
     var body: some View {
         Menu {
-            Picker("Sort By", selection: Binding(get: { library.inOwnOrder ? nil : library.sorting }, set: { if let s = $0 { library.setSort(s) } else { library.setOwnOrder(true) } })) {
-                if library.scopeAlbum != 0 { Text("Own Order of This Album").tag(Sorting?.none) }
+            Picker(tr("Sort By"), selection: Binding(get: { library.inOwnOrder ? nil : library.sorting }, set: { if let s = $0 { library.setSort(s) } else { library.setOwnOrder(true) } })) {
+                if library.scopeAlbum != 0 { Text(tr("Own Order of This Album")).tag(Sorting?.none) }
                 ForEach(Sorting.allCases, id: \.self) { Text($0.title).tag(Sorting?.some($0)) }
             }
             .pickerStyle(.inline)
-            Picker("Order", selection: Binding(get: { library.settings.ascending }, set: { library.setAscending($0) })) {
-                Text("Ascending").tag(true)
-                Text("Descending").tag(false)
+            Picker(tr("Order"), selection: Binding(get: { library.settings.ascending }, set: { library.setAscending($0) })) {
+                Text(tr("Ascending")).tag(true)
+                Text(tr("Descending")).tag(false)
             }
             .pickerStyle(.inline).labelsHidden().disabled(library.inOwnOrder)
             Divider()
-            Picker("Group By", selection: Binding(get: { library.group }, set: { library.setGroup($0) })) {
-                ForEach(Grouping.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            Picker(tr("Group By"), selection: Binding(get: { library.group }, set: { library.setGroup($0) })) {
+                ForEach(Grouping.allCases, id: \.self) { Text(tr($0.rawValue)).tag($0) }
             }
             .pickerStyle(.menu).disabled(library.inOwnOrder)
             Divider()
-            Toggle("Include Subfolders", isOn: Binding(get: { library.settings.subfolders }, set: { library.setSubfolders($0) }))
+            Toggle(tr("Include Subfolders"), isOn: Binding(get: { library.settings.subfolders }, set: { library.setSubfolders($0) }))
         } label: { Image(systemName: "arrow.up.arrow.down").frame(width: 28, height: 24).contentShape(Rectangle()) }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .background(RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.07)))
-        .help("Sort and Group").accessibilityLabel("Sort and Group")
+        .help(tr("Sort and Group")).accessibilityLabel(tr("Sort and Group"))
     }
 }
 
@@ -179,50 +179,50 @@ struct FilterForm: View {
     var body: some View {
         let wrong = library.limits.wrong
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 9) {
-            range("Taken", $library.filter.from, $library.filter.to, "", wrong.contains("from"), wrong.contains("to"))
+            range(tr("Taken"), $library.filter.from, $library.filter.to, "", wrong.contains("from"), wrong.contains("to"))
             GridRow {
                 Color.clear.frame(width: 1, height: 1)
-                Text("2024, 2024-07 or 2024-07-15").font(.system(size: 11)).foregroundStyle(wrong.contains("from") || wrong.contains("to") ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                Text(tr("2024, 2024-07 or 2024-07-15")).font(.system(size: 11)).foregroundStyle(wrong.contains("from") || wrong.contains("to") ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
             }
-            range("File size", $library.filter.minSize, $library.filter.maxSize, "MB", wrong.contains("minSize"), wrong.contains("maxSize"))
-            range("Resolution", $library.filter.minMp, $library.filter.maxMp, "MP", wrong.contains("minMp"), wrong.contains("maxMp"))
-            pick("Kind", $library.filter.kind, kinds) { $0.uppercased() }
-            pick("Camera", $library.filter.camera, cameras) { $0 }
-            pick("Shape", $library.filter.shape, ["landscape", "portrait", "square"]) { $0.capitalized }
+            range(tr("File size"), $library.filter.minSize, $library.filter.maxSize, tr("MB"), wrong.contains("minSize"), wrong.contains("maxSize"))
+            range(tr("Resolution"), $library.filter.minMp, $library.filter.maxMp, tr("MP"), wrong.contains("minMp"), wrong.contains("maxMp"))
+            pick(tr("Kind"), $library.filter.kind, kinds) { $0.uppercased() }
+            pick(tr("Camera"), $library.filter.camera, cameras) { $0 }
+            pick(tr("Shape"), $library.filter.shape, ["landscape", "portrait", "square"]) { tr($0) }
             GridRow {
-                Text("Starred only").foregroundStyle(.secondary)
-                Toggle("Starred only", isOn: $library.filter.starred).toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                Text(tr("Starred only")).foregroundStyle(.secondary)
+                Toggle(tr("Starred only"), isOn: $library.filter.starred).toggleStyle(.switch).controlSize(.mini).labelsHidden()
             }
             Divider()
             HStack {
-                Text(library.count == 1 ? "1 picture" : "\(library.count) pictures").foregroundStyle(.secondary).monospacedDigit()
+                Text(trn("%n pictures", library.count)).foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
-                Button("Clear Filters") { library.filter = Filter() }.disabled(library.filter == Filter())
+                Button(tr("Clear Filters")) { library.filter = Filter() }.disabled(library.filter == Filter())
             }
             .gridCellColumns(2)
             VStack(alignment: .leading, spacing: 5) {
-                Button { state.saveSearch(library) } label: { Text(state.editing != 0 ? "Save in “\(library.albumName(state.editing))”" : "Save as Smart Album…").lineLimit(1).frame(maxWidth: .infinity) }
+                Button { state.saveSearch(library) } label: { Text(state.editing != 0 ? tr("Save in “%1”", library.albumName(state.editing)) : tr("Save as Smart Album…")).lineLimit(1).frame(maxWidth: .infinity) }
                     .disabled(!library.canSaveRule)
                 Text(hint).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .gridCellColumns(2)
         }
-        .font(.system(size: 13)).padding(16).frame(width: 330).presentationBackground(.thickMaterial)
+        .font(.system(size: 13)).padding(16).frame(width: 390).presentationBackground(.thickMaterial)
         .onAppear { kinds = library.present(\.kind); cameras = library.present(\.camera) }
     }
     private var hint: String {
         let place = library.currentRule.within
-        let name = place == "all" ? "" : place == "starred" ? "Starred" : library.scopeAlbum != 0 ? library.albumName(library.scopeAlbum) : (String(place.dropFirst(7)) as NSString).lastPathComponent
-        return "The album fills itself with what fits these filters and the searched words\(name.isEmpty ? "" : ", only from “\(name)”")."
+        let name = place == "all" ? "" : place == "starred" ? tr("Starred") : library.scopeAlbum != 0 ? library.albumName(library.scopeAlbum) : (String(place.dropFirst(7)) as NSString).lastPathComponent
+        return name.isEmpty ? tr("The album fills itself with what fits these filters and the searched words.") : tr("The album fills itself with what fits these filters and the searched words, only from “%1”.", name)
     }
     private func range(_ name: String, _ low: Binding<String>, _ high: Binding<String>, _ unit: String, _ lowWrong: Bool, _ highWrong: Bool) -> some View {
         GridRow {
             Text(name).foregroundStyle(.secondary)
             HStack(spacing: 6) {
-                field("from", name + " from", low, lowWrong)
+                field(tr("from"), name + " " + tr("from"), low, lowWrong)
                 Text("–").foregroundStyle(.secondary).frame(width: 8)
-                field("to", name + " to", high, highWrong)
-                Text(unit).foregroundStyle(.secondary).frame(width: 24, alignment: .leading)
+                field(tr("to"), name + " " + tr("to"), high, highWrong)
+                Text(unit).foregroundStyle(.secondary).frame(width: 30, alignment: .leading)
             }
         }
     }
@@ -233,7 +233,7 @@ struct FilterForm: View {
         GridRow {
             Text(name).foregroundStyle(.secondary)
             Picker(name, selection: value) {
-                Text("Any").tag("")
+                Text(tr("Any")).tag("")
                 Divider()
                 ForEach(all, id: \.self) { Text(verbatim: show($0)).tag($0) }
             }
@@ -252,34 +252,34 @@ struct Panel: View {
             VStack(spacing: 9) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search", text: $library.search).textFieldStyle(.plain).focused($searching)
+                    TextField(tr("Search"), text: $library.search).textFieldStyle(.plain).focused($searching)
                         .onExitCommand { library.search = ""; searching = false }
                     if !library.search.isEmpty {
-                        Button { library.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).help("Clear Search").accessibilityLabel("Clear Search")
+                        Button { library.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).help(tr("Clear Search")).accessibilityLabel(tr("Clear Search"))
                     }
                     Button { state.filtering.toggle() } label: {
                         Image(systemName: library.limits.active > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                             .foregroundStyle(library.limits.active > 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).help("Filters").accessibilityLabel("Filters")
+                    .buttonStyle(.plain).help(tr("Filters")).accessibilityLabel(tr("Filters"))
                     .popover(isPresented: $state.filtering, arrowEdge: .bottom) { FilterForm(library: library, state: state) }
                 }
                 .padding(.horizontal, 9).frame(height: 30).background(RoundedRectangle(cornerRadius: 9).fill(.primary.opacity(0.07)))
                 // A filter that was forgotten would look like lost pictures.
                 if library.limits.active > 0 {
                     HStack {
-                        Text(library.limits.active == 1 ? "1 filter is on" : "\(library.limits.active) filters are on").font(.system(size: 12))
+                        Text(trn("%n filters are on", library.limits.active)).font(.system(size: 12))
                         Spacer()
-                        Button { library.filter = Filter(); state.editing = 0 } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).help("Clear Filters").accessibilityLabel("Clear Filters")
+                        Button { library.filter = Filter(); state.editing = 0 } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).help(tr("Clear Filters")).accessibilityLabel(tr("Clear Filters"))
                     }
                     .padding(.horizontal, 9)
                 }
                 HStack(spacing: 6) {
-                    Picker("View", selection: Binding(get: { library.mode }, set: { library.setMode($0) })) {
-                        Image(systemName: "rectangle.3.group").help("Tiles").accessibilityLabel("Tiles").tag(TileLayout.Mode.tiles)
-                        Image(systemName: "square.grid.2x2").help("Squares").accessibilityLabel("Squares").tag(TileLayout.Mode.squares)
-                        Image(systemName: "list.bullet").help("List").accessibilityLabel("List").tag(TileLayout.Mode.list)
-                        Image(systemName: "film").help("Film Strip").accessibilityLabel("Film Strip").tag(TileLayout.Mode.film)
+                    Picker(tr("View"), selection: Binding(get: { library.mode }, set: { library.setMode($0) })) {
+                        Image(systemName: "rectangle.3.group").help(tr("Tiles")).accessibilityLabel(tr("Tiles")).tag(TileLayout.Mode.tiles)
+                        Image(systemName: "square.grid.2x2").help(tr("Squares")).accessibilityLabel(tr("Squares")).tag(TileLayout.Mode.squares)
+                        Image(systemName: "list.bullet").help(tr("List")).accessibilityLabel(tr("List")).tag(TileLayout.Mode.list)
+                        Image(systemName: "film").help(tr("Film Strip")).accessibilityLabel(tr("Film Strip")).tag(TileLayout.Mode.film)
                     }
                     .pickerStyle(.segmented).buttonSizing(.flexible).labelsHidden()
                     OrderMenu(library: library)
@@ -287,12 +287,12 @@ struct Panel: View {
             }
             .padding(.horizontal, 12)
             List(selection: Binding(get: { library.scope }, set: { if let s = $0 { library.scope = s } })) {
-                row("All Pictures", "photo.on.rectangle", library.total).tag("all")
-                row("Starred", "star", library.starredCount).tag("starred")
+                row(tr("All Pictures"), "photo.on.rectangle", library.total).tag("all")
+                row(tr("Starred"), "star", library.starredCount).tag("starred")
                 if !library.guest.isEmpty {
                     HStack(spacing: 6) {
                         row(FileManager.default.displayName(atPath: library.guest), "folder", library.guestCount)
-                        Button { library.keepGuest() } label: { Image(systemName: "plus").frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help("Add This Folder to the Library").accessibilityLabel("Add This Folder to the Library")
+                        Button { library.keepGuest() } label: { Image(systemName: "plus").frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help(tr("Add This Folder to the Library")).accessibilityLabel(tr("Add This Folder to the Library"))
                     }
                     .help(library.guest).tag("opened")
                 }
@@ -305,7 +305,7 @@ struct Panel: View {
                                     let ids = PictureDrag.shared.ids
                                     guard !a.smart, !ids.isEmpty else { return false }
                                     library.addToAlbum(a.album, ids: ids)
-                                    state.say(ids.count == 1 ? "Added to \(a.name)" : "\(ids.count) pictures added to \(a.name)")
+                                    state.say(ids.count == 1 ? tr("Added to %1", a.name) : trn("%n pictures added to %1", ids.count, a.name))
                                     return true
                                 }
                         }
@@ -313,19 +313,19 @@ struct Panel: View {
                     }
                     if state.naming?.rename == 0 && state.naming?.parent == 0 { NameField(state: state, library: library, depth: 0) }
                     }
-                } header: { header("Albums", "New Album", $state.albumsOpen, go: "albums") { state.newAlbum() } }
+                } header: { header(tr("Albums"), tr("New Album"), $state.albumsOpen, go: "albums") { state.newAlbum() } }
                 Section {
                     if state.foldersOpen {
                     ForEach(library.folderRows) { f in
                         tree(f, "folder").help(f.path).contextMenu { PlaceItems(key: f.key, library: library, state: state) }
                     }
                     }
-                } header: { header("Folders", "Add Folder", $state.foldersOpen) { state.addFolder() } }
+                } header: { header(tr("Folders"), tr("Add Folder"), $state.foldersOpen) { state.addFolder() } }
             }
             .listStyle(.sidebar).scrollContentBackground(.hidden)
             VStack(alignment: .leading, spacing: 6) {
-                if library.scanning && library.scanned > 0 { Text("Reading pictures: \(library.scanned)").font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit() }
-                Button { state.openSettings() } label: { Label("Settings", systemImage: "gearshape").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                if library.scanning && library.scanned > 0 { Text(tr("Reading pictures: %1", String(library.scanned))).font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit() }
+                Button { state.openSettings() } label: { Label(tr("Settings"), systemImage: "gearshape").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
             }
             .padding(.horizontal, 18).padding(.bottom, 14)
@@ -342,7 +342,7 @@ struct Panel: View {
     private func tree(_ r: TreeRow, _ symbol: String) -> some View {
         HStack(spacing: 2) {
             Button { library.flip(r.key) } label: { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(r.open ? 90 : 0)).frame(width: 12, height: 18).contentShape(Rectangle()) }
-                .buttonStyle(.plain).foregroundStyle(.secondary).opacity(r.kids ? 1 : 0).disabled(!r.kids).accessibilityHidden(!r.kids).accessibilityLabel(r.open ? "Close" : "Open")
+                .buttonStyle(.plain).foregroundStyle(.secondary).opacity(r.kids ? 1 : 0).disabled(!r.kids).accessibilityHidden(!r.kids).accessibilityLabel(r.open ? tr("Close") : tr("Open"))
             row(r.name, symbol, r.count)
         }
         .padding(.leading, Double(r.depth) * 14 - 6).tag(r.key)
@@ -353,12 +353,12 @@ struct Panel: View {
         HStack(spacing: 4) {
             if let go {
                 Button { library.scope = go } label: { HStack { Text(name); Spacer() }.frame(height: 18).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).help("Show All Albums").accessibilityLabel("Show All Albums").accessibilityAddTraits(library.scope == go ? .isSelected : [])
+                    .buttonStyle(.plain).help(tr("Show All Albums")).accessibilityLabel(tr("Show All Albums")).accessibilityAddTraits(library.scope == go ? .isSelected : [])
             }
             Button { withAnimation(.easeOut(duration: 0.15)) { open.wrappedValue.toggle() } } label: {
                 HStack { if go == nil { Text(name); Spacer() }; Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open.wrappedValue ? 90 : 0)).frame(width: 18, height: 18) }.contentShape(Rectangle())
             }
-            .buttonStyle(.plain).accessibilityLabel(name).accessibilityValue(open.wrappedValue ? "Open" : "Closed")
+            .buttonStyle(.plain).accessibilityLabel(name).accessibilityValue(open.wrappedValue ? tr("Unfolded") : tr("Folded"))
             Button { open.wrappedValue = true; add() } label: { Image(systemName: "plus").frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help(help).accessibilityLabel(help)
         }
         .foregroundStyle(go != nil && library.scope == go ? .primary : .secondary)
@@ -373,7 +373,7 @@ struct NameField: View {
     let library: Library, depth: Int
     @FocusState private var focused: Bool
     var body: some View {
-        TextField("Album name", text: Binding(get: { state.naming?.text ?? "" }, set: { state.naming?.text = $0 }))
+        TextField(tr("Album name"), text: Binding(get: { state.naming?.text ?? "" }, set: { state.naming?.text = $0 }))
             .textFieldStyle(.roundedBorder).focused($focused).padding(.leading, Double(depth) * 14 + 8)
             .onSubmit { state.endNaming(true, library) }
             .onExitCommand { state.endNaming(false, library) }
@@ -387,14 +387,14 @@ struct SelectionBar: View {
     @EnvironmentObject private var state: WindowState
     var body: some View {
         HStack(spacing: 10) {
-            Text("\(library.selection.count) selected").font(.system(size: 13, weight: .semibold)).monospacedDigit().padding(.leading, 12)
+            Text(tr("%1 selected", String(library.selection.count))).font(.system(size: 13, weight: .semibold)).monospacedDigit().padding(.leading, 12)
             if library.scope != "opened" {
-                RoundButton(symbol: "star", help: "Add or Remove Star") { library.star() }
+                RoundButton(symbol: "star", help: tr("Add or Remove Star")) { library.star() }
                 AlbumMenu(library: library, target: { nil })
             }
-            if library.scopeAlbum != 0, library.album(library.scopeAlbum)?.rule == nil { Button("Remove from Album") { library.removeFromAlbum(library.scopeAlbum) }.buttonStyle(.plain).font(.system(size: 13, weight: .medium)) }
-            RoundButton(symbol: "trash", help: "Move to Trash") { state.trash() }
-            RoundButton(symbol: "xmark", help: "Clear Selection") { library.clearSelection() }
+            if library.scopeAlbum != 0, library.album(library.scopeAlbum)?.rule == nil { Button(tr("Remove from Album")) { library.removeFromAlbum(library.scopeAlbum) }.buttonStyle(.plain).font(.system(size: 13, weight: .medium)) }
+            RoundButton(symbol: "trash", help: tr("Move to Trash")) { state.trash() }
+            RoundButton(symbol: "xmark", help: tr("Clear Selection")) { library.clearSelection() }
         }
         .padding(5).fixedSize()
         .glassEffect(.regular, in: Capsule())
@@ -407,7 +407,7 @@ struct NoteView: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(verbatim: state.note.isEmpty ? last : state.note).font(.system(size: 13))
-            if state.noteUndo { Button("Undo") { state.note = ""; state.undo() }.buttonStyle(.plain).font(.system(size: 13, weight: .semibold)).foregroundStyle(.tint) }
+            if state.noteUndo { Button(tr("Undo")) { state.note = ""; state.undo() }.buttonStyle(.plain).font(.system(size: 13, weight: .semibold)).foregroundStyle(.tint) }
         }
         .padding(.horizontal, 16).frame(height: 36).fixedSize()
             .glassEffect(.regular, in: Capsule()).opacity(state.note.isEmpty ? 0 : 1).animation(.easeOut(duration: 0.15), value: state.note.isEmpty)
@@ -423,24 +423,24 @@ struct EmptyNote: View {
         VStack(spacing: 10) {
             Text(title).font(.system(size: 16, weight: .semibold))
             if !text.isEmpty { Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center) }
-            if library.scope == "albums" && library.search.isEmpty && !library.roots.isEmpty { Button("New Album…") { state.newAlbum() } }
-            if library.problem.isEmpty && library.roots.isEmpty { Button("Add Folder…") { state.addFolder() }.buttonStyle(.borderedProminent).controlSize(.large) }
+            if library.scope == "albums" && library.search.isEmpty && !library.roots.isEmpty { Button(tr("New Album…")) { state.newAlbum() } }
+            if library.problem.isEmpty && library.roots.isEmpty { Button(tr("Add Folder…")) { state.addFolder() }.buttonStyle(.borderedProminent).controlSize(.large) }
         }
         .font(.system(size: 13)).frame(width: 400)
     }
     private var title: String {
-        if !library.problem.isEmpty { return "The library cannot be opened" }
-        if library.roots.isEmpty { return "Add a folder with pictures" }
-        if library.scanning && library.total == 0 { return "Reading pictures…" }
-        if library.scope == "albums" { return library.search.isEmpty ? "No albums yet" : "No album has that name" }
-        return library.search.isEmpty && library.limits.active == 0 ? "No pictures here" : "Nothing found"
+        if !library.problem.isEmpty { return tr("The library cannot be opened") }
+        if library.roots.isEmpty { return tr("Add a folder with pictures") }
+        if library.scanning && library.total == 0 { return tr("Reading pictures…") }
+        if library.scope == "albums" { return library.search.isEmpty ? tr("No albums yet") : tr("No album has that name") }
+        return library.search.isEmpty && library.limits.active == 0 ? tr("No pictures here") : tr("Nothing found")
     }
     private var text: String {
         if !library.problem.isEmpty { return library.problem }
-        if library.roots.isEmpty { return "Pictures stay where they are. Bamboo Pictures only remembers them." }
+        if library.roots.isEmpty { return tr("Pictures stay where they are. Bamboo Pictures only remembers them.") }
         if library.scope == "albums" { return "" }
-        if library.limits.active > 0 { return "Filters are on. They are in the search field." }
-        if library.search.isEmpty && library.scope.hasPrefix("folder:") && !library.settings.subfolders { return "Pictures in its subfolders are left out. Include Subfolders is in the menu Sort and Group." }
-        return library.search.isEmpty && library.album(library.scopeAlbum)?.rule != nil ? "Nothing in the library fits the search of this album." : library.search.isEmpty && library.scopeAlbum != 0 ? "Select pictures and choose Add to Album." : ""
+        if library.limits.active > 0 { return tr("Filters are on. They are in the search field.") }
+        if library.search.isEmpty && library.scope.hasPrefix("folder:") && !library.settings.subfolders { return tr("Pictures in its subfolders are left out. Include Subfolders is in the menu Sort and Group.") }
+        return library.search.isEmpty && library.album(library.scopeAlbum)?.rule != nil ? tr("Nothing in the library fits the search of this album.") : library.search.isEmpty && library.scopeAlbum != 0 ? tr("Select pictures and choose Add to Album.") : ""
     }
 }

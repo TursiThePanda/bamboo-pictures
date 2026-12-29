@@ -1,0 +1,26 @@
+# Začínáme
+
+Klikněte na plus vedle **Složky** v levém panelu a vyberte složku s obrázky. Může být v tomto počítači, na USB disku nebo na síťovém disku. Načtou se i všechny její podsložky.
+
+Aplikace si jen pamatuje, kde obrázky jsou. Nekopíruje je, nepřesouvá ani nemění.
+
+## Levý panel
+
+- **Všechny obrázky** obsahují vše ze všech složek.
+- **S hvězdičkou** je to, čemu jste dali hvězdičku.
+- **Alba** jsou vaše vlastní sbírky. Kliknutím na slovo Alba je zobrazíte všechna.
+- **Složky** jsou ty, které jste přidali. Šipka ukáže složky uvnitř.
+
+Kliknutím pravým tlačítkem na album nebo složku otevřete nabídku.
+
+## Nové obrázky
+
+Nové obrázky v přidaných složkách se objeví samy. Síťové složky se čtou každých pět minut. V Nastavení > Složky to můžete vypnout a hledat nové obrázky ručně.
+
+## Co se zobrazí po spuštění
+
+Nastavení > Zobrazení > Po spuštění zobrazit: všechny obrázky, poslední místo, alba, obrázky s hvězdičkou nebo jedno album či složku.
+
+## Jazyk
+
+Nastavení > Zobrazení > Jazyk. Volba Systém použije jazyk počítače.

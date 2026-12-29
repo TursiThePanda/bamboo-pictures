@@ -1,0 +1,41 @@
+# Raccourcis clavier
+
+## Images
+
+- Flèches : passer d’une image ou d’un album à l’autre
+- Entrée : ouvrir
+- Espace : sélectionner
+- Maj et flèches : étendre la sélection
+- S : ajouter ou retirer l’étoile
+- Début, Fin, Page précédente, Page suivante : parcourir la page
+- Suppr : mettre à la corbeille (sur le Mac aussi ⌘⌫)
+- Échap : annuler la sélection
+
+## Une image ouverte
+
+- ← → : précédente et suivante ; Espace passe aussi à la suivante
+- + et − : agrandir et réduire
+- 0 : toute l’image
+- 1 : taille réelle
+- I : détails
+- F : pellicule
+- S : étoile
+- Échap : retour
+
+## Partout
+
+- Ctrl+F : rechercher
+- Ctrl+A : tout sélectionner
+- Ctrl+C : copier
+- Ctrl+Z : annuler
+- Ctrl+, : réglages
+- F1 : cette aide (sur le Mac ⌘?)
+
+## Sur le Mac seulement
+
+- ⌘O : ajouter un dossier
+- ⌘N : nouvel album
+- ⌘R : rechercher de nouvelles images
+- ⌘1 à ⌘4 : vignettes, carrés, liste, pellicule
+- ⌘+ et ⌘− : vignettes plus grandes et plus petites
+- ⌃⌘F : plein écran

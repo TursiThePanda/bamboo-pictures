@@ -383,6 +383,20 @@ Agreed with David on 2026-12-28 and 2026-12-29. Built on the Mac first, then on 
 - `library.sqlite` has new columns in `albums` (cover, starred, own_order, rule as JSON) and the tables `album_order` and
   `starred_folders`. Version 0.1 opens such a library and ignores them. `albums.json` has the same facts as text.
 
+### Languages and help in 0.2
+
+Asked for by David on 2026-12-29: the languages of Bamboo Files, on all three systems.
+
+- One table for each language, read by Swift and by C++. Key = English text. Forms for numbers: one, few and many in Czech and
+  Polish, two in the others. Months have a second form for use inside of a date ("15. července", "Červenec 2024").
+- Settings > View > Language. Linux and Windows change at once. On the Mac the system reads the language when an app starts, so
+  Settings offer a restart.
+- Search finds dates by English month names, by those of the chosen language and by numbers.
+- The help is a window with a list of pages and a search. The Mac shows ⌘ where the pages say Ctrl. Links to a public
+  repository wait until there is one.
+- Rejected: a catalogue for each system (.strings and .ts), because the same text would be translated twice and drift apart.
+- The translations were written by an AI and have not been read by native speakers.
+
 ### State of 0.1
 
 In: folders, tiles, squares, list, film strip, grouping, gap and tile size, albums inside albums, stars, search,

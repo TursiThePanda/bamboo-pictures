@@ -2,6 +2,7 @@
 #include "Library.h"
 #include "Metadata.h"
 #include "Thumbnails.h"
+#include "Words.h"
 #include <QCommandLineParser>
 #include <QCryptographicHash>
 #include <QDataStream>
@@ -165,6 +166,8 @@ int main(int argc, char *argv[])
     door.open();
 
     Library library(dataFolder);
+    if (args.isSet(script)) library.setLanguage(QStringLiteral("en")); // tests read the English texts
+    app.installTranslator(&Words::the());
     // Of more pictures the first is opened; the others are beside it.
     auto take = [&library](const QStringList &files) {
         QString picture;
@@ -185,6 +188,7 @@ int main(int argc, char *argv[])
     engine.addImageProvider(QStringLiteral("dragged"), new Dragged(cache));
     engine.setInitialProperties({{"library", QVariant::fromValue(&library)}, {"script", args.isSet(script) ? QUrl::fromLocalFile(QFileInfo(args.value(script)).absoluteFilePath()) : QUrl()}});
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+    QObject::connect(&library, &Library::languageChanged, &engine, &QQmlApplicationEngine::retranslate);
     engine.loadFromModule("BambooPictures", "Main");
     QObject::connect(&door, &Door::asked, &library, [&](const QStringList &files) {
         if (auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0))) {

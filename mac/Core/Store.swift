@@ -16,7 +16,7 @@ final class Store {
         try run("PRAGMA foreign_keys=ON")
         var version = 0
         try rows("PRAGMA user_version") { version = $0.int(0) }
-        if version > 1 { throw Failure(description: "The library was made by a newer Bamboo Pictures.") }
+        if version > 1 { throw Failure(description: tr("The library was made by a newer Bamboo Pictures.")) }
         for sql in [
             "CREATE TABLE IF NOT EXISTS roots(path TEXT PRIMARY KEY)",
             "CREATE TABLE IF NOT EXISTS pictures(id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, camera TEXT, modified INTEGER, bytes INTEGER, width INTEGER, height INTEGER, taken INTEGER, from_file INTEGER, starred INTEGER NOT NULL DEFAULT 0, missing INTEGER NOT NULL DEFAULT 0)",
@@ -49,7 +49,7 @@ final class Store {
         func text(_ i: Int32) -> String { sqlite3_column_text(statement, i).map { String(cString: $0) } ?? "" }
     }
 
-    private func failure() -> Failure { Failure(description: db.map { String(cString: sqlite3_errmsg($0)) } ?? "The library cannot be opened.") }
+    private func failure() -> Failure { Failure(description: db.map { String(cString: sqlite3_errmsg($0)) } ?? tr("The library cannot be opened")) }
 
     private func prepare(_ sql: String) throws -> OpaquePointer {
         var s: OpaquePointer?

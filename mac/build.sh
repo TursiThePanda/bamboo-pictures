@@ -25,10 +25,18 @@ swiftc -O -wmo -swift-version 6 -target $T "$S"/Decoder/*.swift -o "$XPC/Content
 (mkdir -p "$W/icon"; xcrun actool "$S/AppIcon.icon" --compile "$W/icon" --platform macosx --minimum-deployment-target 26.0 --app-icon AppIcon --target-device mac \
     --output-partial-info-plist "$W/icon/partial.plist" >"$W/icon.log" || { cat "$W/icon.log"; exit 1; }) & pids="$pids $!"
 if [ $TEST = 1 ]; then
-    (swiftc -O -wmo -swift-version 6 -target $T "$S"/Core/*.swift "$S/Decoder/ImageDecoding.swift" "$S/Tests/main.swift" -o "$W/core-tests" && "$W/core-tests" "$W/layout.json") & pids="$pids $!"
+    (swiftc -O -wmo -swift-version 6 -target $T "$S"/Core/*.swift "$S/Decoder/ImageDecoding.swift" "$S/Tests/main.swift" -o "$W/core-tests" && "$W/core-tests" "$W/layout.json" "$SRC/../i18n") & pids="$pids $!"
 fi
 for p in $pids; do wait "$p"; done
 cp "$W/icon/Assets.car" "$W/icon/AppIcon.icns" "$S/../LICENSE" "$APP/Contents/Resources/" 2>/dev/null || cp "$W/icon/Assets.car" "$W/icon/AppIcon.icns" "$SRC/../LICENSE" "$APP/Contents/Resources/"
+# Texts and help are shared with Linux and Windows. The .lproj folders tell macOS which languages the app has.
+R="$APP/Contents/Resources"; mkdir -p "$R/Languages" "$R/Help"
+cp "$SRC"/../i18n/*.json "$R/Languages/"
+cp "$SRC"/../docs/help/*.md "$R/Help/"
+for l in en cs de fr pl es it; do
+    [ $l = en ] || { mkdir -p "$R/Help/$l"; cp "$SRC/../docs/help/$l/"*.md "$R/Help/$l/"; }
+    mkdir -p "$R/$l.lproj"; cp "$S/Languages/$l.strings" "$R/$l.lproj/InfoPlist.strings"
+done
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUNDLE_ID@/$ID/g" "$S/Info.plist" > "$APP/Contents/Info.plist"
 [ $TEST = 1 ] && /usr/libexec/PlistBuddy -c "Delete :CFBundleDocumentTypes" "$APP/Contents/Info.plist"    # not offered in the Finder
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUNDLE_ID@/$ID/g" "$S/Decoder/Info.plist" > "$XPC/Contents/Info.plist"

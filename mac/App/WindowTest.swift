@@ -51,6 +51,7 @@ final class WindowTest {
     private func run() async {
         let g = m.gallery, v = m.viewer, c = g.canvas!
         await until("pictures are read", 60) { !l.scanning && l.total > 0 }
+        if Words.shared.language != "en" { await language(); return }
         let probe = out.appendingPathComponent("probe.txt")
         try? "x".write(to: probe, atomically: true, encoding: .utf8)
         check(reader.sandboxed(probe.path), "the decoder cannot open files itself")
@@ -252,11 +253,34 @@ final class WindowTest {
         m.state.setTileSize(1.5); m.state.setGap(12); check(l.input.size == 1.5 && l.margin == 20 && l.input.gap == 12, "sliders change the tiles")
         m.state.setTileSize(1); m.state.setGap(6)
         w.window.close()
+        // Help
+        let book = HelpWindow.shared.book
+        HelpWindow.shared.show("README"); let h = HelpWindow.shared.window!; h.alphaValue = 0; h.orderBack(nil)
+        check(book.pages.map(\.id) == ["README", "start", "browse", "viewer", "albums", "files", "shortcuts", "problems"], "the pages of the help: \(book.pages.map(\.id))")
+        check(book.pages.allSatisfy { !$0.title.isEmpty && $0.blocks.count > 3 && !$0.plain.contains("Ctrl") }, "with titles, text and the keys of the Mac")
+        book.search = "smart star"; check(book.found.map(\.id) == ["albums"] || book.found.contains { $0.id == "albums" } && book.found.count < 4, "search in it: \(book.found.map(\.id))"); book.search = ""
+        for lang in Words.languages { let p = HelpPage.all(lang.code); check(p.count == 8 && !p.contains { $0.plain.contains("Ctrl") || $0.plain.contains("Strg") }, "help in \(lang.code)") }
+        check(NSApp.helpMenu?.items.count == 2, "it is in the menu")
+        h.alphaValue = 1; await shot("help", 0.8, h); book.page = "albums"; await shot("help-albums", 0.6, h); h.alphaValue = 0; h.close()
         l.setTheme("dark"); await picture("dark"); l.setTheme("light"); await picture("light"); l.setTheme("system")
         l.setGroup(.year); l.setMode(.film); await picture("film-year")
         click(g, CGPoint(x: g.bounds.midX, y: 300)); await until("the film strip opens") { v.active && !v.moving }
         key("\u{1b}", 53); await until("and closes") { !v.active }
         await outside()
+    }
+
+    /// With --language: only pictures, to see that the texts fit.
+    private func language() async {
+        let w = m.settings, book = HelpWindow.shared.book
+        l.setGroup(.month); l.setGap(0); l.toggle(1, range: false); await picture("selected"); l.clearSelection()
+        m.state.openSettings(); w.window.orderBack(nil); await shot("settings-view", 0.6, w.window); w.select(1); await shot("settings-folders", 0.8, w.window); w.window.close()
+        l.filter.shape = "landscape"; m.window.alphaValue = 1; m.state.filtering = true; await wait(0.8)
+        if let pop = NSApp.windows.first(where: { $0 !== m.window && $0.isVisible && String(describing: type(of: $0)).contains("Popover") }) { await shot("filters", 0.3, pop) }
+        m.state.filtering = false; await wait(0.4); m.window.alphaValue = 0; l.filter = Filter()
+        m.viewer.open(5); await wait(0.8); m.viewer.toggleDetails(); await picture("details"); m.viewer.close()
+        HelpWindow.shared.show("shortcuts"); let h = HelpWindow.shared.window!; h.orderBack(nil); await shot("help", 0.8, h); h.close()
+        check(book.pages.count == 8 && l.count > 0, "in \(Words.shared.language)")
+        log += (NSApp.mainMenu?.items ?? []).map { "\($0.submenu?.title ?? ""): " + ($0.submenu?.items ?? []).map(\.title).joined(separator: ", ") }.joined(separator: "\n") + "\n"
     }
 
     /// The overview, an album with albums, Starred, dropping, own order, smart albums.

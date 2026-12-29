@@ -11,12 +11,13 @@ Window {
     // The same for both tabs, so the window does not jump. The list of folders scrolls after six rows and always fits.
     readonly property int tall: head.height + view.height + 44
     readonly property real spare: view.height - folders.height
+    readonly property int wide: 280 // all choices, so that they stand in one column
 
     function open() { show(); raise(); requestActivate() }
     title: names[tab]
     flags: Qt.Dialog
     color: Theme.panel
-    width: 480; height: tall
+    width: 540; height: tall
     minimumWidth: width; maximumWidth: width; minimumHeight: tall; maximumHeight: tall
 
     Shortcut { sequences: ["Escape", "Ctrl+W"]; onActivated: root.close(); onActivatedAmbiguously: root.close() }
@@ -49,7 +50,7 @@ Window {
             background: Rectangle { y: 9; width: slider.width; height: 4; radius: 2; color: Theme.chosen; Rectangle { width: slider.visualPosition * parent.width; height: 4; radius: 2; color: Theme.accent } }
             handle: Rectangle { x: slider.visualPosition * (slider.width - width); y: 2; width: 18; height: 18; radius: 9; color: "white"; border { width: slider.visualFocus ? 3 : 1; color: slider.visualFocus ? Theme.accent : Theme.line } }
         }
-        Label { id: number; anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } width: 46; horizontalAlignment: Text.AlignRight; text: level.shown; color: Theme.dim }
+        Label { id: number; anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } width: 56; horizontalAlignment: Text.AlignRight; text: level.shown; color: Theme.dim }
     }
     component Choice: Rectangle {
         id: choice
@@ -57,7 +58,7 @@ Window {
         property string value
         signal chosen(string v)
         anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-        width: 240; height: 32; radius: 8; color: Theme.field
+        width: root.wide; height: 32; radius: 8; color: Theme.field
         Row {
             anchors { fill: parent; margins: 2 } spacing: 2
             Repeater {
@@ -110,11 +111,25 @@ Window {
             Line {}
             Item {
                 width: parent.width; height: 48
+                Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Language") }
+                Picker {
+                    objectName: "language"
+                    anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                    width: root.wide; height: 32; Accessible.name: qsTr("Language")
+                    model: ["system"].concat(root.library.languages)
+                    value: root.library.language
+                    show: v => v === "system" ? qsTr("System") : root.library.languageName(v)
+                    onPicked: v => root.library.language = v
+                }
+            }
+            Line {}
+            Item {
+                width: parent.width; height: 48
                 Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("After start show") }
                 Picker {
                     objectName: "start"
                     anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                    width: 240; height: 32; Accessible.name: qsTr("After start show")
+                    width: root.wide; height: 32; Accessible.name: qsTr("After start show")
                     readonly property var inLibrary: root.library.roots.map(r => "folder:" + r)
                     readonly property var fixed: ({ all: qsTr("All Pictures"), last: qsTr("Last place"), albums: qsTr("Albums"), starred: qsTr("Starred") })
                     value: root.library.start

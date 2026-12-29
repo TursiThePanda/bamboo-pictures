@@ -17,6 +17,7 @@ ApplicationWindow {
     readonly property alias viewer: viewer
     readonly property alias sidebar: sidebar
     readonly property alias settings: settings
+    readonly property alias help: help
 
     function open(index) { if (!viewer.active && index >= 0) viewer.open(index) }
     function askFolder(window) { folders.parentWindow = window ?? app; folders.open() }
@@ -27,7 +28,7 @@ ApplicationWindow {
     function albumMade(id) { if (waiting > -2 && id) { library.addToAlbum(id, waiting); library.clearSelection() } waiting = -2 }
 
     function trash(index) { library.trash(index) }
-    function copy() { const i = viewer.active ? viewer.index : gallery.target; if (i > -2) { library.copy(i); note.show(i < 0 && library.selected > 1 ? qsTr("%1 pictures copied").arg(library.selected) : qsTr("Copied")) } }
+    function copy() { const i = viewer.active ? viewer.index : gallery.target; if (i > -2) { library.copy(i); note.show(i < 0 && library.selected > 1 ? qsTr("%n pictures copied", "", library.selected) : qsTr("Copied")) } }
     // Gives the file to another program. A selected picture takes the whole selection with it.
     function drag(index, art) {
         const data = library.dragData(!viewer.active && library.isSelected(index) ? -1 : index), k = Math.min(1, 160 / Math.max(art.width, art.height))
@@ -37,15 +38,14 @@ ApplicationWindow {
         dragger.Drag.hotSpot = Qt.point(art.width * k / 2, art.height * k / 2); dragger.Drag.active = true
     }
     property var held: [] // ids of the pictures on the way; inside the window they go into an album or to another place in it
-    function added(count, name) { note.show(count === 1 ? qsTr("Added to %1").arg(name) : qsTr("%1 pictures added to %2").arg(count).arg(name)) }
+    function added(count, name) { note.show(count === 1 ? qsTr("Added to %1").arg(name) : qsTr("%n pictures added to %1", "", count).arg(name)) }
     Item { id: dragger; objectName: "dragger"; Drag.dragType: Drag.Automatic; Drag.supportedActions: Qt.CopyAction; Drag.proposedAction: Qt.CopyAction; Drag.onDragFinished: { Drag.active = false; app.held = [] } }
     Connections {
         target: app.library
-        function pictures(n, one, many) { return n === 1 ? one : many.arg(n) }
         function onFileOpened(index) { settings.close(); sidebar.clearSearch(); viewer.show(index) }
-        function onTrashed(count) { note.show(pictures(count, qsTr("Moved to Trash"), qsTr("%1 pictures moved to Trash")), true) }
-        function onDeleted(count) { note.show(pictures(count, qsTr("Deleted"), qsTr("%1 pictures deleted"))) }
-        function onRestored(index, count) { if (viewer.active && index >= 0) viewer.show(index); note.show(pictures(count, qsTr("Brought back from the Trash"), qsTr("%1 pictures brought back from the Trash"))) }
+        function onTrashed(count) { note.show(count === 1 ? qsTr("Moved to Trash") : qsTr("%n pictures moved to Trash", "", count), true) }
+        function onDeleted(count) { note.show(count === 1 ? qsTr("Deleted") : qsTr("%n pictures deleted", "", count)) }
+        function onRestored(index, count) { if (viewer.active && index >= 0) viewer.show(index); note.show(count === 1 ? qsTr("Brought back from the Trash") : qsTr("%n pictures brought back from the Trash", "", count)) }
         function onFailed(text) { note.show(text) }
         function onCannotTrash(count, name) { forever.count = count; forever.name = name; forever.open() }
     }
@@ -59,7 +59,7 @@ ApplicationWindow {
         onClosed: if (viewer.active) viewer.forceActiveFocus(); else gallery.forceActiveFocus()
         contentItem: Column {
             spacing: 12
-            Text { width: parent.width; wrapMode: Text.WrapAtWordBoundaryOrAnywhere; color: Theme.ink; font { pixelSize: 16; weight: Font.DemiBold } textFormat: Text.PlainText; text: forever.count === 1 ? qsTr("Delete “%1” permanently?").arg(forever.name) : qsTr("Delete %1 pictures permanently?").arg(forever.count) }
+            Text { width: parent.width; wrapMode: Text.WrapAtWordBoundaryOrAnywhere; color: Theme.ink; font { pixelSize: 16; weight: Font.DemiBold } textFormat: Text.PlainText; text: forever.count === 1 ? qsTr("Delete “%1” permanently?").arg(forever.name) : qsTr("Delete %n pictures permanently?", "", forever.count) }
             Text { width: parent.width; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 13; text: qsTr("It cannot be moved to the Trash, most likely because that disk has none. A deleted picture cannot be brought back.") }
             Row {
                 anchors.right: parent.right; spacing: 8
@@ -80,6 +80,7 @@ ApplicationWindow {
         enabled: !viewer.active
         onAskFolder: app.askFolder()
         onAskSettings: settings.open()
+        onAskHelp: help.open()
         onMade: id => app.albumMade(id)
         onDropped: app.waiting = -2
         onSearchLeft: gallery.forceActiveFocus()
@@ -110,6 +111,7 @@ ApplicationWindow {
         onTrash: app.trash(-1)
         onAskAlbum: { albumMenu.index = -1; albumMenu.popup(app.contentItem, x + width / 2 - 110, y - albumMenu.tall - 8) }
     }
+    HelpWindow { id: help; library: app.library }
     Settings { id: settings; library: app.library; onAskFolder: app.askFolder(settings) }
     Viewer {
         id: viewer
@@ -138,7 +140,7 @@ ApplicationWindow {
         MenuRow { text: qsTr("Use as Album Cover"); visible: pictureMenu.album > 0; onTriggered: { app.library.setCover(pictureMenu.album, pictureMenu.index); note.show(qsTr("This is the cover of %1 now").arg(app.library.place(app.library.scope).name)) } }
         MenuRow { text: qsTr("Remove from This Album"); visible: pictureMenu.album > 0 && !app.library.scopeSmart; onTriggered: app.library.removeFromAlbum(pictureMenu.album, pictureMenu.target) }
         MenuRow { text: qsTr("Show in Folder"); onTriggered: app.library.showInFolder(pictureMenu.index) }
-        MenuRow { text: qsTr("Copy"); onTriggered: { app.library.copy(pictureMenu.target); note.show(pictureMenu.many ? qsTr("%1 pictures copied").arg(app.library.selected) : qsTr("Copied")) } }
+        MenuRow { text: qsTr("Copy"); onTriggered: { app.library.copy(pictureMenu.target); note.show(pictureMenu.many ? qsTr("%n pictures copied", "", app.library.selected) : qsTr("Copied")) } }
         MenuRow { text: qsTr("Copy Path"); onTriggered: app.library.copyPath(pictureMenu.index) }
         MenuRow { text: app.library.pictureSize === "actual" ? qsTr("Fit in the Window") : qsTr("Actual Size"); visible: viewer.active; onTriggered: viewer.toggleActual() }
         MenuRow { text: viewer.details ? qsTr("Hide Details") : qsTr("Show Details"); visible: viewer.active; onTriggered: viewer.toggleDetails() }
@@ -161,13 +163,14 @@ ApplicationWindow {
     }
 
     // A window that is closed does not tell that it is no longer active, so its visibility is asked too.
-    readonly property bool elsewhere: settings.visible && settings.active
+    readonly property bool elsewhere: settings.visible && settings.active || help.visible && help.active
     Shortcut { sequences: [StandardKey.SelectAll]; enabled: !elsewhere && !viewer.active && !sidebar.typing; onActivated: app.library.selectAll() }
     Shortcut { sequences: [StandardKey.Find]; enabled: !elsewhere && !viewer.active; onActivated: sidebar.find() }
     Shortcut { sequence: "Escape"; enabled: !elsewhere && !viewer.active && !sidebar.typing; onActivated: app.library.clearSelection() }
     Shortcut { sequences: [StandardKey.Copy]; enabled: !elsewhere && !sidebar.typing; onActivated: app.copy() }
     Shortcut { sequences: [StandardKey.Undo]; enabled: !elsewhere && !sidebar.typing && app.library.canUndo; onActivated: app.library.undo() }
     Shortcut { sequence: "Ctrl+,"; onActivated: settings.open() }
+    Shortcut { sequences: [StandardKey.HelpContents]; onActivated: help.open() }
     Shortcut { sequences: [StandardKey.Quit]; onActivated: Qt.quit() }
 
     Loader { active: app.script.toString() !== ""; Component.onCompleted: if (active) setSource(app.script, { app: app }); onStatusChanged: if (status === Loader.Error) Qt.exit(2) }
