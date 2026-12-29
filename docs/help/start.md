@@ -17,7 +17,7 @@ A right click on an album or a folder opens its menu.
 
 ## New pictures
 
-New pictures in the added folders appear on their own. Folders on a network are read every five minutes. You can turn this off in Settings > Folders and look for new pictures by hand.
+New pictures in the added folders appear on their own. Folders on a network are read every five minutes. You can turn this off in Settings > Folders and look for new pictures by hand. A right click on a folder and **Scan Folder** reads it at once, with its subfolders.
 
 ## What is shown after the start
 

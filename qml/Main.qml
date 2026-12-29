@@ -20,6 +20,7 @@ ApplicationWindow {
     readonly property alias sidebar: sidebar
     readonly property alias settings: settings
     readonly property alias help: help
+    readonly property alias note: note
 
     function open(index) { if (!viewer.active && index >= 0) viewer.open(index) }
     function askFolder(window) { folders.parentWindow = window ?? app; folders.open() }
@@ -48,6 +49,7 @@ ApplicationWindow {
         function onTrashed(count) { note.show(count === 1 ? qsTr("Moved to Trash") : qsTr("%n pictures moved to Trash", "", count), true) }
         function onDeleted(count) { note.show(count === 1 ? qsTr("Deleted") : qsTr("%n pictures deleted", "", count)) }
         function onRestored(index, count) { if (viewer.active && index >= 0) viewer.show(index); note.show(count === 1 ? qsTr("Brought back from the Trash") : qsTr("%n pictures brought back from the Trash", "", count)) }
+        function onFolderScanned(name, fresh, readable) { note.show(!readable ? qsTr("%1 cannot be read now").arg(name) : !fresh ? qsTr("No new pictures in %1").arg(name) : fresh === 1 ? qsTr("1 new picture in %1").arg(name) : qsTr("%n new pictures in %1", "", fresh).arg(name)) }
         function onFailed(text) { note.show(text) }
         function onCannotTrash(count, name) { forever.count = count; forever.name = name; forever.open() }
     }
@@ -166,6 +168,7 @@ ApplicationWindow {
     Rectangle {
         id: note
         objectName: "note"
+        readonly property alias text: noteText.text
         property bool undo: false
         function show(t, back) { noteText.text = t; undo = back === true; opacity = 1; fade.interval = undo ? 6000 : 1800; fade.restart() }
         opacity: 0; visible: opacity > 0

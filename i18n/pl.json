@@ -34,58 +34,64 @@
   ]
  },
  "plurals": {
-  "%n pictures": [
-   "1 obraz",
-   "%n obrazy",
-   "%n obrazów"
-  ],
   "%n albums": [
    "1 album",
    "%n albumy",
    "%n albumów"
-  ],
-  "%n pictures copied": [
-   "Skopiowano 1 obraz",
-   "Skopiowano %n obrazy",
-   "Skopiowano %n obrazów"
-  ],
-  "%n pictures added to %1": [
-   "Dodano 1 obraz do albumu %1",
-   "Dodano %n obrazy do albumu %1",
-   "Dodano %n obrazów do albumu %1"
-  ],
-  "%n pictures moved to Trash": [
-   "Przeniesiono 1 obraz do kosza",
-   "Przeniesiono %n obrazy do kosza",
-   "Przeniesiono %n obrazów do kosza"
-  ],
-  "%n pictures deleted": [
-   "Usunięto 1 obraz",
-   "Usunięto %n obrazy",
-   "Usunięto %n obrazów"
-  ],
-  "%n pictures brought back from the Trash": [
-   "Przywrócono 1 obraz z kosza",
-   "Przywrócono %n obrazy z kosza",
-   "Przywrócono %n obrazów z kosza"
-  ],
-  "Delete %n pictures permanently?": [
-   "Usunąć trwale 1 obraz?",
-   "Usunąć trwale %n obrazy?",
-   "Usunąć trwale %n obrazów?"
   ],
   "%n filters are on": [
    "1 włączony filtr",
    "%n włączone filtry",
    "%n włączonych filtrów"
   ],
+  "%n new pictures in %1": [
+   "1 nowy obraz w %1",
+   "%n nowe obrazy w %1",
+   "%n nowych obrazów w %1"
+  ],
+  "%n pictures": [
+   "1 obraz",
+   "%n obrazy",
+   "%n obrazów"
+  ],
+  "%n pictures added to %1": [
+   "Dodano 1 obraz do albumu %1",
+   "Dodano %n obrazy do albumu %1",
+   "Dodano %n obrazów do albumu %1"
+  ],
+  "%n pictures brought back from the Trash": [
+   "Przywrócono 1 obraz z kosza",
+   "Przywrócono %n obrazy z kosza",
+   "Przywrócono %n obrazów z kosza"
+  ],
+  "%n pictures copied": [
+   "Skopiowano 1 obraz",
+   "Skopiowano %n obrazy",
+   "Skopiowano %n obrazów"
+  ],
   "%n pictures could not be deleted": [
    "Nie udało się usunąć 1 obrazu",
    "Nie udało się usunąć %n obrazów"
+  ],
+  "%n pictures deleted": [
+   "Usunięto 1 obraz",
+   "Usunięto %n obrazy",
+   "Usunięto %n obrazów"
+  ],
+  "%n pictures moved to Trash": [
+   "Przeniesiono 1 obraz do kosza",
+   "Przeniesiono %n obrazy do kosza",
+   "Przeniesiono %n obrazów do kosza"
+  ],
+  "Delete %n pictures permanently?": [
+   "Usunąć trwale 1 obraz?",
+   "Usunąć trwale %n obrazy?",
+   "Usunąć trwale %n obrazów?"
   ]
  },
  "texts": {
   "%1 %": "%1 %",
+  "%1 cannot be read now": "Nie można teraz odczytać %1",
   "%1 could not be brought back. Look for it in the Trash.": "Nie udało się przywrócić %1. Poszukaj w koszu.",
   "%1 could not be deleted": "Nie udało się usunąć %1",
   "%1 is not a picture this app can read": "%1 to nie jest obraz, który ta aplikacja potrafi odczytać",
@@ -95,6 +101,7 @@
   "%1 is not there": "Nie znaleziono %1",
   "%1 px": "%1 px",
   "%1 selected": "Zaznaczono: %1",
+  "1 new picture in %1": "1 nowy obraz w %1",
   "2024, 2024-07 or 2024-07-15": "2024, 2024-07 lub 2024-07-15",
   "About Bamboo Pictures": "Bamboo Pictures – informacje",
   "Actual": "Rzeczywisty",
@@ -218,6 +225,7 @@
   "No album has that name": "Żaden album się tak nie nazywa",
   "No albums yet": "Nie ma jeszcze albumów",
   "No folders yet": "Nie ma jeszcze folderów",
+  "No new pictures in %1": "Brak nowych obrazów w %1",
   "No pictures": "Brak obrazów",
   "No pictures here": "Nie ma tu obrazów",
   "No starred pictures": "Brak obrazów z gwiazdką",
@@ -250,6 +258,7 @@
   "Same as the system": "Jak w systemie",
   "Save as Smart Album…": "Zapisz jako inteligentny album…",
   "Save in “%1”": "Zapisz w „%1”",
+  "Scan Folder": "Skanuj folder",
   "Scrolling an open picture": "Przewijanie na obrazie",
   "Search": "Szukaj",
   "Search Help": "Szukaj w pomocy",
@@ -271,6 +280,7 @@
   "Size of an open picture": "Rozmiar obrazu",
   "Size of list rows": "Rozmiar wierszy",
   "Size of tiles": "Rozmiar kafelków",
+  "Slide to the next picture": "Przesuwaj do następnego obrazu",
   "Smaller": "Mniejsze",
   "Sort and group": "Sortowanie i grupowanie",
   "Sort By": "Sortuj według",
@@ -306,7 +316,6 @@
   "Week": "Tydzień",
   "Window": "Okno",
   "Year": "Rok",
-  "Zoom": "Zoom",
-  "Slide to the next picture": "Przesuwaj do następnego obrazu"
+  "Zoom": "Zoom"
  }
 }

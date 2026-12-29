@@ -17,7 +17,7 @@ Kliknięcie albumu lub folderu prawym przyciskiem otwiera menu.
 
 ## Nowe obrazy
 
-Nowe obrazy w dodanych folderach pojawiają się same. Foldery sieciowe są czytane co pięć minut. Można to wyłączyć w Ustawienia > Foldery i szukać nowych obrazów ręcznie.
+Nowe obrazy w dodanych folderach pojawiają się same. Foldery sieciowe są czytane co pięć minut. Można to wyłączyć w Ustawienia > Foldery i szukać nowych obrazów ręcznie. Kliknij folder prawym przyciskiem i wybierz **Skanuj folder**, aby od razu go odczytać razem z podfolderami.
 
 ## Co widać po uruchomieniu
 

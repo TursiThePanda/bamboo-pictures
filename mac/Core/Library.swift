@@ -720,10 +720,21 @@ final class Library: ObservableObject {
 
     func rescan() {
         guard scan == nil else { again = true; return }
-        guard store != nil, !roots.isEmpty else { return }
-        let s = Scan(roots: roots, known: Dictionary(uniqueKeysWithValues: all.filter { $0.id > 0 }.map { ($0.path, Scan.Known(id: $0.id, modified: $0.modified, bytes: $0.bytes, created: $0.created)) }), reader: reader)
+        if !roots.isEmpty { start(roots, whole: true) }
+    }
+    /// Only this folder and what is inside. Tells how many new pictures it found.
+    func scanFolder(_ path: String) {
+        guard roots.contains(where: { $0 == path || isUnder(path, $0) }) else { return }
+        if scan == nil { start([path], whole: false) } else if !toScan.contains(path) { toScan.append(path) }
+    }
+    private var toScan: [String] = [], fresh = 0, whole = true      // folders that wait for the scan that runs; pictures that this scan brought
+    private func start(_ folders: [String], whole: Bool) {
+        guard store != nil else { return }
+        self.whole = whole
+        fresh = 0
+        let s = Scan(roots: folders, known: Dictionary(uniqueKeysWithValues: all.filter { $0.id > 0 }.map { ($0.path, Scan.Known(id: $0.id, modified: $0.modified, bytes: $0.bytes, created: $0.created)) }), reader: reader)
         scan = s
-        scanStart = Date()
+        if whole { scanStart = Date() }     // one folder says nothing about the time that all take
         scanning = true
         scanned = 0
         Thread.detachNewThread { [weak self] in
@@ -736,7 +747,7 @@ final class Library: ObservableObject {
     // MARK: A picture opened from the system
 
     /// What the window has to tell or to show.
-    enum News: Equatable { case opened(Int), trashed(Int), cannotTrash(Int, String), deleted(Int), restored(Int?, Int), failed(String) }
+    enum News: Equatable { case opened(Int), trashed(Int), cannotTrash(Int, String), deleted(Int), restored(Int?, Int), failed(String), scanned(String, Int, Bool) }
     var onNews: ((News) -> Void)?
 
     /// A folder opened from the system: its pictures can be seen, but they are not in the library. They have negative ids.
@@ -919,6 +930,7 @@ final class Library: ObservableObject {
                 all.append(p)
                 haystack.append(Self.searchText(p))
                 inRoots.append(roots.contains { isUnder(p.path, $0) })
+                fresh += 1
             }
         }
         scanned += batch.count
@@ -944,6 +956,7 @@ final class Library: ObservableObject {
                 if missing { gone.append(p.id) } else { back.append(p.id) }
             }
             // Only marked, not removed: when the file comes back, its star and albums come back with it.
+            fresh += back.count
             _ = write { try $0.setMissing(gone, true); try $0.setMissing(back, false) }
             _ = write { try $0.setCreated(result.created) }
             for (id, t) in result.created { if let i = byId[id] { all[i].created = t } }
@@ -956,7 +969,8 @@ final class Library: ObservableObject {
         if !touched.isEmpty { touched = []; again = true }
         scan = nil
         scanning = false
-        if again { again = false; rescan() } else { lookLater() }
+        if whole { lookLater() } else if !s.stop, let f = s.roots.first { onNews?(.scanned((f as NSString).lastPathComponent, fresh, !result.skipped.contains(f))) }
+        if !toScan.isEmpty { start([toScan.removeFirst()], whole: false) } else if again { again = false; rescan() }
     }
 }
 

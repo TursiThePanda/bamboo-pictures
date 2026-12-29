@@ -72,7 +72,7 @@ private slots:
                     if (k != "Bamboo Pictures") (k.contains("%n") ? plurals : texts) << k;
                 }
             }
-        QVERIFY2(files > 40 && texts.size() > 180 && plurals.size() == 10, qPrintable(QString("%1 %2 %3").arg(files).arg(texts.size()).arg(plurals.size())));
+        QVERIFY2(files > 40 && texts.size() > 180 && plurals.size() == 11, qPrintable(QString("%1 %2 %3").arg(files).arg(texts.size()).arg(plurals.size())));
         for (const QString &code : Words::codes()) {
             QFile f(":/i18n/" + code + ".json");
             QVERIFY(f.open(QIODevice::ReadOnly));
@@ -297,7 +297,17 @@ private slots:
                 QVERIFY(QDir().mkpath(root + "/Twin/Inner")); QVERIFY(QFile::copy(root + "/a.jpg", root + "/Twin/Inner/twin.jpg")); l.rescan(); settle(l);
                 titles.clear(); for (int i = 0; i < l.headingCount(); ++i) titles << l.heading(i, 0)["title"].toString();
                 QVERIFY2(titles.contains("Deep / Inner") && titles.contains("Twin / Inner") && !titles.contains("Inner"), qPrintable(titles.join(", ")));
-                QVERIFY(QDir(root + "/Twin").removeRecursively()); l.rescan(); settle(l); l.setGroup("none"); l.setScope(old);
+                // Only one folder: what is new or gone elsewhere is not looked at
+                QSignalSpy said(&l, &Library::folderScanned); const int had = l.count();
+                QVERIFY(QFile::copy(root + "/a.jpg", root + "/Twin/Inner/second.jpg") && QFile::copy(root + "/a.jpg", root + "/Deep/other.jpg") && QFile::remove(root + "/Twin/Inner/twin.jpg"));
+                l.setAutoLook(false); l.scanFolder(root + "/Twin"); settle(l); QTRY_COMPARE(said.size(), 1);
+                QCOMPARE(said[0], QVariantList({"Twin", 1, true})); QVERIFY(find(l, "second.jpg") >= 0 && find(l, "twin.jpg") < 0 && find(l, "other.jpg") < 0); QCOMPARE(l.count(), had);
+                l.scanFolder(root + "/Twin"); l.scanFolder(root + "/Deep"); l.scanFolder(root + "/Deep"); QTRY_COMPARE(said.size(), 3); // the second one waits
+                QCOMPARE(said[1], QVariantList({"Twin", 0, true})); QCOMPARE(said[2], QVariantList({"Deep", 1, true})); QVERIFY(find(l, "other.jpg") >= 0);
+                l.scanFolder("/somewhere"); QVERIFY(!l.scanning());
+                QVERIFY(QFile::remove(root + "/Deep/other.jpg")); QVERIFY(QDir(root + "/Twin").removeRecursively());
+                l.scanFolder(root + "/Twin"); QTRY_COMPARE(said.size(), 4); QCOMPARE(said[3], QVariantList({"Twin", 0, false})); QVERIFY(find(l, "second.jpg") >= 0); // cannot be read: stays as it was
+                l.setAutoLook(true); settle(l); l.rescan(); settle(l); l.setGroup("none"); l.setScope(old);
                 l.setPanelWidth(1000); QCOMPARE(l.panelWidth(), 480.0); l.setPanelWidth(10); QCOMPARE(l.panelWidth(), 180.0); l.setPanelWidth(232);
             }
 

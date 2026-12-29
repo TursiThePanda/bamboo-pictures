@@ -57,6 +57,8 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         window.title = "Bamboo Pictures"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        placeButtons(true)
         window.isReleasedWhenClosed = false
         window.minSize = CGSize(width: 760, height: 480)
         window.tabbingMode = .disallowed
@@ -106,12 +108,24 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         library.$settings.map(\.theme).removeDuplicates().sink { NSApp.appearance = $0 == "light" ? NSAppearance(named: .aqua) : $0 == "dark" ? NSAppearance(named: .darkAqua) : nil }.store(in: &bag)
     }
 
+    /// An empty toolbar: with it macOS puts the window buttons where it does in its own apps with a sidebar. On the full
+    /// screen it would be a bar above the pictures, so it goes away there.
+    private func placeButtons(_ on: Bool) {
+        guard on else { window.toolbar = nil; return }
+        let t = NSToolbar(identifier: "main")
+        t.allowsUserCustomization = false
+        t.displayMode = .iconOnly
+        window.toolbar = t
+        window.toolbarStyle = .unified
+    }
+
     var frosts: [Frost] { [back, side, viewer.side, viewer.film] }
     private func setGlass(_ g: Double) { for f in frosts { f.clear = full ? 0 : min(1, max(0, g)) } }
     /// On the full screen nothing is behind the window and glass would only show its own blue grey tint. The window is
     /// solid there, light or dark as the rest, and an open picture lies on black.
     private(set) var full = false {
         didSet {
+            placeButtons(!full)
             setGlass(library.settings.glass)
             viewer.film.black = full
             viewer.appearance = full ? NSAppearance(named: .darkAqua) : nil
@@ -127,7 +141,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         black.frame = b
         side.frame = CGRect(x: panelHidden ? -w : 0, y: 0, width: w, height: b.height)
         panel.frame = side.bounds
-        panelStrip.frame = CGRect(x: 0, y: b.height - 40, width: w, height: 40)     // the panel counts from the bottom
+        panelStrip.frame = CGRect(x: 0, y: b.height - 48, width: w, height: 48)     // the panel counts from the bottom
         topStrip.frame = CGRect(x: w, y: 0, width: b.width - w, height: max(6, library.margin))
         edge.frame = CGRect(x: w - 3, y: 0, width: 7, height: b.height)
         edge.isHidden = viewer.active || panelHidden
@@ -211,6 +225,8 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
             if viewer.active, let i { viewer.show(i) }
             state.say(n == 1 ? tr("Brought back from the Trash") : trn("%n pictures brought back from the Trash", n))
         case .failed(let text): state.say(text)
+        case .scanned(let name, let n, let readable):
+            state.say(!readable ? tr("%1 cannot be read now", name) : n == 0 ? tr("No new pictures in %1", name) : n == 1 ? tr("1 new picture in %1", name) : trn("%n new pictures in %1", n, name))
         case .cannotTrash(let n, let name):
             let a = NSAlert()
             a.messageText = n == 1 ? tr("Delete “%1” permanently?", name) : trn("Delete %n pictures permanently?", n)

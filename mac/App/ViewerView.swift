@@ -53,7 +53,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
     /// The details come in from the right, the small pictures from below. The picture gets the room that is left.
     let side = Plate(Frost.text), film: ViewerFilm
     static let sideWidth = 290.0
-    private var bars: [NSView] = []
+    private(set) var bars: [NSView] = []
     private let strip = DragStrip()
     private var bag: Set<AnyCancellable> = []
     static let timing = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
@@ -162,8 +162,9 @@ final class ViewerView: NSView, NSMenuItemValidation {
         side.frame = CGRect(x: aside ? a.width : bounds.width, y: 0, width: Self.sideWidth, height: bounds.height)
         film.frame = CGRect(x: 0, y: filmed ? a.height : bounds.height, width: a.width, height: ViewerFilm.tall)
         let sizes = bars.map(\.fittingSize)
-        let full = window?.styleMask.contains(.fullScreen) ?? false, left = full ? 16.0 : 84
-        bars[0].frame = CGRect(x: left, y: 8, width: min(sizes[0].width, a.width - left - 16), height: sizes[0].height)
+        let full = window?.styleMask.contains(.fullScreen) ?? false, left = full ? 16.0 : 92
+        // In one line with the window buttons, whose middle is 26 from the top.
+        bars[0].frame = CGRect(x: left, y: full ? 8 : (26 - sizes[0].height / 2).rounded(), width: min(sizes[0].width, a.width - left - 16), height: sizes[0].height)
         bars[1].frame = CGRect(x: ((a.width - sizes[1].width) / 2).rounded(), y: a.height - 22 - sizes[1].height, width: sizes[1].width, height: sizes[1].height)
     }
     /// Goes to the new places in one movement. What is added fades to nothing, so another change on the way does not jump.

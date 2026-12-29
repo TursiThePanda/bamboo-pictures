@@ -88,7 +88,7 @@ enum PlaceMenu {
         if key.hasPrefix("folder:") {
             let path = String(key.dropFirst(7))
             var out: [Item?] = [star, start, nil]
-            if !library.settings.autoLook { out.append(Item(title: tr("Look for New Pictures")) { library.rescan() }) }
+            out.append(Item(title: tr("Scan Folder")) { library.scanFolder(path) })
             out.append(Item(title: tr("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) })
             if library.roots.contains(path) { out += [nil, Item(title: tr("Remove from Library")) { library.removeFolder(path) }] }
             return out
@@ -331,7 +331,7 @@ struct Panel: View {
             .padding(.horizontal, 18).padding(.bottom, 14)
         }
         .font(.system(size: 13))
-        .padding(.top, 44)
+        .padding(.top, 52)
         .ignoresSafeArea()
         .onChange(of: state.searchFocus) { searching = true }
     }

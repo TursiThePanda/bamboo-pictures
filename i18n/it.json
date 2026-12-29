@@ -34,49 +34,54 @@
   ]
  },
  "plurals": {
-  "%n pictures": [
-   "1 immagine",
-   "%n immagini"
-  ],
   "%n albums": [
    "1 album",
    "%n album"
-  ],
-  "%n pictures copied": [
-   "1 immagine copiata",
-   "%n immagini copiate"
-  ],
-  "%n pictures added to %1": [
-   "1 immagine aggiunta a %1",
-   "%n immagini aggiunte a %1"
-  ],
-  "%n pictures moved to Trash": [
-   "1 immagine spostata nel cestino",
-   "%n immagini spostate nel cestino"
-  ],
-  "%n pictures deleted": [
-   "1 immagine eliminata",
-   "%n immagini eliminate"
-  ],
-  "%n pictures brought back from the Trash": [
-   "1 immagine recuperata dal cestino",
-   "%n immagini recuperate dal cestino"
-  ],
-  "Delete %n pictures permanently?": [
-   "Eliminare 1 immagine per sempre?",
-   "Eliminare %n immagini per sempre?"
   ],
   "%n filters are on": [
    "1 filtro attivo",
    "%n filtri attivi"
   ],
+  "%n new pictures in %1": [
+   "1 nuova immagine in %1",
+   "%n nuove immagini in %1"
+  ],
+  "%n pictures": [
+   "1 immagine",
+   "%n immagini"
+  ],
+  "%n pictures added to %1": [
+   "1 immagine aggiunta a %1",
+   "%n immagini aggiunte a %1"
+  ],
+  "%n pictures brought back from the Trash": [
+   "1 immagine recuperata dal cestino",
+   "%n immagini recuperate dal cestino"
+  ],
+  "%n pictures copied": [
+   "1 immagine copiata",
+   "%n immagini copiate"
+  ],
   "%n pictures could not be deleted": [
    "Non è stato possibile eliminare 1 immagine",
    "Non è stato possibile eliminare %n immagini"
+  ],
+  "%n pictures deleted": [
+   "1 immagine eliminata",
+   "%n immagini eliminate"
+  ],
+  "%n pictures moved to Trash": [
+   "1 immagine spostata nel cestino",
+   "%n immagini spostate nel cestino"
+  ],
+  "Delete %n pictures permanently?": [
+   "Eliminare 1 immagine per sempre?",
+   "Eliminare %n immagini per sempre?"
   ]
  },
  "texts": {
   "%1 %": "%1 %",
+  "%1 cannot be read now": "%1 non può essere letta ora",
   "%1 could not be brought back. Look for it in the Trash.": "Non è stato possibile recuperare %1. Cercalo nel cestino.",
   "%1 could not be deleted": "Non è stato possibile eliminare %1",
   "%1 is not a picture this app can read": "%1 non è un’immagine che questa app può leggere",
@@ -86,6 +91,7 @@
   "%1 is not there": "%1 non si trova",
   "%1 px": "%1 px",
   "%1 selected": "Selezionate: %1",
+  "1 new picture in %1": "1 nuova immagine in %1",
   "2024, 2024-07 or 2024-07-15": "2024, 2024-07 o 2024-07-15",
   "About Bamboo Pictures": "Informazioni su Bamboo Pictures",
   "Actual": "Reale",
@@ -209,6 +215,7 @@
   "No album has that name": "Nessun album ha quel nome",
   "No albums yet": "Ancora nessun album",
   "No folders yet": "Ancora nessuna cartella",
+  "No new pictures in %1": "Nessuna nuova immagine in %1",
   "No pictures": "Nessuna immagine",
   "No pictures here": "Qui non ci sono immagini",
   "No starred pictures": "Nessuna immagine con stella",
@@ -241,6 +248,7 @@
   "Same as the system": "Come il sistema",
   "Save as Smart Album…": "Salva come album smart…",
   "Save in “%1”": "Salva in «%1»",
+  "Scan Folder": "Scansiona cartella",
   "Scrolling an open picture": "Scorrere sull’immagine",
   "Search": "Cerca",
   "Search Help": "Cerca nell’aiuto",
@@ -262,6 +270,7 @@
   "Size of an open picture": "Dimensione immagine",
   "Size of list rows": "Dimensione righe",
   "Size of tiles": "Dimensione riquadri",
+  "Slide to the next picture": "Scorri all’immagine successiva",
   "Smaller": "Più piccolo",
   "Sort and group": "Ordina e raggruppa",
   "Sort By": "Ordina per",
@@ -297,7 +306,6 @@
   "Week": "Settimana",
   "Window": "Finestra",
   "Year": "Anno",
-  "Zoom": "Zoom",
-  "Slide to the next picture": "Scorri all’immagine successiva"
+  "Zoom": "Zoom"
  }
 }

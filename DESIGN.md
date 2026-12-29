@@ -269,6 +269,8 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
   sight. The same on all systems; on the Mac the window buttons are at its top.
 - The right edge of the left panel can be dragged, 180 to 480 px, usual 232; a double click brings that back. The pictures
   always keep 480 px (David, 2026-12-29).
+- "Scan Folder" in the menu of a folder reads only that folder and what is inside it, at once, and says how many new pictures
+  it found (David, 2026-12-29). Looking through all folders by hand stays in Settings.
 - Groups by folder (David, 2026-12-29) go from A to Z by the name of the folder, whatever the sorting inside them. Two folders
   with the same name also show the folder they are in: "Trip / Raw".
 - Views: Tiles (default), Squares, List, Film strip (David, 2026-12-28). The panel can be hidden.
@@ -349,6 +351,9 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
   22H2 and newer, the blur of the compositor on Linux (`ext-background-effect-v1`: Plasma 6.7, GNOME 51). Where the
   system does not offer it, the background stays solid.
 - Windows and Linux: normal window header (David, 2026-12-28).
+- The window buttons on the Mac are placed by macOS, never by hand (David, 2026-12-29: "as the Apple guidelines say"). An empty
+  toolbar of the unified style makes it put them 19 points from both edges, as in windows of Apple with a sidebar. The bar of the
+  viewer is in one line with them. On the full screen the toolbar goes away, or it would be a bar above the pictures.
 - On the Mac, with no header, the window is moved by the empty part of the panel, and by the gap at the top edge.
 - Editor: neutral grey around the picture instead of glass, so colours are judged right.
 - Bamboo green only for selection and the main action.

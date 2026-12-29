@@ -17,7 +17,7 @@ Un clic destro su un album o una cartella apre il suo menu.
 
 ## Nuove immagini
 
-Le nuove immagini nelle cartelle aggiunte compaiono da sole. Le cartelle di rete vengono rilette ogni cinque minuti. Puoi disattivarlo in Impostazioni > Cartelle e cercare le nuove immagini a mano.
+Le nuove immagini nelle cartelle aggiunte compaiono da sole. Le cartelle di rete vengono rilette ogni cinque minuti. Puoi disattivarlo in Impostazioni > Cartelle e cercare le nuove immagini a mano. Con un clic destro su una cartella e **Scansiona cartella** la leggi subito, sottocartelle comprese.
 
 ## Che cosa si vede all’avvio
 

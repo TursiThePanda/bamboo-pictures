@@ -17,7 +17,7 @@ Ein Rechtsklick auf ein Album oder einen Ordner öffnet das Menü.
 
 ## Neue Bilder
 
-Neue Bilder in den hinzugefügten Ordnern erscheinen von selbst. Netzwerkordner werden alle fünf Minuten gelesen. Unter Einstellungen > Ordner können Sie das ausschalten und selbst nach neuen Bildern suchen.
+Neue Bilder in den hinzugefügten Ordnern erscheinen von selbst. Netzwerkordner werden alle fünf Minuten gelesen. Unter Einstellungen > Ordner können Sie das ausschalten und selbst nach neuen Bildern suchen. Mit einem Rechtsklick auf einen Ordner und **Ordner durchsuchen** wird er samt Unterordnern sofort gelesen.
 
 ## Was nach dem Start zu sehen ist
 

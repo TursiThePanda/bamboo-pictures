@@ -196,6 +196,8 @@ TestCase {
         g.forceActiveFocus(); key(Qt.Key_Right); check(g.card === 0, "arrows go to the albums"); key(Qt.Key_Right); wait(150); shot("albums-cursor"); const at = lib.cards[g.card].key; key(Qt.Key_Return); check(lib.scope === at, "Return opens the album")
         lib.scope = "albums"; lib.mode = "film"; wait(100); check(!g.film && pane.visible && lib.cards.length === 4, "also in the film strip"); lib.mode = "tiles"; wait(100)
         const p = mid("Mountains"); mouseClick(app.contentItem, p.x, p.y, Qt.RightButton); wait(250); shot("album-menu"); press("Add Star"); check(lib.place("album:" + a).starred, "a star for an album")
+        app.sidebar.placeMenu(lib.folderRows[0].key); wait(250); shot("folder-menu"); press("Scan Folder"); for (let n = 0; n < 100 && (lib.scanning || !app.note.visible); ++n) wait(50)
+        check(app.note.text.startsWith("No new pictures in"), "one folder is scanned: " + app.note.text); wait(200)
         // What the system calls while pictures are dragged
         app.held = lib.dragIds(-1); lib.scope = "album:" + made[1]; app.held = [id(1), id(2)]; lib.scope = "albums"; wait(100)
         const here = n => { const q = mid(n); return [q.x - g.x, q.y - g.y + pane.contentY] }, had = lib.cards.find(c => c.name === "Mountains").count

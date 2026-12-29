@@ -17,7 +17,7 @@ Un clic droit sur un album ou un dossier ouvre son menu.
 
 ## Nouvelles images
 
-Les nouvelles images des dossiers ajoutés apparaissent d’elles-mêmes. Les dossiers réseau sont relus toutes les cinq minutes. Vous pouvez désactiver cela dans Réglages > Dossiers et rechercher les nouvelles images à la main.
+Les nouvelles images des dossiers ajoutés apparaissent d’elles-mêmes. Les dossiers réseau sont relus toutes les cinq minutes. Vous pouvez désactiver cela dans Réglages > Dossiers et rechercher les nouvelles images à la main. Un clic droit sur un dossier puis **Analyser le dossier** le relit aussitôt, avec ses sous-dossiers.
 
 ## Ce qui s’affiche au démarrage
 

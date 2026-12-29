@@ -21,6 +21,6 @@ ActionMenu {
     MenuRow { text: qsTr("Choose Cover Automatically"); visible: (root.place.cover ?? 0) > 0; onTriggered: root.library.setCover(root.place.id, -1) }
     MenuRow { text: qsTr("Delete Album…"); visible: !root.folder; onTriggered: root.remove(root.place) }
     MenuRow { text: qsTr("Show in Folder"); visible: root.folder; onTriggered: root.library.showFolder(root.place.path) }
-    MenuRow { text: qsTr("Look for New Pictures"); visible: root.folder && !root.library.autoLook; onTriggered: root.library.rescan() }
+    MenuRow { text: qsTr("Scan Folder"); visible: root.folder; onTriggered: root.library.scanFolder(root.place.path) }
     MenuRow { text: qsTr("Remove from Library"); visible: root.place.root === true; onTriggered: root.library.removeFolder(root.place.path) }
 }

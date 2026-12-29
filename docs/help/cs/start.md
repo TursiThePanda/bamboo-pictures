@@ -17,7 +17,7 @@ Kliknutím pravým tlačítkem na album nebo složku otevřete nabídku.
 
 ## Nové obrázky
 
-Nové obrázky v přidaných složkách se objeví samy. Síťové složky se čtou každých pět minut. V Nastavení > Složky to můžete vypnout a hledat nové obrázky ručně.
+Nové obrázky v přidaných složkách se objeví samy. Síťové složky se čtou každých pět minut. V Nastavení > Složky to můžete vypnout a hledat nové obrázky ručně. Pravým tlačítkem na složce a volbou **Prohledat složku** ji projdete hned, i s podsložkami.
 
 ## Co se zobrazí po spuštění
 

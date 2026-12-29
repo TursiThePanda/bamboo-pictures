@@ -29,6 +29,7 @@ struct Library::Scan {
     struct Known { int id; qint64 modified, bytes, created; };
     QHash<QString, Known> known; // by path
     std::atomic<bool> stop = false;
+    bool whole = true; // all folders, not only one
     // results
     QSet<QString> seen;
     QStringList skipped; // folders that could not be read: what is inside stays as it was
@@ -1152,14 +1153,29 @@ void Library::rescan()
         m_again = true;
         return;
     }
-    if (m_roots.isEmpty()) return;
+    if (!m_roots.isEmpty()) startScan(m_roots, true);
+}
+
+void Library::scanFolder(const QString &path)
+{
+    if (std::none_of(m_roots.begin(), m_roots.end(), [&](const QString &r) { return r == path || under(path, r); })) return;
+    if (!m_scanning) return startScan({path}, false);
+    if (!m_toScan.contains(path)) m_toScan << path;
+}
+
+void Library::startScan(const QStringList &folders, bool whole)
+{
     auto scan = std::make_shared<Scan>();
-    scan->roots = m_roots;
+    scan->roots = folders;
+    scan->whole = whole;
+    m_fresh = 0;
     for (const Picture &p : m_all)
         if (p.id > 0) scan->known.insert(p.path, {p.id, p.modified, p.bytes, p.created});
     m_scan = scan;
-    m_regular.stop();
-    m_scanTime.start();
+    if (whole) { // one folder says nothing about the time that all take
+        m_regular.stop();
+        m_scanTime.start();
+    }
     m_scanning = true;
     m_scanned = 0;
     emit scanChanged();
@@ -1218,6 +1234,7 @@ void Library::take(std::vector<Picture> batch)
             m_byPath.insert(p.path, int(m_all.size()));
             m_byId.insert(p.id, int(m_all.size()));
             m_all.push_back(std::move(p));
+            ++m_fresh;
         }
     }
     m_scanned += int(batch.size());
@@ -1242,8 +1259,17 @@ void Library::finish(const std::shared_ptr<Scan> &scan)
         // Only marked, not removed: when the file comes back, its star and albums come back with it.
         if (!gone.empty()) m_store.setMissing(gone, true);
         if (!back.empty()) m_store.setMissing(back, false);
-        if (const auto old = m_watcher.directories(); !old.isEmpty()) m_watcher.removePaths(old);
-        if (m_autoLook && !scan->folders.isEmpty()) m_watcher.addPaths(scan->folders.first(std::min<qsizetype>(scan->folders.size(), 4000)));
+        QStringList watched = m_watcher.directories(), folders = scan->folders;
+        if (scan->whole) {
+            if (!watched.isEmpty()) m_watcher.removePaths(watched);
+            watched.clear();
+        } else { // the other folders stay watched
+            const QSet<QString> have(watched.begin(), watched.end());
+            folders.removeIf([&](const QString &f) { return have.contains(f); });
+        }
+        folders = folders.first(std::clamp<qsizetype>(4000 - watched.size(), 0, folders.size()));
+        if (m_autoLook && !folders.isEmpty()) m_watcher.addPaths(folders);
+        m_fresh += int(back.size());
         if (!scan->created.empty()) m_store.setCreated(scan->created);
         for (const auto &[id, time] : scan->created) m_all[m_byId.value(id)].created = time;
         if (!gone.empty() || !back.empty() || m_scanned || !scan->created.empty()) {
@@ -1255,8 +1281,10 @@ void Library::finish(const std::shared_ptr<Scan> &scan)
     if (!m_touched.isEmpty()) { m_touched.clear(); m_again = true; }
     m_scan.reset();
     emit scanChanged();
-    if (std::exchange(m_again, false)) rescan();
-    else lookLater();
+    if (!scan->whole && !scan->stop) emit folderScanned(scan->roots.first().section(u'/', -1), m_fresh, !scan->skipped.contains(scan->roots.first()));
+    if (scan->whole) lookLater();
+    if (!m_toScan.isEmpty()) startScan({m_toScan.takeFirst()}, false);
+    else if (std::exchange(m_again, false)) rescan();
 }
 
 // ---- a picture opened from the system

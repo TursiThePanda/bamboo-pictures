@@ -199,7 +199,17 @@ do {
             try! f.createDirectory(atPath: root + "/Twin/Inner", withIntermediateDirectories: true); try! f.copyItem(atPath: l.picture(find(l, "a.jpg"))!.path, toPath: root + "/Twin/Inner/twin.jpg")
             l.rescan(); until { l.total == n + 1 && l.layout.headings.count == t.count + 1 }
             check(titles().contains("Deep / Inner") && titles().contains("Twin / Inner") && !titles().contains("Inner"), "twins: \(titles())")
-            try! f.removeItem(atPath: root + "/Twin"); l.rescan(); until { l.total == n }; l.setGroup(.none); l.scope = old
+            // Only one folder: what is new or gone elsewhere is not looked at
+            var said: [Library.News] = []; let old2 = l.onNews; l.onNews = { said.append($0) }; l.setAutoLook(false)
+            let a = l.picture(find(l, "a.jpg"))!.path; func has(_ n: String) -> Bool { names(l).contains(n) }
+            try! f.copyItem(atPath: a, toPath: root + "/Twin/Inner/second.jpg"); try! f.copyItem(atPath: a, toPath: root + "/Deep/other.jpg"); try! f.removeItem(atPath: root + "/Twin/Inner/twin.jpg")
+            until { !l.scanning }; l.scanFolder(root + "/Twin"); until { said.count == 1 }; same(said.last, .scanned("Twin", 1, true)); check(has("second.jpg") && !has("twin.jpg") && !has("other.jpg"), "only this folder")
+            l.scanFolder(root + "/Twin"); l.scanFolder(root + "/Deep"); l.scanFolder(root + "/Deep"); until { said.count == 3 }
+            same(said[1], .scanned("Twin", 0, true)); same(said[2], .scanned("Deep", 1, true)); check(has("other.jpg"), "the second one waits")
+            l.scanFolder("/somewhere"); check(!l.scanning, "no folder of the library")
+            try! f.removeItem(atPath: root + "/Deep/other.jpg"); try! f.removeItem(atPath: root + "/Twin"); l.scanFolder(root + "/Twin"); until { said.count == 4 }
+            same(said[3], .scanned("Twin", 0, false)); check(has("second.jpg"), "a folder that cannot be read stays as it was")
+            l.onNews = old2; l.setAutoLook(true); l.rescan(); until { l.total == n }; l.setGroup(.none); l.scope = old
             l.setPanelWidth(1000); same(l.settings.panelWidth, 480); l.setPanelWidth(10); same(l.settings.panelWidth, 180); l.setPanelWidth(232)
         }
 

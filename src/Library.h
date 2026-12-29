@@ -210,6 +210,7 @@ public:
     Q_INVOKABLE void addFolder(const QUrl &url);
     Q_INVOKABLE void removeFolder(const QString &path);
     Q_INVOKABLE void rescan();
+    Q_INVOKABLE void scanFolder(const QString &path); // only this one and what is inside; answers with folderScanned
     Q_INVOKABLE void flip(const QString &key); // open or close a row of a tree
 
     Q_INVOKABLE int createAlbum(const QString &name, int parent);
@@ -253,6 +254,7 @@ signals:
     void foldersChanged();
     void selectionChanged();
     void scanChanged();
+    void folderScanned(const QString &name, int fresh, bool readable);
     void undoChanged();
     void fileOpened(int index);
     void trashed(int count);
@@ -334,6 +336,9 @@ private:
     QTimer m_soon, m_rescan, m_save, m_regular;
     QElapsedTimer m_scanTime;
     void lookLater();
+    void startScan(const QStringList &folders, bool whole);
+    QStringList m_toScan; // folders that wait for the scan that runs
+    int m_fresh = 0;      // pictures that this scan brought
     QFuture<void> m_work;
     std::shared_ptr<Scan> m_scan;
     bool m_scanning = false, m_again = false;

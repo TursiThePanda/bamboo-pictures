@@ -34,59 +34,65 @@
   ]
  },
  "plurals": {
-  "%n pictures": [
-   "1 obrázek",
-   "%n obrázky",
-   "%n obrázků"
-  ],
   "%n albums": [
    "1 album",
    "%n alba",
    "%n alb"
-  ],
-  "%n pictures copied": [
-   "1 obrázek zkopírován",
-   "%n obrázky zkopírovány",
-   "%n obrázků zkopírováno"
-  ],
-  "%n pictures added to %1": [
-   "1 obrázek přidán do alba %1",
-   "%n obrázky přidány do alba %1",
-   "%n obrázků přidáno do alba %1"
-  ],
-  "%n pictures moved to Trash": [
-   "1 obrázek přesunut do koše",
-   "%n obrázky přesunuty do koše",
-   "%n obrázků přesunuto do koše"
-  ],
-  "%n pictures deleted": [
-   "1 obrázek smazán",
-   "%n obrázky smazány",
-   "%n obrázků smazáno"
-  ],
-  "%n pictures brought back from the Trash": [
-   "1 obrázek vrácen z koše",
-   "%n obrázky vráceny z koše",
-   "%n obrázků vráceno z koše"
-  ],
-  "Delete %n pictures permanently?": [
-   "Smazat 1 obrázek natrvalo?",
-   "Smazat %n obrázky natrvalo?",
-   "Smazat %n obrázků natrvalo?"
   ],
   "%n filters are on": [
    "1 zapnutý filtr",
    "%n zapnuté filtry",
    "%n zapnutých filtrů"
   ],
+  "%n new pictures in %1": [
+   "1 nový obrázek ve složce %1",
+   "%n nové obrázky ve složce %1",
+   "%n nových obrázků ve složce %1"
+  ],
+  "%n pictures": [
+   "1 obrázek",
+   "%n obrázky",
+   "%n obrázků"
+  ],
+  "%n pictures added to %1": [
+   "1 obrázek přidán do alba %1",
+   "%n obrázky přidány do alba %1",
+   "%n obrázků přidáno do alba %1"
+  ],
+  "%n pictures brought back from the Trash": [
+   "1 obrázek vrácen z koše",
+   "%n obrázky vráceny z koše",
+   "%n obrázků vráceno z koše"
+  ],
+  "%n pictures copied": [
+   "1 obrázek zkopírován",
+   "%n obrázky zkopírovány",
+   "%n obrázků zkopírováno"
+  ],
   "%n pictures could not be deleted": [
    "1 obrázek se nepodařilo smazat",
    "%n obrázky se nepodařilo smazat",
    "%n obrázků se nepodařilo smazat"
+  ],
+  "%n pictures deleted": [
+   "1 obrázek smazán",
+   "%n obrázky smazány",
+   "%n obrázků smazáno"
+  ],
+  "%n pictures moved to Trash": [
+   "1 obrázek přesunut do koše",
+   "%n obrázky přesunuty do koše",
+   "%n obrázků přesunuto do koše"
+  ],
+  "Delete %n pictures permanently?": [
+   "Smazat 1 obrázek natrvalo?",
+   "Smazat %n obrázky natrvalo?",
+   "Smazat %n obrázků natrvalo?"
   ]
  },
  "texts": {
   "%1 %": "%1 %",
+  "%1 cannot be read now": "%1 teď nejde přečíst",
   "%1 could not be brought back. Look for it in the Trash.": "%1 se nepodařilo vrátit. Hledejte ho v koši.",
   "%1 could not be deleted": "%1 se nepodařilo smazat",
   "%1 is not a picture this app can read": "%1 není obrázek, který tato aplikace umí přečíst",
@@ -96,6 +102,7 @@
   "%1 is not there": "%1 tam není",
   "%1 px": "%1 px",
   "%1 selected": "Vybráno: %1",
+  "1 new picture in %1": "1 nový obrázek ve složce %1",
   "2024, 2024-07 or 2024-07-15": "2024, 2024-07 nebo 2024-07-15",
   "About Bamboo Pictures": "O aplikaci Bamboo Pictures",
   "Actual": "Skutečná",
@@ -219,6 +226,7 @@
   "No album has that name": "Žádné album se tak nejmenuje",
   "No albums yet": "Zatím žádná alba",
   "No folders yet": "Zatím žádné složky",
+  "No new pictures in %1": "Žádné nové obrázky ve složce %1",
   "No pictures": "Žádné obrázky",
   "No pictures here": "Tady nejsou žádné obrázky",
   "No starred pictures": "Žádné obrázky s hvězdičkou",
@@ -251,6 +259,7 @@
   "Same as the system": "Podle systému",
   "Save as Smart Album…": "Uložit jako chytré album…",
   "Save in “%1”": "Uložit do „%1“",
+  "Scan Folder": "Prohledat složku",
   "Scrolling an open picture": "Kolečko nad obrázkem",
   "Search": "Hledat",
   "Search Help": "Hledat v nápovědě",
@@ -272,6 +281,7 @@
   "Size of an open picture": "Velikost obrázku",
   "Size of list rows": "Velikost řádků",
   "Size of tiles": "Velikost dlaždic",
+  "Slide to the next picture": "Přejíždět na další obrázek",
   "Smaller": "Menší",
   "Sort and group": "Řazení a seskupení",
   "Sort By": "Seřadit podle",
@@ -307,7 +317,6 @@
   "Week": "Týden",
   "Window": "Okno",
   "Year": "Rok",
-  "Zoom": "Zoom",
-  "Slide to the next picture": "Přejíždět na další obrázek"
+  "Zoom": "Zoom"
  }
 }

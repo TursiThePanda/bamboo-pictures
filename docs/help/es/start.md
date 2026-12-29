@@ -17,7 +17,7 @@ Un clic derecho en un álbum o una carpeta abre su menú.
 
 ## Imágenes nuevas
 
-Las imágenes nuevas de las carpetas añadidas aparecen solas. Las carpetas de red se leen cada cinco minutos. Puede desactivarlo en Ajustes > Carpetas y buscar las imágenes nuevas a mano.
+Las imágenes nuevas de las carpetas añadidas aparecen solas. Las carpetas de red se leen cada cinco minutos. Puede desactivarlo en Ajustes > Carpetas y buscar las imágenes nuevas a mano. Con un clic derecho en una carpeta y **Examinar carpeta** se lee enseguida, con sus subcarpetas.
 
 ## Qué se muestra al iniciar
 

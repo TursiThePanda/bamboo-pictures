@@ -66,8 +66,17 @@ final class WindowTest {
             check(p.readable && image != nil && abs(Double(image!.width) / Double(image!.height) - p.aspect) < 0.03, "\(kind) is read")
         }
         await picture("tiles")
+        do {    // the window buttons, and that the toolbar behind them takes no clicks from what lies under it
+            let h = m.window.frame.height, f = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].map { b in let v = m.window.standardWindowButton(b)!; return v.convert(v.bounds, to: nil) }
+            check(f[0].minX == h - f[0].maxY && f[0].minX > 15 && abs(h - f[0].midY - 26) < 1, "the window buttons are where macOS puts them: \(f[0].minX) \(h - f[0].maxY)")
+            let r = l.layout.rects[0]; click(c, CGPoint(x: r.midX, y: 24)); await until("a click at the top opens the picture") { v.active && !v.moving }
+            await wait(0.4); let b = v.bars[0].frame; check(b.minX > f[2].maxX + 8 && abs(b.midY - 26) < 1, "the bar of the viewer is in line with them: \(b)"); if CGPreflightScreenCaptureAccess() { m.window.alphaValue = 1; await shot("viewer-buttons", 0.2); m.window.alphaValue = 0 }
+            click(v, CGPoint(x: b.minX + 20, y: b.midY)); await until("the back button works") { !v.active }; await wait(0.3)
+        }
         await l.setGroupForTest(.month); await picture("tiles-month")
         for mode in [TileLayout.Mode.squares, .list, .film] { l.setMode(mode); await picture("\(mode.rawValue)") }
+        let scanItem = PlaceMenu.items("folder:" + l.roots[0], l, m.state).compactMap { $0 }.first { $0.title == "Scan Folder" }
+        await until("ready") { !l.scanning }; scanItem?.run(); await until("one folder is scanned") { m.state.note.hasPrefix("No new pictures in") }
         l.setMode(.tiles); l.setGroup(.folder); check(l.layout.headings.count > 1, "groups by folder"); await picture("tiles-folder"); l.setGroup(.none)
         do {    // the edge of the panel
             let e = m.edge
