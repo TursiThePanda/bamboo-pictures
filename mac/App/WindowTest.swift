@@ -459,6 +459,8 @@ final class WindowTest {
         check(try! fm.contentsOfDirectory(atPath: own.path).count == 3, "the files are gone from the folder")
         c.undo(nil); await until("Undo brings them back") { l.count == 5 }; check(l.index(of: kept).flatMap { l.picture($0) }?.starred == true, "with the star"); await wait(0.2)
         check(try! fm.contentsOfDirectory(atPath: own.path).count == 5, "the files are back too")
+        g.takeKeys(); l.toggle(1, range: false); key("\u{7f}", 51); await until("Delete takes the selected tile") { l.count == 4 }
+        c.undo(nil); await until("Undo brings it back too") { l.count == 5 }; await wait(0.2)
         l.star(l.index(of: kept))
         do { // a folder gets a new name in the panel, only with Enter, and its small pictures move along
             let path = l.folderRows[0].path, name = (path as NSString).lastPathComponent, up = (path as NSString).deletingLastPathComponent, total = l.total

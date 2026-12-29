@@ -629,8 +629,9 @@ final class GalleryView: NSView {
         case .end where library.count > 0: card = nil; current = max(0, library.count - 1); reveal(current, centre: false); refresh()
         case .pageUp: scroll(to: y - page)
         case .pageDown: scroll(to: y + page)
-        case .delete, .deleteForward where e.isARepeat: break     // a held key would take one picture after another
-        case .delete, .deleteForward: switch pointed { case .nothing: break; case .selection: host?.trash(nil); case .one(let i): host?.trash(i) }
+        case .delete, .deleteForward:
+            if e.isARepeat { break }     // a held key would take one picture after another
+            switch pointed { case .nothing: break; case .selection: host?.trash(nil); case .one(let i): host?.trash(i) }
         case .carriageReturn, .enter: if let c = card, library.cards.indices.contains(c) { library.scope = library.cards[c].key } else if library.count > 0 { host?.openPicture(current) }
         default:
             switch e.charactersIgnoringModifiers?.lowercased() {
