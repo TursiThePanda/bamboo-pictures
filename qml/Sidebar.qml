@@ -153,7 +153,7 @@ Rectangle {
                     anchors { fill: parent; margins: 2 } spacing: 2
                     Repeater {
                         model: [["tiles", qsTr("Tiles")], ["squares", qsTr("Squares")], ["list", qsTr("List")], ["film", qsTr("Film strip")]]
-                        IconButton { required property var modelData; width: (parent.width - 6) / 4; height: 28; corner: 6; ink: Theme.ink; glyph: modelData[0]; tip: modelData[1]; fill: root.library.mode === modelData[0] ? Theme.chosen : "transparent"; onClicked: root.library.mode = modelData[0] }
+                        IconButton { required property var modelData; width: (parent.width - 6) / 4; height: 28; corner: 6; ink: Theme.ink; glyph: modelData[0]; tip: modelData[1]; enabled: !root.library.copiesShown; fill: root.library.mode === modelData[0] ? Theme.chosen : "transparent"; onClicked: root.library.mode = modelData[0] }
                     }
                 }
             }

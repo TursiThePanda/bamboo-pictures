@@ -107,6 +107,8 @@ final class TileCanvas: NSView {
 
     var active: Bool { lib.film == strip }
 #if TESTING
+    func told(_ i: Int) -> (path: String, room: Double, need: Double)? { tiles[i]?.told }
+    func pillOnPicture(_ i: Int) -> Bool { tiles[i]?.pillOnPicture ?? false }
     var drawn: Int { tiles.values.filter { $0.drawn }.count }
     var cardsDrawn: Int { cards.values.filter { $0.drawn }.count }
 #endif

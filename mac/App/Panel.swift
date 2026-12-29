@@ -293,7 +293,7 @@ struct Panel: View {
                         Image(systemName: "list.bullet").help(tr("List")).accessibilityLabel(tr("List")).tag(TileLayout.Mode.list)
                         Image(systemName: "film").help(tr("Film Strip")).accessibilityLabel(tr("Film Strip")).tag(TileLayout.Mode.film)
                     }
-                    .pickerStyle(.segmented).buttonSizing(.flexible).labelsHidden()
+                    .pickerStyle(.segmented).buttonSizing(.flexible).labelsHidden().disabled(library.copiesShown)
                     OrderMenu(library: library)
                 }
             }

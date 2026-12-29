@@ -14,10 +14,12 @@ final class Tile {
     private var failed = false
 #if TESTING
     var drawn: Bool { art.contents != nil }
+    var pillOnPicture: Bool { pill.map { !$0.isHidden && art.frame.contains($0.frame) } ?? false }
+    var told: (path: String, room: Double, need: Double) { ((facts.count > 1 && !facts[1].isHidden ? facts[1].string as? String ?? "" : "").replacingOccurrences(of: "\u{200B}", with: ""), facts.count > 1 ? facts[1].frame.height : 0, facts.count > 1 ? max(Self.height(facts[1].string as? String ?? "", facts[1].frame.width), Self.height(facts[2].string as? String ?? "", facts[2].frame.width) - facts[2].frame.height + facts[1].frame.height) : 0) }
 #endif
     private let art = StillLayer(), ring = StillLayer(), row = StillLayer()
     private var caption: CALayer?, nameText: CATextLayer?, folderText: CATextLayer?, star: CALayer?, pill: CALayer?, pillText: CATextLayer?, circle: CALayer?, checkmark: CALayer?, unreadable: CATextLayer?
-    private var cells: [CATextLayer] = []
+    private var cells: [CATextLayer] = [], facts: [CATextLayer] = []
 
     struct Look { var kind: Kind; var radius: Double; var marked: Bool; var hot: Bool; var cursor: Bool; var current: Bool; var ghost: Bool; var scale: Double; var moment = 0; var copy = Library.CopyState.none }
 
@@ -56,7 +58,7 @@ final class Tile {
         let line = look.kind == .line, tile = look.kind == .tile
         art.frame = line ? Self.linePicture(bounds) : bounds
         art.cornerRadius = tile ? look.radius : 4
-        art.opacity = look.ghost ? 0 : look.kind == .strip && !look.current ? 0.72 : look.copy == .goes && look.kind != .strip ? 0.6 : 1
+        art.opacity = look.ghost ? 0 : look.kind == .strip && !look.current ? 0.72 : look.copy == .goes ? 0.6 : 1
         row.frame = bounds
         row.isHidden = !line
         row.backgroundColor = look.marked ? NSColor.controlAccentColor.withAlphaComponent(0.35).cgColor : look.hot ? NSColor.labelColor.withAlphaComponent(0.08).cgColor : nil
@@ -83,7 +85,7 @@ final class Tile {
             u.frame = CGRect(x: 8, y: bounds.midY - 8, width: max(0, bounds.width - 16), height: 17)
         }
 
-        let talks = tile && (look.hot || look.copy != .none) && !look.ghost && f.width > 70     // the folder is what tells copies apart
+        let talks = tile && look.hot && !look.ghost && f.width > 70
         if talks && caption == nil {
             let c = StillLayer(), n = Self.text(13, .semibold), d = Self.text(12, .regular)
             c.backgroundColor = CGColor(gray: 0.05, alpha: 0.76)
@@ -105,7 +107,7 @@ final class Tile {
             d.frame = CGRect(x: 10, y: 27, width: bounds.width - 20, height: 16)
         }
 
-        let stays = look.copy == .stays && look.kind != .strip && !look.ghost && f.width > 70
+        let stays = look.copy == .stays && line && !look.ghost
         if stays && pill == nil {
             let l = StillLayer(), t = Self.text(12, .semibold, .end)
             l.cornerRadius = 11
@@ -122,7 +124,7 @@ final class Tile {
             t.contentsScale = look.scale
             t.frame = CGRect(x: 0, y: 3, width: w, height: 16)
             l.backgroundColor = NSColor.controlAccentColor.cgColor
-            l.frame = CGRect(x: line ? bounds.width - w - 40 : 8, y: line ? ((bounds.height - 22) / 2).rounded() : 8, width: w, height: 22)
+            l.frame = CGRect(x: art.frame.minX + 7, y: art.frame.minY + 7, width: w, height: 22)
         }
 
         let starred = p.starred && tile && !look.ghost && f.width > 70
@@ -132,7 +134,7 @@ final class Tile {
             layer.addSublayer(star!)
         }
         star?.isHidden = !starred
-        if let s = star { s.frame.origin = CGPoint(x: stays ? pill!.frame.maxX + 6 : 9, y: stays ? 11 : 9) }
+        if let s = star { s.frame.origin = CGPoint(x: 9, y: 9) }
 
         let choice = (look.hot || look.marked) && look.kind != .strip && !look.ghost && f.width > 50
         if choice && circle == nil {
@@ -154,9 +156,10 @@ final class Tile {
         }
 
         if line && cells.isEmpty { cells = [Self.text(13, .semibold), Self.text(13, .regular), Self.text(13, .regular, .end)]; cells.forEach(layer.addSublayer) }
-        for c in cells { c.isHidden = !line }
-        if line {
-            let room = max(0, bounds.width - art.frame.width - 18 - (look.copy == .none ? 40 : 110)), parts = [0.36, 0.36, 0.28]
+        for c in cells { c.isHidden = !line || look.copy != .none }
+        showFacts(p, look, line && look.copy != .none)
+        if line && look.copy == .none {
+            let room = max(0, bounds.width - art.frame.width - 18 - 40), parts = [0.36, 0.36, 0.28]
             var x = art.frame.width + 18
             for (c, (text, part)) in zip(cells, zip([p.name, p.shownFolder, Grouping.dateTimeText(look.moment)], parts)) {
                 c.string = text
@@ -166,6 +169,35 @@ final class Tile {
                 x += room * part
             }
         }
+    }
+
+    /// Of a copy: all that tells it from the others, nothing left out.
+    private func showFacts(_ p: Picture, _ look: Look, _ on: Bool) {
+        if on && facts.isEmpty {
+            facts = [Self.text(13, .semibold), Self.text(12, .regular, .end), Self.text(12, .regular, .end)]
+            facts[1].isWrapped = true; facts[2].isWrapped = true
+            facts.forEach(layer.addSublayer)
+        }
+        for f in facts { f.isHidden = !on }
+        guard on else { return }
+        let x = art.frame.width + 18, room = max(0, bounds.width - x - 44), tall = min(48, Self.height(Self.breakable(p.path), room))
+        let texts = [p.name, Self.breakable(p.path), ((p.readable ? ["\(p.width) × \(p.height)"] : []) + [Int64(p.bytes).formatted(.byteCount(style: .file)), tr("Date modified") + ": " + Grouping.dateTimeText(Grouping.wallClock(p.modified))]).joined(separator: "   ·   ")]
+        let low = min(32, Self.height(texts[2], room))
+        var y = ((bounds.height - (17 + 3 + tall + 3 + low)) / 2).rounded()
+        for (n, h) in [17, tall, low].enumerated() {
+            let f = facts[n]
+            f.string = texts[n]
+            f.foregroundColor = (n < 2 ? NSColor.labelColor : NSColor.secondaryLabelColor).cgColor
+            f.contentsScale = look.scale
+            f.frame = CGRect(x: x, y: y, width: room, height: h)
+            y += h + 3
+        }
+    }
+    /// A path has few places to break a line, so any letter may be one.
+    static func breakable(_ s: String) -> String { s.map(String.init).joined(separator: "\u{200B}") }
+    static func height(_ text: String, _ width: Double) -> Double {
+        let s = CTFramesetterCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 12)]))
+        return Double(CTFramesetterSuggestFrameSizeWithConstraints(s, CFRange(), nil, CGSize(width: max(1, width), height: 10_000), nil).height).rounded(.up) + 1
     }
 
     /// The picture in a row of the list.

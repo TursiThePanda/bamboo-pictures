@@ -359,7 +359,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     func validateMenuItem(_ i: NSMenuItem) -> Bool {
         switch i.action {
         case #selector(rescan(_:)): i.isHidden = library.settings.autoLook; return !library.scanning
-        case #selector(setView(_:)): i.state = TileLayout.Mode.allCases[i.tag] == library.mode ? .on : .off; return !viewer.active
+        case #selector(setView(_:)): i.state = TileLayout.Mode.allCases[i.tag] == library.mode ? .on : .off; return !viewer.active && !library.copiesShown
         case #selector(setGroup(_:)): i.state = Grouping.allCases[i.tag] == library.group ? .on : .off; return !viewer.active
         case #selector(setSort(_:)): i.state = Sorting.allCases[i.tag] == library.sorting ? .on : .off; return !viewer.active
         case #selector(setAscending(_:)): i.state = (i.tag == 1) == library.settings.ascending ? .on : .off; return !viewer.active

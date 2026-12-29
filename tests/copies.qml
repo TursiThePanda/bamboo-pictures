@@ -29,7 +29,13 @@ TestCase {
         app.sidebar.placeMenu("folder:" + phone); wait(250); shot("copies-folder-menu"); press("Find Duplicates")
         until("copies are found", () => !lib.copySearch && lib.count === 13); wait(400)
         check(lib.shownSpare === 8 && lib.headingCount === 5 && bar.visible, "eight can go: " + lib.shownSpare); shot("copies")
-        lib.mode = "list"; wait(400); shot("copies-list"); lib.mode = "squares"; wait(300); shot("copies-squares"); lib.mode = "film"; wait(500); shot("copies-film"); lib.mode = "tiles"
+        const rows = [], look = i => { for (const c of i.children ?? []) { if (c.objectName === "tile" && c.index >= 0 && c.visible) rows.push(c); else look(c) } }
+        look(app.gallery); check(rows.length > 1 && rows.every(x => x.line && x.width === rows[0].width), "a row for each copy")
+        check(rows.every(x => named(x, "keep").visible === (lib.info(x.index).copy === "stays") && named(x, "keep").x + named(x, "keep").width < named(x, "wholePath").parent.x), "Stays is on the picture that stays")
+        const whole = () => rows.filter(x => x.index >= 0).every(x => { const p = named(x, "wholePath"); return p.text === lib.info(x.index).wholePath && p.text.endsWith(lib.info(x.index).name) && !p.truncated && !named(x, "facts").truncated && p.parent.height <= x.height })
+        check(whole(), "the whole path is there: " + lib.info(1).wholePath); check(lib.info(1).facts.length > 20, lib.info(1).facts)
+        app.width = 700; wait(300); check(whole(), "also in a small window"); shot("copies-small"); app.width = 1280; wait(300)
+        lib.scope = "all"; lib.mode = "film"; wait(200); lib.scope = "duplicates:" + phone; wait(400); check(lib.mode === "list" && !app.gallery.film, "also after the film strip"); lib.scope = "all"; check(lib.mode === "film", "which returns"); lib.mode = "tiles"; lib.scope = "duplicates:" + phone; until("found again", () => !lib.copySearch && lib.count === 13); wait(300)
         lib.theme = "light"; wait(400); shot("copies-light"); lib.theme = "dark"; wait(200)
         const first = lib.info(1), r = lib.rect(1); check(first.copy === "goes", "the second one goes")
         mouseClick(app.contentItem, app.gallery.x + r.x + 40, r.y + 60, Qt.RightButton); wait(250); shot("copies-menu"); press("Keep This One"); wait(150)

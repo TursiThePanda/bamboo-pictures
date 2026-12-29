@@ -233,7 +233,9 @@ final class Library: ObservableObject {
     @Published private(set) var cards: [Card] = []
     private(set) var cardLayout = CardLayout()
     /// The film strip has no room above its large picture; the overview of albums has nothing else to show.
-    var film: Bool { mode == .film && scope != "albums" }
+    var film: Bool { mode == .film && scope != "albums" && !copiesShown }
+    /// Copies always have a row each, with all that tells them apart.
+    private var wantedMode: TileLayout.Mode { copiesShown ? .list : TileLayout.Mode(rawValue: settings.mode) ?? .tiles }
     var length: Double { film ? layout.length : max(layout.length, cardLayout.bottom > 0 ? cardLayout.bottom + CardLayout.pad : 0) }
 
     private func card(_ a: Album) -> Card {
@@ -367,6 +369,8 @@ final class Library: ObservableObject {
 
     func relayout() {
         let g = shownGroup, same = copiesShown
+        input.mode = wantedMode
+        input.tall = same
         input.grouped = same || g != .none
         cardLayout = film ? CardLayout() : CardLayout(cards.count, width: input.width, size: input.size)
         input.top = cardLayout.bottom > 0 ? cardLayout.bottom + 22 - margin : 0
@@ -395,7 +399,7 @@ final class Library: ObservableObject {
         change(&s)
         guard s != settings else { return }
         settings = s
-        input.mode = TileLayout.Mode(rawValue: s.mode) ?? .tiles
+        input.mode = wantedMode
         input.gap = s.gap
         input.size = s.tileSize
         input.row = s.rowSize
@@ -410,7 +414,7 @@ final class Library: ObservableObject {
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
         try? e.encode(settings).write(to: data.appendingPathComponent("settings.json"), options: .atomic)
     }
-    func setMode(_ m: TileLayout.Mode) { guard m != mode else { return }; set { $0.mode = m.rawValue }; relayout() }
+    func setMode(_ m: TileLayout.Mode) { guard m != mode, !copiesShown else { return }; set { $0.mode = m.rawValue }; relayout() }
     func setGroup(_ g: Grouping) { guard g != group else { return }; set { $0.group = g.rawValue }; order(); relayout() }
     /// Also turns it the way that is usual for it.
     func setSort(_ s: Sorting) {

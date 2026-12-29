@@ -13,6 +13,7 @@ struct TileLayout: Sendable {
         var row = 1.0           // size factor of the rows of the list, 0.7 to 5
         var grouped = false
         var top = 0.0           // room above the pictures, for albums; not in the film strip
+        var tall = false        // rows with room for the whole path, for duplicates
     }
     struct Item: Sendable { var aspect: Double; var group: Int }
     struct Heading: Sendable { var pos: Double; var first: Int; var count: Int }
@@ -64,7 +65,7 @@ struct TileLayout: Sendable {
                 y += snug ? 16 + 21 + 8 + gap : 21 + 2 + gap
             }
             if input.mode == .list {
-                let h = (46 * input.row).rounded()
+                let h = (input.tall ? 116 * max(1, input.row) : 46 * input.row).rounded()
                 for i in first...last {
                     rects[i] = CGRect(x: pad, y: y, width: room, height: h)
                     y += h + 2

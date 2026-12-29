@@ -17,6 +17,7 @@ public:
         bool grouped = false;
         double row = 1;        // size factor of the rows of the list, 0.7 to 5
         double top = 0;        // room above the pictures, for albums; not in the film strip
+        bool tall = false;     // rows with room for the whole path, for duplicates
     };
     struct Item { double aspect; qint64 group; };
     struct Heading { double pos; int first; int count; };

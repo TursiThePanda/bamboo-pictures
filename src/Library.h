@@ -118,7 +118,7 @@ public:
     int filters() const { return m_filter.active(); }
     QStringList wrongFilters() const { return m_filter.wrong(); }
     Q_INVOKABLE QStringList present(const QString &what) const; // each kind or camera of the library once
-    QString mode() const { return m_mode; }
+    QString mode() const { return copiesShown() ? QStringLiteral("list") : m_mode; } // copies always have a row each, with all that tells them apart
     void setMode(const QString &m);
     QString group() const { return m_group; }
     void setGroup(const QString &g);
@@ -333,7 +333,7 @@ private:
     qint64 moment(const Picture &p) const; // the date that goes with the sorting, for groups and the list
     void rebuildTrees();
     void exportAlbums();
-    bool film() const { return m_in.mode == TileLayout::Film && m_scope != u"albums"; } // the overview of albums has nothing to show in it
+    bool film() const { return m_in.mode == TileLayout::Film && m_scope != u"albums" && !copiesShown(); } // the overview of albums has nothing to show in it
     using Belongs = std::function<bool(const Picture &)>;
     Belongs belongs(const QString &scope, int depth = 0) const; // empty = every picture is in that place
     const Album *album(int id) const;

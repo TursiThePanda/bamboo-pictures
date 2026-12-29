@@ -216,6 +216,7 @@ const Picture *Library::at(int i) const { return i >= 0 && i < int(m_shown.size(
 void Library::setScope(const QString &s)
 {
     if (s == m_scope) return;
+    const QString look = mode();
     m_scope = s;
     if (s != u"opened" && !s.startsWith(u"duplicates")) { m_last = s; m_save.start(); }
     stopCopies();
@@ -223,6 +224,7 @@ void Library::setScope(const QString &s)
     clearSelection();
     refresh();
     emit scopeChanged();
+    if (look != mode()) emit viewChanged();
     if (s == u"starred") lookForFolders();
     lookForCopies();
 }
@@ -481,6 +483,9 @@ void Library::place()
 void Library::relayout()
 {
     const bool copies = copiesShown();
+    const QString m = mode();
+    m_in.mode = m == u"squares" ? TileLayout::Squares : m == u"list" ? TileLayout::List : m == u"film" ? TileLayout::Film : TileLayout::Tiles;
+    m_in.tall = copies;
     const Group g = ownOrder() || copies ? Group::None : Grouping::fromName(m_group); // dates would tear an own order apart
     std::vector<TileLayout::Item> items;
     items.reserve(m_shown.size());
@@ -505,9 +510,8 @@ void Library::relayout()
 
 void Library::setMode(const QString &m)
 {
-    if (m == m_mode) return;
+    if (m == m_mode || copiesShown()) return;
     m_mode = m;
-    m_in.mode = m == u"squares" ? TileLayout::Squares : m == u"list" ? TileLayout::List : m == u"film" ? TileLayout::Film : TileLayout::Tiles;
     relayout();
     emit viewChanged();
     m_save.start();
@@ -753,11 +757,17 @@ QVariantMap Library::info(int i, int) const
     QString folder = p->folder();
     QString copy; // in a group of the same files: stays or goes
     if (const auto it = m_copyOf.constFind(p->id); copiesShown() && it != m_copyOf.cend()) copy = m_copies[*it].all || m_copies[*it].keep == p->id ? QStringLiteral("stays") : QStringLiteral("goes");
+    const QString size = QLocale(Words::the().language()).formattedDataSize(p->bytes, 1, QLocale::DataSizeSIFormat);
+    QStringList facts; // of a copy, in its row
+    if (!copy.isEmpty()) {
+        if (p->width > 0) facts << QStringLiteral("%1 × %2").arg(p->width).arg(p->height);
+        facts << size << tr("Date modified") + QStringLiteral(": ") + Grouping::dateTimeText(Grouping::wallClock(p->modified));
+    }
     const QString home = QDir::homePath();
     if (folder == home || under(folder, home)) folder = u'~' + folder.mid(home.size());
-    return {{"id", p->id}, {"copy", copy}, {"guest", p->id < 0}, {"path", p->path}, {"name", p->name()}, {"folder", QDir::toNativeSeparators(folder)}, {"aspect", p->aspect()}, {"starred", p->starred},
+    return {{"id", p->id}, {"copy", copy}, {"guest", p->id < 0}, {"path", p->path}, {"wholePath", QDir::toNativeSeparators(p->path)}, {"facts", facts.join(QStringLiteral("   ·   "))}, {"name", p->name()}, {"folder", QDir::toNativeSeparators(folder)}, {"aspect", p->aspect()}, {"starred", p->starred},
             {"readable", p->width > 0}, {"camera", p->camera}, {"when", Grouping::dateTimeText(p->taken)}, {"moment", Grouping::dateTimeText(moment(*p))}, {"fromFile", p->takenFromFile},
-            {"size", QLocale(Words::the().language()).formattedDataSize(p->bytes, 1, QLocale::DataSizeSIFormat)}, {"width", p->width}, {"height", p->height}};
+            {"size", size}, {"width", p->width}, {"height", p->height}};
 }
 
 int Library::indexOf(int id, int) const { return m_place.value(id, -1); }

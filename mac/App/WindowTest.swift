@@ -490,11 +490,16 @@ final class WindowTest {
         let find = PlaceMenu.items(phone, l, m.state).compactMap { $0 }.first { $0.title == "Find Duplicates" }; check(find != nil, "in the menu of a folder"); find?.run()
         await until("copies are found") { !l.copySearch && l.count == 8 }; await wait(0.4)
         check(l.shownSpare == 4 && !m.copyBar.isHidden && l.picture(0)!.name == "IMG_\(l.picture(0)!.name.dropFirst(4).prefix(1)).jpg", "four can go: \(l.shownSpare)"); await picture("copies")
+        check(l.mode == .list && l.layout.rects[1].width == l.layout.rects[0].width && l.layout.rects[1].minY > l.layout.rects[0].maxY, "a row for each copy")
+        check(g.canvas.pillOnPicture(0) && !g.canvas.pillOnPicture(1), "Stays is on the picture that stays")
+        for i in 0..<2 { let t = g.canvas.told(i) ?? ("", 0, 1); check(t.path == l.picture(i)!.path && t.need <= t.room, "the whole path is there: \(t)") }
+        let wide = m.window.frame; m.window.setFrame(CGRect(x: wide.minX, y: wide.minY, width: 720, height: wide.height), display: true); await wait(0.5)
+        do { let t = g.canvas.told(1) ?? ("", 0, 1); check(t.path == l.picture(1)!.path && t.need <= t.room, "also in a small window: \(t) \(g.canvas.bounds.width)") }; await picture("copies-small"); m.window.setFrame(wide, display: true); await wait(0.4)
         func bare(_ x: NSMenu) -> [String] { x.items.flatMap { i in (i.isSeparatorItem || i.image != nil ? [] : [i.title]) + (i.submenu.map(bare) ?? []) } }
         let menu = m.menu(for: 1); check(bare(menu).isEmpty && menu.items.map(\.title).contains("Keep This One"), "the menu of a copy")
         menu.performActionForItem(at: menu.items.firstIndex { $0.title == "Keep This One" }!); await wait(0.3); check(l.picture(0)!.name.contains("(1)") && l.copyState(l.picture(0)!) == .stays, "another one can stay")
         l.keepAllCopies(0); await wait(0.3); check(l.shownSpare == 3 && l.copyState(l.picture(l.count - 1)!) == .stays, "or both of them")
-        l.setMode(.list); await picture("copies-list"); l.setMode(.film); await picture("copies-film"); l.setMode(.squares); await picture("copies-squares"); l.setMode(.tiles)
+        l.scope = "all"; l.setMode(.film); l.scope = "duplicates"; await wait(0.4); check(l.mode == .list && !l.film, "also after the film strip"); l.scope = "all"; check(l.mode == .film, "which returns"); l.setMode(.tiles)
         l.scope = phone; await wait(0.4); check(l.folderCopies == 3 && g.canvas.line.superview != nil && g.canvas.line.frame.maxY < l.layout.rects[0].minY, "the folder tells of them"); await picture("copies-line")
         let top = l.layout.rects[0].minY; l.setGroup(.folder); await wait(0.4); let row = l.layout.headings[0].pos + 10
         check(g.canvas.line.superview != nil && abs(g.canvas.line.frame.midY - row) < 1 && g.canvas.line.frame.maxX <= g.canvas.bounds.width && g.canvas.line.frame.width < 600, "it is on the line of the title: \(g.canvas.line.frame)"); await picture("copies-title")
