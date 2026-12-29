@@ -43,6 +43,31 @@ final class PictureDrag: NSObject, NSDraggingSource {
     func ignoreModifierKeys(for s: NSDraggingSession) -> Bool { true }
 }
 
+/// The title of the group that is seen. It stays at the top until the next one pushes it away. The mouse goes through it, so that the
+/// wheel and drags work as elsewhere; the canvas leaves out what lies under it.
+@MainActor
+final class StickyTitle: NSVisualEffectView {
+    static let height = 32.0, inset = 8.0
+    let title = Tile.text(15, .semibold, .end), count = Tile.text(12, .regular, .end)
+    private let text = FlippedView()
+    init() {
+        super.init(frame: .zero)
+        material = .headerView
+        blendingMode = .withinWindow
+        state = .active
+        isHidden = true
+        text.wantsLayer = true
+        text.layer = StillLayer()
+        text.layer!.addSublayer(title)
+        text.layer!.addSublayer(count)
+        text.autoresizingMask = [.width, .height]
+        addSubview(text)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// The tiles inside a scroll view: all pictures, or the row of small ones under the film strip.
 @MainActor
 final class TileCanvas: NSView {
@@ -137,18 +162,16 @@ final class TileCanvas: NSView {
                     titles.append((a, b))
                 }
                 let (a, b) = titles[used], text = lib.headingTitle(h[i])
-                a.isHidden = false; b.isHidden = strip
+                a.isHidden = !strip && i == gallery.stuck; b.isHidden = strip || a.isHidden
                 a.string = text; a.contentsScale = scale; b.contentsScale = scale
                 a.foregroundColor = (strip ? NSColor.secondaryLabelColor : NSColor.labelColor).cgColor
                 b.foregroundColor = NSColor.secondaryLabelColor.cgColor
                 if strip {
-                    a.frame = CGRect(x: h[i].pos, y: 2, width: max(30, (i + 1 < h.count ? h[i + 1].pos : lib.layout.length) - h[i].pos - 10), height: 16)
-                } else {
-                    let x = max(16, lib.margin), w = ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 15, weight: .semibold)]).width) + 2
-                    a.frame = CGRect(x: x, y: h[i].pos, width: w, height: 20)
-                    b.string = trn("%n pictures", h[i].count)
-                    b.frame = CGRect(x: x + w + 10, y: h[i].pos + 3, width: 160, height: 17)
-                }
+                    // It stays in sight until the next one comes.
+                    let room = max(30, (i + 1 < h.count ? h[i + 1].pos : lib.layout.length) - h[i].pos - 10)
+                    let w = min(room, ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width) + 2)
+                    a.frame = CGRect(x: max(h[i].pos, min(from + 4, h[i].pos + room - w)), y: 2, width: w, height: 16)
+                } else { place(a, b, text, h[i].count, y: h[i].pos) }
                 used += 1
                 i += 1
             }
@@ -156,9 +179,24 @@ final class TileCanvas: NSView {
         for t in titles[used...] { t.0.isHidden = true; t.1.isHidden = true }
     }
 
+    private func place(_ a: CATextLayer, _ b: CATextLayer, _ text: String, _ count: Int, y: Double) {
+        let x = max(16, lib.margin), w = ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 15, weight: .semibold)]).width) + 2
+        a.frame = CGRect(x: x, y: y, width: w, height: 20)
+        b.string = trn("%n pictures", count)
+        b.frame = CGRect(x: x + w + 10, y: y + 3, width: 160, height: 17)
+    }
+    func fill(_ s: StickyTitle, _ h: TileLayout.Heading) {
+        let text = lib.headingTitle(h), scale = window?.backingScaleFactor ?? 2
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            s.title.string = text; s.title.contentsScale = scale; s.count.contentsScale = scale
+            s.title.foregroundColor = NSColor.labelColor.cgColor; s.count.foregroundColor = NSColor.secondaryLabelColor.cgColor
+            place(s.title, s.count, text, h.count, y: StickyTitle.inset)
+        }
+    }
+
     // MARK: Mouse
 
-    func index(at p: CGPoint) -> Int? { lib.layout.index(at: strip ? CGPoint(x: p.x, y: p.y - 4) : p) }
+    func index(at p: CGPoint) -> Int? { !strip && gallery.covered(p) ? nil : lib.layout.index(at: strip ? CGPoint(x: p.x, y: p.y - 4) : p) }
     func card(at p: CGPoint) -> Card? { strip ? nil : lib.cardLayout.index(at: p).flatMap { lib.cards.indices.contains($0) ? lib.cards[$0] : nil } }
     private func setHot(_ i: Int?, _ c: Card? = nil) { if hot != i || hotCard != c?.key { hot = i; hotCard = c?.key; refresh() } }
     func findHot() {
@@ -285,7 +323,8 @@ final class GalleryView: NSView {
     let thumbs: Thumbs
     weak var host: GalleryHost?
     private(set) var canvas: TileCanvas!, stripCanvas: TileCanvas!
-    let pane = GalleryScroll(), strip = GalleryScroll()
+    let pane = GalleryScroll(), strip = GalleryScroll(), sticky = StickyTitle()
+    private(set) var stuck = -1         // the group whose title stays at the top
     private let big = StillLayer()
     private let bigHolder = Holder()
     private var bigTicket: Thumbs.Ticket?, bigKey = ""
@@ -312,6 +351,7 @@ final class GalleryView: NSView {
             NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: s.contentView)
         }
         pane.hasVerticalScroller = true
+        pane.addSubview(sticky, positioned: .above, relativeTo: pane.contentView)      // under the scroller
         pane.verticalLineScroll = 48        // for a mouse wheel; a trackpad gives its own distance
         strip.hasHorizontalScroller = true
         strip.sideways = true
@@ -332,7 +372,19 @@ final class GalleryView: NSView {
 
     @objc private func scrolled() { canvas.findHot(); refresh() }
     @objc private func colours() { refresh() }
-    func refresh() { canvas.refresh(); stripCanvas.refresh(); showBig() }
+    func refresh() { stick(); canvas.refresh(); stripCanvas.refresh(); showBig() }
+
+    private func stick() {
+        let h = library.input.grouped && !film ? library.layout.headings : [], y = pane.contentView.bounds.minY + StickyTitle.inset
+        stuck = h.isEmpty || y < h[0].pos ? -1 : library.layout.headingAt(y)
+        sticky.isHidden = stuck < 0
+        guard stuck >= 0 else { return }
+        let next = stuck + 1 < h.count ? h[stuck + 1].pos : .infinity
+        sticky.frame = CGRect(x: 0, y: min(0, next - y - StickyTitle.height), width: pane.bounds.width, height: StickyTitle.height)
+        canvas.fill(sticky, h[stuck])
+    }
+    /// A point of the canvas that lies under the title.
+    func covered(_ p: CGPoint) -> Bool { !sticky.isHidden && p.y < pane.contentView.bounds.minY + sticky.frame.maxY && p.y >= pane.contentView.bounds.minY }
 
     override func layout() {
         super.layout()
@@ -446,9 +498,9 @@ final class GalleryView: NSView {
         guard library.layout.rects.indices.contains(i) else { return }
         let r = library.layout.rects[i]
         if film { scrollStrip(to: r.midX - strip.contentView.bounds.width / 2, animated: !busy); return }
-        let c = pane.contentView.bounds, m = library.margin
+        let c = pane.contentView.bounds, m = library.margin, top = m + (library.input.grouped ? StickyTitle.height : 0)
         if centre { if r.minY < c.minY || r.maxY > c.maxY { scroll(to: r.midY - c.height / 2) } }
-        else if r.minY - m < c.minY { scroll(to: r.minY - m) }
+        else if r.minY - top < c.minY { scroll(to: r.minY - top) }
         else if r.maxY + m > c.maxY { scroll(to: r.maxY + m - c.height) }
     }
 

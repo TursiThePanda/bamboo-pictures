@@ -52,7 +52,8 @@ FocusScope {
         } else if (centre && (r.y < pane.contentY || r.y + r.height > pane.contentY + pane.height)) {
             pane.contentY = Math.max(0, Math.min(pane.contentHeight - pane.height, r.y + r.height / 2 - pane.height / 2))
         } else if (!centre) {
-            if (r.y - margin < pane.contentY) pane.contentY = Math.max(0, r.y - margin)
+            const top = margin + (library.grouped ? sticky.height : 0)
+            if (r.y - top < pane.contentY) pane.contentY = Math.max(0, r.y - top)
             else if (r.y + r.height + margin > pane.contentY + pane.height) pane.contentY = Math.min(Math.max(0, pane.contentHeight - pane.height), r.y + r.height + margin - pane.height)
         }
     }
@@ -193,7 +194,7 @@ FocusScope {
         acceptedButtons: Qt.NoButton // a mouse drags pictures out, only fingers move the view
         boundsBehavior: Flickable.StopAtBounds
         clip: true
-        ScrollBar.vertical: ScrollBar { width: 14; padding: 3; policy: ScrollBar.AsNeeded; minimumSize: 0.06; onPressedChanged: if (pressed) glide.stop() }
+        ScrollBar.vertical: ScrollBar { z: 2; width: 14; padding: 3; policy: ScrollBar.AsNeeded; minimumSize: 0.06; onPressedChanged: if (pressed) glide.stop() }
         WheelGlide { id: glide; view: pane }
         // It has to be here: outside, the list takes the wheel first and scrolls, and only at its ends the size would change.
         WheelHandler {
@@ -211,7 +212,7 @@ FocusScope {
                 readonly property int first: root.library.headingAt(pane.contentY - 100, root.library.revision)
                 readonly property int which: { const p = Math.min(root.library.headingCount, 40); return first + ((index - first) % p + p) % p }
                 readonly property var head: root.library.heading(which, root.library.revision)
-                visible: head.pos !== undefined
+                visible: head.pos !== undefined && which !== sticky.which
                 x: Math.max(16, root.margin); y: head.pos ?? 0; height: 21; spacing: 10
                 Text { text: parent.head.title ?? ""; color: Theme.ink; font { pixelSize: 15; weight: Font.DemiBold } }
                 Text { anchors.baseline: parent.children[0].baseline; text: qsTr("%n pictures", "", parent.head.count ?? 0); color: Theme.dim; font.pixelSize: 12 }
@@ -228,6 +229,26 @@ FocusScope {
             }
         }
         Item { Pool { from: pane.contentY; window: root.film ? 0 : pane.height; line: root.library.mode === "list" } }
+        // The title of the group that is seen stays at the top until the next one pushes it away.
+        Rectangle {
+            id: sticky
+            objectName: "sticky"
+            readonly property real inset: 8
+            readonly property int which: !root.film && root.library.grouped && root.library.headingCount > 0 && pane.contentY + inset >= root.library.heading(0, root.library.revision).pos
+                                         ? root.library.headingAt(pane.contentY + inset, root.library.revision) : -1
+            readonly property var head: root.library.heading(which, root.library.revision)
+            readonly property var after: root.library.heading(which + 1, root.library.revision)
+            readonly property string title: head.title ?? ""
+            parent: pane; z: 1; visible: which >= 0
+            width: pane.width; height: 32; color: Theme.veil(Theme.back, 0.94)
+            y: Math.min(0, (after.pos ?? Infinity) - inset - pane.contentY - height)
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; hoverEnabled: true } // not the picture under it
+            Row {
+                x: Math.max(16, root.margin); y: sticky.inset; height: 21; spacing: 10
+                Text { text: sticky.title; color: Theme.ink; font { pixelSize: 15; weight: Font.DemiBold } }
+                Text { anchors.baseline: parent.children[0].baseline; text: qsTr("%n pictures", "", sticky.head.count ?? 0); color: Theme.dim; font.pixelSize: 12 }
+            }
+        }
     }
     DropArea {
         id: area
@@ -306,7 +327,10 @@ FocusScope {
                     readonly property var head: root.library.heading(which, root.library.revision)
                     readonly property var after: root.library.heading(which + 1, root.library.revision)
                     visible: head.pos !== undefined && root.library.grouped
-                    x: head.pos ?? 0; y: 0; width: Math.max(30, (after.pos ?? root.library.length) - x - 10)
+                    readonly property real start: head.pos ?? 0
+                    readonly property real room: Math.max(30, (after.pos ?? root.library.length) - start - 10)
+                    width: Math.min(room, Math.ceil(implicitWidth))
+                    x: Math.max(start, Math.min(strip.contentX + 4, start + room - width)); y: 0 // stays in sight until the next one comes
                     text: head.title ?? ""; elide: Text.ElideRight; color: Theme.dim; font.pixelSize: 12
                 }
             }
