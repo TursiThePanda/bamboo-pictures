@@ -64,6 +64,8 @@ There is no account, and nothing about you or your pictures leaves the computer.
 - Rotate, resize and convert many pictures at once: JPEG, HEIC, AVIF, PNG and TIFF. As copies, or in place of the originals, which go to the Trash
 - Export for the web or an e-mail, without the place where the picture was taken
 
+![The editor with sliders for light and colour](docs/screenshots/editor.webp)
+
 **Files**
 - Rename a folder in the app, or tell it where a moved folder is now. Stars and albums stay
 - A picture renamed or moved in another program is found again with its stars and albums
