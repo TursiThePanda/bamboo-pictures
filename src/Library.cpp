@@ -78,6 +78,8 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     m_in.row = std::clamp(m_settings->value("rowSize", 1).toDouble(), 0.7, 5.0);
     m_in.size = std::clamp(m_settings->value("tileSize", 1).toDouble(), 0.4, 2.4);
     m_in.mode = m_mode == u"squares" ? TileLayout::Squares : m_mode == u"list" ? TileLayout::List : m_mode == u"film" ? TileLayout::Film : TileLayout::Tiles;
+    m_start = m_settings->value("start", "all").toString();
+    m_last = m_settings->value("last", "all").toString();
     const QStringList flipped = m_settings->value("flipped").toStringList();
     m_flipped = QSet<QString>(flipped.begin(), flipped.end());
 
@@ -103,6 +105,7 @@ Library::Library(const QString &dataFolder, QObject *parent) : QObject(parent), 
     m_roots = m_store.roots();
     m_albums = m_store.albums();
     m_inAlbum = m_store.albumPictures();
+    m_starredFolders = m_store.starredFolders();
     refresh();
     rebuildTrees();
     rescan();
@@ -115,6 +118,8 @@ Library::~Library()
     m_work.waitForFinished();
     m_guestWork.waitForFinished();
     m_mover.waitForFinished();
+    m_ask.waitForFinished();
+    m_startAsk.waitForFinished();
     if (m_save.isActive()) saveSettings();
 }
 
@@ -133,6 +138,8 @@ void Library::saveSettings()
     m_settings->setValue("gap", m_in.gap);
     m_settings->setValue("tileSize", m_in.size);
     m_settings->setValue("rowSize", m_in.row);
+    m_settings->setValue("start", m_start);
+    m_settings->setValue("last", m_last);
     m_settings->setValue("flipped", QStringList(m_flipped.begin(), m_flipped.end()));
 }
 
@@ -149,10 +156,12 @@ void Library::setScope(const QString &s)
 {
     if (s == m_scope) return;
     m_scope = s;
+    if (s != u"opened") { m_last = s; m_save.start(); }
     m_anchor = 0;
     clearSelection();
     refresh();
     emit scopeChanged();
+    if (s == u"starred") lookForFolders();
 }
 
 void Library::setSearch(const QString &s)
@@ -184,31 +193,117 @@ QStringList Library::present(const QString &what) const
     return out;
 }
 
+static QStringList wordsOf(const QString &text) { return text.simplified().split(u' ', Qt::SkipEmptyParts); }
+
+static bool matches(const Picture &p, const QStringList &words)
+{
+    if (words.isEmpty()) return true;
+    const QDate d = QDateTime::fromMSecsSinceEpoch(p.taken, QTimeZone::UTC).date();
+    const QString text = p.path + u' ' + p.camera + u' ' + d.toString(Qt::ISODate) + u' ' + QLocale(QLocale::English).toString(d, QStringLiteral("d MMMM yyyy"));
+    return std::all_of(words.begin(), words.end(), [&](const QString &w) { return text.contains(w, Qt::CaseInsensitive); });
+}
+
+const Album *Library::album(int id) const
+{
+    const auto it = std::find_if(m_albums.begin(), m_albums.end(), [id](const Album &a) { return a.id == id; });
+    return it == m_albums.end() ? nullptr : &*it;
+}
+
+Library::Belongs Library::belongs(const QString &scope, int depth) const
+{
+    if (scope == u"all") return {};
+    if (scope == u"starred") return [](const Picture &p) { return p.starred; };
+    if (scope.startsWith(u"folder:"))
+        return [folder = scope.mid(7), inside = m_subfolders](const Picture &p) { return inside ? under(p.path, folder) : p.folder() == folder; };
+    const Album *a = scope.startsWith(u"album:") && depth < 8 ? album(scope.mid(6).toInt()) : nullptr;
+    if (!a) return [](const Picture &) { return false; };
+    if (a->rule) {
+        const Belongs within = belongs(a->rule->value("within").toString(), depth + 1);
+        return [within, filter = Filter(a->rule->value("filter").toMap()), words = wordsOf(a->rule->value("search").toString())](const Picture &p) {
+            return filter.passes(p) && (!within || within(p)) && matches(p, words);
+        };
+    }
+    QSet<int> ids;
+    for (int x : albumAndInside(a->id)) ids.unite(m_inAlbum.value(x));
+    return [ids](const Picture &p) { return ids.contains(p.id); };
+}
+
+// ---- albums and folders as tiles
+
+void Library::makeCards()
+{
+    QVariantList out;
+    const QStringList words = wordsOf(m_search);
+    const auto fits = [&](const QString &name) { return std::all_of(words.begin(), words.end(), [&](const QString &w) { return name.contains(w, Qt::CaseInsensitive); }); };
+    const auto add = [&](const QString &key, const QString &kind, const QString &name, int count, int inside, bool starred, bool away) {
+        if (!fits(name)) return;
+        const int cover = m_covers.value(key);
+        out << QVariantMap{{"key", key}, {"kind", kind}, {"name", name}, {"count", count}, {"inside", inside}, {"cover", cover},
+                           {"aspect", cover ? m_all[m_byId.value(cover)].aspect() : 1.0}, {"starred", starred}, {"away", away}};
+    };
+    const auto addAlbum = [&](const Album &a) {
+        const QString key = QStringLiteral("album:%1").arg(a.id);
+        int count = 0;
+        for (const QVariant &row : std::as_const(m_albumTree))
+            if (row.toMap().value("id").toInt() == a.id) count = row.toMap().value("count").toInt();
+        add(key, a.rule ? QStringLiteral("smart") : QStringLiteral("album"), a.name, count,
+            int(std::count_if(m_albums.begin(), m_albums.end(), [&](const Album &b) { return b.parent == a.id; })), a.starred, false);
+    };
+    if (m_scope == u"albums") {
+        for (const Album &a : m_albums) if (!words.isEmpty() || !a.parent) addAlbum(a);
+    } else if (!m_filter.active() && m_scope == u"starred") {
+        for (const Album &a : m_albums) if (a.starred) addAlbum(a);
+        QStringList folders(m_starredFolders.begin(), m_starredFolders.end());
+        folders.sort(Qt::CaseInsensitive);
+        for (const QString &f : std::as_const(folders)) {
+            if (std::none_of(m_roots.begin(), m_roots.end(), [&](const QString &r) { return f == r || under(f, r); })) continue;
+            const QString name = f.section(u'/', -1);
+            add(QStringLiteral("folder:") + f, QStringLiteral("folder"), name.isEmpty() ? f : name, m_folderCounts.value(f), 0, true, m_away.contains(f));
+        }
+    } else if (!m_filter.active() && scopeAlbum()) {
+        for (const Album &a : m_albums) if (a.parent == scopeAlbum()) addAlbum(a);
+    }
+    if (out == m_cardRows) return;
+    m_cardRows = out;
+    m_cards.build(int(out.size()), m_in.width, m_in.size);
+    emit cardsChanged();
+}
+
+// Asked beside the window: a server that does not answer takes its time.
+void Library::lookForFolders()
+{
+    if (m_starredFolders.isEmpty() || m_ask.isRunning()) return;
+    m_ask = QtConcurrent::run([this, ask = m_starredFolders] {
+        QSet<QString> gone;
+        for (const QString &f : ask) if (!QFileInfo(f).isDir()) gone << f;
+        QMetaObject::invokeMethod(this, [this, gone] {
+            if (gone == m_away) return;
+            m_away = gone;
+            makeCards();
+        }, Qt::QueuedConnection);
+    });
+}
+
+QString Library::cover(int id, double pixels) const
+{
+    const auto it = m_byId.constFind(id);
+    if (it == m_byId.cend() || !m_all[*it].width) return {};
+    return Thumbnails::url(false, pixels <= 340 ? 320 : pixels <= 700 ? 640 : 1280, m_all[*it].modified, m_all[*it].path);
+}
+
 void Library::refresh()
 {
-    QSet<int> album;
-    const bool byAlbum = m_scope.startsWith(u"album:");
-    if (byAlbum)
-        for (int a : albumAndInside(m_scope.mid(6).toInt())) album.unite(m_inAlbum.value(a));
-    const QString folder = m_scope.startsWith(u"folder:") ? m_scope.mid(7) : QString();
-    const bool starred = m_scope == u"starred", guests = m_scope == u"opened";
-    const QStringList words = m_search.simplified().split(u' ', Qt::SkipEmptyParts);
-
+    const bool guests = m_scope == u"opened";
+    const Belongs in = guests ? Belongs() : belongs(m_scope);
+    const QStringList words = wordsOf(m_search);
     m_shown.clear();
-    for (int i = 0; i < int(m_all.size()); ++i) {
+    for (int i = 0; m_scope != u"albums" && i < int(m_all.size()); ++i) {
         const Picture &p = m_all[i];
-        if (starred && !p.starred) continue;
-        if (byAlbum && !album.contains(p.id)) continue;
-        if (!folder.isEmpty() && !(m_subfolders ? under(p.path, folder) : p.folder() == folder)) continue;
         if (guests ? p.id > 0 || p.missing || p.folder() != m_guest : !visible(p)) continue;
-        if (!m_filter.passes(p)) continue;
-        if (!words.isEmpty()) {
-            const QDate d = QDateTime::fromMSecsSinceEpoch(p.taken, QTimeZone::UTC).date();
-            const QString text = p.path + u' ' + p.camera + u' ' + d.toString(Qt::ISODate) + u' ' + QLocale(QLocale::English).toString(d, QStringLiteral("d MMMM yyyy"));
-            if (!std::all_of(words.begin(), words.end(), [&](const QString &w) { return text.contains(w, Qt::CaseInsensitive); })) continue;
-        }
-        m_shown.push_back(i);
+        if (in && !in(p)) continue;
+        if (m_filter.passes(p) && matches(p, words)) m_shown.push_back(i);
     }
+    makeCards();
     order();
 
     // A hidden picture must never stay selected, or an action would touch something nobody sees.
@@ -226,6 +321,17 @@ qint64 Library::moment(const Picture &p) const
 // Groups go by date, newest first unless the dates themselves ascend. Inside a group the chosen order holds.
 void Library::order()
 {
+    if (ownOrder()) {
+        // Pictures that came later have no place yet and go to the end, the oldest first.
+        QHash<int, int> rank;
+        for (int id : ownOrderOf(scopeAlbum())) rank.insert(id, int(rank.size()));
+        std::sort(m_shown.begin(), m_shown.end(), [&](int a, int b) {
+            const Picture &p = m_all[a], &q = m_all[b];
+            const int x = rank.value(p.id, INT_MAX), y = rank.value(q.id, INT_MAX);
+            return x != y ? x < y : p.taken != q.taken ? p.taken < q.taken : p.path < q.path;
+        });
+        return place();
+    }
     struct Item { qint64 group, key; int name, at; };
     const Group g = Grouping::fromName(m_group);
     const bool dates = m_sort == u"taken" || m_sort == u"created" || m_sort == u"modified", kinds = m_sort == u"kind", up = m_ascending, groupsUp = dates && up;
@@ -260,6 +366,11 @@ void Library::order()
         return m_all[a.at].path < m_all[b.at].path;
     });
     for (size_t i = 0; i < items.size(); ++i) m_shown[i] = items[i].at;
+    place();
+}
+
+void Library::place()
+{
     m_place.clear();
     m_place.reserve(int(m_shown.size()));
     for (int i = 0; i < int(m_shown.size()); ++i) m_place.insert(m_all[m_shown[i]].id, i);
@@ -267,11 +378,13 @@ void Library::order()
 
 void Library::relayout()
 {
-    const Group g = Grouping::fromName(m_group);
+    const Group g = ownOrder() ? Group::None : Grouping::fromName(m_group); // dates would tear an own order apart
     std::vector<TileLayout::Item> items;
     items.reserve(m_shown.size());
     for (int i : m_shown) items.push_back({m_all[i].aspect(), Grouping::key(moment(m_all[i]), g)});
     m_in.grouped = g != Group::None;
+    m_cards.build(film() ? 0 : int(m_cardRows.size()), m_in.width, m_in.size);
+    m_in.top = m_cards.bottom > 0 ? m_cards.bottom + 22 - margin() : 0;
     m_layout.build(items, m_in);
     ++m_revision;
     emit layoutChanged();
@@ -299,6 +412,7 @@ void Library::setGroup(const QString &g)
 
 void Library::setSort(const QString &s)
 {
+    if (ownOrder()) setOwnOrder(false);
     if (s == m_sort) return;
     m_sort = s;
     m_ascending = s == u"name" || s == u"kind";
@@ -390,7 +504,7 @@ void Library::setPaneWidth(double w)
 {
     if (w == m_in.width || w < 1) return;
     m_in.width = w;
-    if (m_in.mode != TileLayout::Film) relayout();
+    if (!film()) relayout();
     emit viewChanged();
 }
 
@@ -474,14 +588,24 @@ void Library::rebuildTrees()
     const QVariantList oldRows = m_albumRows, oldTree = m_albumTree, oldFolders = m_folderRows;
     m_total = m_starred = m_guestCount = 0;
     QSet<int> alive;
+    std::vector<int> living; // positions of the same
+    QHash<QString, int> newest;
+    const auto offer = [&](const QString &key, int i) {
+        if (!m_all[i].width) return; // cannot be read, so there is nothing to show
+        const auto it = newest.constFind(key);
+        if (it == newest.cend() || std::pair(m_all[*it].taken, m_all[*it].id) < std::pair(m_all[i].taken, m_all[i].id)) newest.insert(key, i);
+    };
     QHash<QString, int> inFolder;
-    for (const Picture &p : m_all) {
+    for (int i = 0; i < int(m_all.size()); ++i) {
+        const Picture &p = m_all[i];
         if (p.id < 0 && !p.missing && p.folder() == m_guest) ++m_guestCount;
         if (!visible(p)) continue;
         ++m_total;
         m_starred += p.starred;
         alive.insert(p.id);
+        living.push_back(i);
         ++inFolder[p.folder()];
+        for (const QString &f : std::as_const(m_starredFolders)) if (under(p.path, f)) offer(QStringLiteral("folder:") + f, i);
     }
 
     m_albumRows.clear();
@@ -491,11 +615,23 @@ void Library::rebuildTrees()
             if (a.parent != parent) continue;
             QSet<int> in;
             const auto all = albumAndInside(a.id);
-            for (int x : all) in.unite(m_inAlbum.value(x));
-            in.intersect(alive);
             const QString key = QStringLiteral("album:%1").arg(a.id);
+            if (a.rule) {
+                const Belongs belongsTo = belongs(key);
+                for (int i : living) if (belongsTo(m_all[i])) in.insert(m_all[i].id);
+            } else {
+                for (int x : all) in.unite(m_inAlbum.value(x));
+                in.intersect(alive);
+            }
+            int cover = in.contains(a.cover) ? a.cover : 0;
+            if (!cover && a.ownOrder) {
+                const auto &order = ownOrderOf(a.id);
+                if (const auto it = std::find_if(order.begin(), order.end(), [&](int id) { return in.contains(id) && m_all[m_byId.value(id)].width; }); it != order.end()) cover = *it;
+            }
+            if (cover) newest.insert(key, m_byId.value(cover));
+            else for (int id : std::as_const(in)) offer(key, m_byId.value(id));
             const bool open = !m_flipped.contains(key); // albums start open
-            const QVariantMap row{{"key", key}, {"id", a.id}, {"name", a.name}, {"count", in.size()}, {"depth", depth}, {"kids", all.size() > 1}, {"open", open}};
+            const QVariantMap row{{"key", key}, {"id", a.id}, {"name", a.name}, {"count", in.size()}, {"depth", depth}, {"kids", all.size() > 1}, {"open", open}, {"smart", a.rule.has_value()}};
             m_albumTree << row;
             if (seen) m_albumRows << row;
             albums(a.id, depth + 1, seen && open);
@@ -504,6 +640,7 @@ void Library::rebuildTrees()
     albums(0, 0, true);
 
     m_folderRows.clear();
+    m_folderCounts.clear();
     for (const QString &root : std::as_const(m_roots)) {
         QHash<QString, int> sum;
         QHash<QString, QSet<QString>> kids;
@@ -516,6 +653,8 @@ void Library::rebuildTrees()
                 kids[f.section(u'/', 0, -2)].insert(f);
             }
         }
+        for (const QString &f : std::as_const(m_starredFolders))
+            if (sum.contains(f)) m_folderCounts.insert(f, m_subfolders ? sum.value(f) : inFolder.value(f));
         std::function<void(const QString &, int)> folders = [&](const QString &f, int depth) {
             QStringList inside(kids[f].begin(), kids[f].end());
             std::sort(inside.begin(), inside.end(), [](const QString &a, const QString &b) { return a.compare(b, Qt::CaseInsensitive) < 0; });
@@ -528,6 +667,11 @@ void Library::rebuildTrees()
         };
         folders(root, 0);
     }
+    m_covers.clear();
+    for (auto it = newest.cbegin(); it != newest.cend(); ++it) m_covers.insert(it.key(), m_all[*it].id);
+    const auto before = m_cardRows.size();
+    makeCards();
+    if (before != m_cardRows.size()) relayout();
     if (oldRows != m_albumRows || oldTree != m_albumTree) emit albumsChanged();
     if (oldFolders != m_folderRows) emit foldersChanged();
     emit treesChanged();
@@ -542,15 +686,20 @@ void Library::flip(const QString &key)
 
 // ---- albums, stars
 
+void Library::albumsEdited()
+{
+    m_albums = m_store.albums();
+    rebuildTrees();
+    exportAlbums();
+}
+
 int Library::createAlbum(const QString &name, int parent)
 {
     const QString n = name.trimmed();
     if (n.isEmpty()) return 0;
     const int id = m_store.addAlbum(n, parent);
     if (parent) m_flipped.remove(QStringLiteral("album:%1").arg(parent));
-    m_albums = m_store.albums();
-    rebuildTrees();
-    exportAlbums();
+    albumsEdited();
     return id;
 }
 
@@ -558,16 +707,14 @@ void Library::renameAlbum(int id, const QString &name)
 {
     if (name.trimmed().isEmpty()) return;
     m_store.renameAlbum(id, name.trimmed());
-    m_albums = m_store.albums();
-    rebuildTrees();
-    exportAlbums();
+    albumsEdited();
 }
 
 void Library::deleteAlbum(int id)
 {
     const auto gone = albumAndInside(id);
     m_store.deleteAlbums(gone);
-    for (int a : gone) m_inAlbum.remove(a);
+    for (int a : gone) { m_inAlbum.remove(a); m_ownOrder.remove(a); }
     m_albums = m_store.albums();
     if (m_scope.startsWith(u"album:") && std::find(gone.begin(), gone.end(), m_scope.mid(6).toInt()) != gone.end()) setScope(QStringLiteral("all"));
     rebuildTrees();
@@ -587,7 +734,20 @@ std::vector<int> Library::chosen(int index) const
 
 void Library::addToAlbum(int album, int index)
 {
-    const auto ids = chosen(index);
+    setInAlbum(album, chosen(index));
+}
+
+void Library::addIds(int album, const QVariantList &ids)
+{
+    std::vector<int> v;
+    for (const QVariant &i : ids) if (i.toInt() > 0) v.push_back(i.toInt());
+    setInAlbum(album, v);
+}
+
+void Library::setInAlbum(int album, const std::vector<int> &ids)
+{
+    const Album *a = this->album(album);
+    if (ids.empty() || !a || a->rule) return; // a smart album fills itself
     m_store.setInAlbum(album, ids, true);
     for (int id : ids) m_inAlbum[album].insert(id);
     if (m_scope.startsWith(u"album:")) refresh();
@@ -616,9 +776,215 @@ void Library::star(int index)
     const bool on = std::any_of(ids.begin(), ids.end(), [&](int id) { return !m_all[m_byId.value(id)].starred; });
     m_store.setStarred(ids, on);
     for (int id : ids) m_all[m_byId.value(id)].starred = on;
-    if (m_scope == u"starred") refresh();
+    if (m_scope == u"starred" || scopeSmart()) refresh();
     else { ++m_revision; emit layoutChanged(); }
     rebuildTrees();
+}
+
+QVariantMap Library::place(const QString &key) const
+{
+    QVariantMap out{{"key", key}};
+    if (key.startsWith(u"folder:")) {
+        const QString f = key.mid(7);
+        out.insert({{"path", f}, {"starred", m_starredFolders.contains(f)}, {"root", m_roots.contains(f)}});
+    } else if (const Album *a = album(key.mid(6).toInt())) {
+        out.insert({{"id", a->id}, {"name", a->name}, {"starred", a->starred}, {"cover", a->cover}, {"smart", a->rule.has_value()}});
+        if (a->rule) out.insert("rule", *a->rule);
+    }
+    return out;
+}
+
+void Library::starPlace(const QString &key)
+{
+    const bool on = !place(key).value("starred").toBool();
+    if (key.startsWith(u"folder:")) {
+        const QString f = key.mid(7);
+        m_store.setFolderStarred(f, on);
+        if (on) m_starredFolders.insert(f);
+        else m_starredFolders.remove(f);
+        rebuildTrees();
+        exportAlbums();
+    } else {
+        m_store.setAlbumStarred(key.mid(6).toInt(), on);
+        albumsEdited();
+    }
+}
+
+void Library::setCover(int album, int index)
+{
+    const Picture *p = at(index);
+    if (index >= 0 && (!p || p->id < 0)) return;
+    m_store.setCover(album, p ? p->id : 0);
+    albumsEdited();
+}
+
+void Library::unfold(int id)
+{
+    for (const Album *a = album(id); a && a->parent; a = album(a->parent)) m_flipped.remove(QStringLiteral("album:%1").arg(a->parent));
+    rebuildTrees();
+    m_save.start();
+}
+
+// ---- smart albums
+
+QVariantMap Library::currentRule() const
+{
+    QVariantMap filter; // all fields, as the Mac version needs them
+    for (const char *f : {"from", "to", "minSize", "maxSize", "minMp", "maxMp", "kind", "camera", "shape"}) filter.insert(QLatin1String(f), m_fields.value(QLatin1String(f)).toString());
+    filter.insert(QStringLiteral("starred"), m_fields.value("starred").toBool());
+    return {{"filter", filter}, {"search", m_search.trimmed()}, {"within", m_scope == u"albums" || m_scope == u"opened" ? QStringLiteral("all") : m_scope}};
+}
+
+int Library::createSmartAlbum(const QString &name, const QVariantMap &rule)
+{
+    if (name.trimmed().isEmpty()) return 0;
+    const int id = m_store.addAlbum(name.trimmed(), 0);
+    if (id) m_store.setRule(id, rule);
+    albumsEdited();
+    return id;
+}
+
+void Library::setRule(int id, QVariantMap rule)
+{
+    const Album *a = album(id);
+    if (!a || !a->rule) return;
+    // An album cannot search in itself, also not through others.
+    const QString self = QStringLiteral("album:%1").arg(id);
+    QString at = rule.value("within").toString();
+    for (QSet<QString> seen; at.startsWith(u"album:") && !seen.contains(at) && at != self;) {
+        seen.insert(at);
+        const Album *b = album(at.mid(6).toInt());
+        at = b && b->rule ? b->rule->value("within").toString() : QString();
+    }
+    if (at.startsWith(u"album:")) rule["within"] = a->rule->value("within");
+    m_store.setRule(id, rule);
+    albumsEdited();
+    refresh();
+}
+
+// ---- own order of an album
+
+const std::vector<int> &Library::ownOrderOf(int album)
+{
+    auto it = m_ownOrder.find(album);
+    if (it == m_ownOrder.end()) it = m_ownOrder.insert(album, m_store.order(album));
+    return *it;
+}
+
+void Library::saveOrder(int album, std::vector<int> ids)
+{
+    m_store.setOrder(album, ids);
+    m_ownOrder.insert(album, std::move(ids));
+    albumsEdited();
+}
+
+// The first time it starts from the order that is seen. Later it brings the last own order back.
+void Library::setOwnOrder(bool on)
+{
+    const int a = scopeAlbum();
+    if (!a || on == ownOrder()) return;
+    if (on && ownOrderOf(a).empty()) saveOrder(a, wholeOrder());
+    else { m_store.setOwnOrder(a, on); albumsEdited(); }
+    order();
+    relayout();
+    emit scopeChanged(); // back to the start
+}
+
+// The whole album in the order that is on, also what a search hides now.
+std::vector<int> Library::wholeOrder()
+{
+    const std::vector<int> kept = m_shown;
+    const Belongs in = belongs(m_scope);
+    m_shown.clear();
+    for (int i = 0; i < int(m_all.size()); ++i)
+        if (visible(m_all[i]) && (!in || in(m_all[i]))) m_shown.push_back(i);
+    order();
+    std::vector<int> ids;
+    for (int i : m_shown) ids.push_back(m_all[i].id);
+    m_shown = kept;
+    place();
+    return ids;
+}
+
+QVariantList Library::dragIds(int index) const
+{
+    QVariantList out;
+    for (int id : chosen(index)) out << id;
+    return out;
+}
+
+int Library::nearest(double x, double y) const
+{
+    const auto [first, last] = m_layout.visible(y - 12, y + 12);
+    int best = -1;
+    double far = 1e18;
+    for (int i = first; i <= last; ++i) {
+        const QRectF &r = m_layout.rects()[i];
+        const double d = r.contains(x, y) ? -1 : std::hypot(r.center().x() - x, r.center().y() - y);
+        if (d < far) { far = d; best = i; }
+    }
+    return best;
+}
+
+void Library::moveTo(const QVariantList &list, int index, bool after)
+{
+    const Picture *target = at(index);
+    if (!scopeAlbum() || !target) return;
+    QSet<int> ids;
+    for (const QVariant &i : list) ids.insert(i.toInt());
+    const int to = target->id;
+    const std::vector<int> whole = wholeOrder();
+    std::vector<int> moved, rest;
+    size_t at = 0;
+    for (int id : whole) {
+        if (id == to && !after) at = rest.size();
+        (ids.contains(id) ? moved : rest).push_back(id);
+        if (id == to && after) at = rest.size(); // a target that moves too stands for its place among those that stay
+    }
+    if (moved.empty()) return;
+    rest.insert(rest.begin() + at, moved.begin(), moved.end());
+    if (rest == whole && ownOrder()) return;
+    saveOrder(scopeAlbum(), std::move(rest));
+    order();
+    relayout();
+}
+
+// ---- the start
+
+void Library::setStart(const QString &s)
+{
+    if (s == m_start) return;
+    m_start = s;
+    emit startChanged();
+    m_save.start();
+}
+
+void Library::goToStart()
+{
+    const bool chosenOne = m_start != u"last";
+    const QString to = chosenOne ? m_start : m_last;
+    if (to == u"all" || !m_problem.isEmpty()) return;
+    if (to.startsWith(u"album:")) {
+        // An album that was open last and is deleted now needs no words.
+        if (!album(to.mid(6).toInt())) { if (chosenOne) emit failed(tr("The album chosen for the start is gone")); return; }
+    } else if (to.startsWith(u"folder:")) {
+        const QString f = to.mid(7), name = f.section(u'/', -1);
+        if (std::none_of(m_roots.begin(), m_roots.end(), [&](const QString &r) { return f == r || under(f, r); })) {
+            if (chosenOne) emit failed(tr("%1 is not in the library any more").arg(name));
+            return;
+        }
+        // A disk that does not answer must not hold the window back.
+        m_startAsk = QtConcurrent::run([this, f, to, name] {
+            if (QFileInfo(f).isDir()) return;
+            QMetaObject::invokeMethod(this, [this, to, name] {
+                if (m_scope != to) return;
+                setScope(QStringLiteral("all"));
+                m_last = to; // its disk may be back at the next start
+                emit failed(tr("%1 is not connected").arg(name));
+            }, Qt::QueuedConnection);
+        });
+    } else if (to != u"starred" && to != u"albums") return;
+    setScope(to);
 }
 
 // The index can be rebuilt from the files, the albums cannot. So they are also kept as readable text.
@@ -628,17 +994,23 @@ void Library::exportAlbums()
         QJsonArray out;
         for (const Album &a : m_albums) {
             if (a.parent != parent) continue;
-            QStringList paths;
-            for (int id : m_inAlbum.value(a.id))
-                if (m_byId.contains(id)) paths << m_all[m_byId.value(id)].path;
+            const auto pathsOf = [&](const auto &ids) { QStringList l; for (int id : ids) if (m_byId.contains(id)) l << m_all[m_byId.value(id)].path; return l; };
+            QStringList paths = pathsOf(m_inAlbum.value(a.id));
             paths.sort();
-            out << QJsonObject{{"name", a.name}, {"pictures", QJsonArray::fromStringList(paths)}, {"albums", tree(a.id)}};
+            QJsonObject o{{"name", a.name}, {"pictures", QJsonArray::fromStringList(paths)}, {"albums", tree(a.id)}};
+            if (a.starred) o["starred"] = true;
+            if (m_byId.contains(a.cover)) o["cover"] = m_all[m_byId.value(a.cover)].path;
+            if (a.ownOrder) o["order"] = QJsonArray::fromStringList(pathsOf(ownOrderOf(a.id)));
+            if (a.rule) o["rule"] = QJsonObject::fromVariantMap(*a.rule);
+            out << o;
         }
         return out;
     };
+    QStringList folders(m_starredFolders.begin(), m_starredFolders.end());
+    folders.sort();
     QSaveFile f(m_data + QStringLiteral("/albums.json"));
     if (f.open(QIODevice::WriteOnly)) {
-        f.write(QJsonDocument(QJsonObject{{"version", 1}, {"albums", tree(0)}}).toJson());
+        f.write(QJsonDocument(QJsonObject{{"version", 1}, {"albums", tree(0)}, {"starredFolders", QJsonArray::fromStringList(folders)}}).toJson());
         f.commit();
     }
 }
@@ -850,7 +1222,8 @@ void Library::openFile(const QString &path)
     if (!root.isEmpty()) {
         id = m_all[m_byPath.value(p.path)].id;
         for (QString up = folder; under(up, root); up = up.section(u'/', 0, -2)) m_flipped.insert(QStringLiteral("folder:") + up.section(u'/', 0, -2)); // so that its row is seen
-        m_scope = QStringLiteral("folder:") + folder;
+        m_scope = m_last = QStringLiteral("folder:") + folder;
+        m_save.start();
     } else {
         m_guest = folder;
         takeGuests({p});

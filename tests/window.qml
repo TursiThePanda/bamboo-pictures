@@ -140,6 +140,8 @@ TestCase {
         lib.scope = "starred"; wait(200); check(lib.count === 1, "starred")
         lib.scope = "all"; wait(100)
 
+        albums(lib)
+
         // The Trash, and back
         const bin = text => { for (let n = 0; n < 60 && !text(); ++n) wait(50); return text() }, every = lib.total, note = named(app.contentItem, "note")
         key(Qt.Key_Delete); wait(300); check(lib.total === every, "Delete does nothing when no picture is pointed at")
@@ -170,6 +172,39 @@ TestCase {
         lib.openFile(first); wait(100); check(view.active && view.pic.path === first && lib.scope.startsWith("folder:") && !view.pic.guest, "a picture of the library opens in its folder: " + lib.scope); key(Qt.Key_Escape); wait(450)
         lib.openFile(shots.folder() + "/log.txt"); wait(200); check(!view.active && note.opacity > 0, "what is no picture is refused"); shot("refused")
         lib.scope = "all"
+    }
+    // The overview, an album with albums, Starred, dropping, own order, smart albums and the start.
+    function albums(lib) {
+        const g = app.gallery, pane = named(g, "pane"), header = named(app.sidebar, "albumsHeader")
+        const id = i => lib.info(i).id, mid = n => { const i = lib.cards.findIndex(c => c.name === n), r = lib.cardRect(i); return Qt.point(g.x + r.x + r.width / 2, g.y + r.y + r.height / 2 - pane.contentY) }
+        const a = lib.createAlbum("Mountains", 0), inside = lib.createAlbum("Tatras", a), made = []
+        lib.addIds(a, [id(0), id(3)]); lib.addIds(inside, [id(5)])
+        for (const [n, name] of [[0, "Holidays"], [1, "House"], [2, "Autumn"]]) { const x = lib.createAlbum(name, 0); made.push(x); lib.addIds(x, [0, 1, 2, 3, 4].map(k => id(n * 4 + k))) }
+        mouseClick(app.contentItem, 60, header.mapToItem(app.contentItem, 0, 13).y); wait(700)
+        check(lib.scope === "albums" && header.open && lib.cards.length === 4 && lib.count === 0, "the heading Albums opens the overview: " + lib.cards.map(c => c.name)); shot("albums")
+        mouseClick(header, header.width - 36, 13); wait(100); check(!header.open && lib.scope === "albums", "its arrow folds the list"); mouseClick(header, header.width - 36, 13); wait(100)
+        g.forceActiveFocus(); key(Qt.Key_Right); check(g.card === 0, "arrows go to the albums"); key(Qt.Key_Right); wait(150); shot("albums-cursor"); const at = lib.cards[g.card].key; key(Qt.Key_Return); check(lib.scope === at, "Return opens the album")
+        lib.scope = "albums"; lib.mode = "film"; wait(100); check(!g.film && pane.visible && lib.cards.length === 4, "also in the film strip"); lib.mode = "tiles"; wait(100)
+        const p = mid("Mountains"); mouseClick(app.contentItem, p.x, p.y, Qt.RightButton); wait(250); shot("album-menu"); press("Add Star"); check(lib.place("album:" + a).starred, "a star for an album")
+        // What the system calls while pictures are dragged
+        app.held = lib.dragIds(-1); lib.scope = "album:" + made[1]; app.held = [id(1), id(2)]; lib.scope = "albums"; wait(100)
+        const here = n => { const q = mid(n); return [q.x - g.x, q.y - g.y + pane.contentY] }, had = lib.cards.find(c => c.name === "Mountains").count
+        g.hold(...here("Mountains")); wait(100); shot("albums-drop"); check(g.overCard >= 0, "an album takes pictures"); check(g.drop(...here("Mountains")) && lib.cards.find(c => c.name === "Mountains").count > had, "and has them: " + had + " " + lib.cards.find(c => c.name === "Mountains").count)
+        const q = mid("Mountains"); mouseClick(app.contentItem, q.x, q.y); wait(700); check(lib.scope === "album:" + a && lib.cards.length === 1 && lib.cards[0].name === "Tatras" && lib.rect(0).y > lib.cardRect(0).y + lib.cardRect(0).height, "a click opens it, the album inside is above the pictures"); shot("album-inside")
+        g.forceActiveFocus(); key(Qt.Key_Right); key(Qt.Key_Down); check(g.card === -1 && g.current === 0, "below the albums the pictures begin"); key(Qt.Key_Up); check(g.card === 0, "and back up")
+        const last = id(lib.count - 1), r = lib.rect(0); app.held = [last]; g.hold(r.x + 5, r.y + 50); wait(100); shot("own-order"); check(g.spot && g.spot.index === 0 && !g.spot.after, "a place between pictures"); g.drop(r.x + 5, r.y + 50); check(id(0) === last && lib.ownOrder, "a picture is moved to the front"); app.held = []
+        mouseClick(named(app.sidebar, "order"), 16, 16); wait(300); shot("order-own"); pick("Date taken"); check(!lib.ownOrder, "a sorting turns the own order off"); pick("Own order of this album"); check(lib.ownOrder && id(0) === last, "and it comes back"); mouseClick(app.contentItem, app.width - 20, app.height - 20); wait(200)
+        const c = tileAt(1); mouseClick(app.contentItem, c.x, c.y - pane.contentY, Qt.RightButton); wait(250); const cover = id(1); press("Use as Album Cover"); check(lib.place("album:" + a).cover === cover, "a picture becomes the cover")
+        // A search becomes an album
+        lib.scope = "all"; lib.filter = { shape: "portrait" }; const upright = lib.count; mouseClick(named(app.sidebar, "filters"), 12, 12); wait(300); shot("filters-save"); press("Save as Smart Album…"); wait(300); check(app.sidebar.naming?.rule?.filter.shape === "portrait", "a search asks for a name")
+        for (const k of [Qt.Key_U, Qt.Key_P]) keyClick(k)
+        shot("naming-smart"); key(Qt.Key_Return); wait(300); check(lib.scopeSmart && lib.filters === 0 && lib.count === upright && g.activeFocus !== undefined, "and becomes an album: " + lib.count + " of " + upright); shot("smart")
+        const smart = lib.scopeAlbum; app.sidebar.editRule(smart); wait(300); check(lib.filters === 1 && lib.scope === "all", "its search can be changed"); lib.filter = { shape: "landscape" }; wait(50); press("Save in “up”"); wait(300); check(lib.scopeAlbum === smart && lib.filters === 0 && lib.count > 0 && lib.info(0).width > lib.info(0).height, "and is saved: " + lib.count)
+        lib.starPlace("folder:" + lib.roots[0]); lib.scope = "starred"; wait(700); shot("starred"); check(lib.cards.map(c => c.kind).join() === "album,folder" && lib.count === lib.starredCount, "stars of albums and folders are above the pictures: " + lib.cards.map(c => c.kind))
+        const s = app.settings; s.open(); s.tab = 0; wait(400); const start = named(s.contentItem, "start"); check(start.model.slice(0, 4).join() === "all,last,albums,starred" && start.model.includes("folder:" + lib.roots[0]), "the places after the start: " + start.model); start.popup.open(); wait(300); shots.saveWindow(s, "shot-settings-start.png"); start.popup.close(); start.picked("albums"); wait(50); check(lib.start === "albums" && start.displayText === "Albums", "Settings choose what is shown after the start: " + start.displayText); lib.start = "all"; s.close(); wait(100); app.requestActivate(); wait(300)
+        lib.theme = "light"; lib.scope = "albums"; wait(500); shot("albums-light"); lib.theme = "dark"
+        lib.starPlace("folder:" + lib.roots[0]); for (const x of [a, smart].concat(made)) lib.deleteAlbum(x)
+        lib.scope = "all"; g.forceActiveFocus(); g.keys = false; wait(200); check(lib.cards.length === 0 && lib.count === lib.total, "all is as before")
     }
     function pick(text) { // a choice in the menu Sort and group, which stays open
         grabImage(app.contentItem)

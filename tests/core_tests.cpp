@@ -159,6 +159,106 @@ private slots:
         QVERIFY(QFile::exists(root + "/a.png"));
     }
 
+    // The overview, stars of albums and folders, covers, own order, smart albums and the start. The same cases as in ../mac/Tests/main.swift.
+    static QStringList names(Library &l) { QStringList n; for (int i = 0; i < l.count(); ++i) n << l.info(i)["name"].toString(); return n; }
+    static QStringList cards(Library &l) { QStringList n; for (const QVariant &v : l.cards()) { const auto c = v.toMap(); n << QStringLiteral("%1 %2 %3 %4").arg(c["kind"].toString(), c["name"].toString()).arg(c["count"].toInt()).arg(c["inside"].toInt()); } return n; }
+    static QString coverOf(Library &l, int card) { const int id = l.cards()[card].toMap()["cover"].toInt(); return QString::fromUtf8(QByteArray::fromBase64(l.cover(id, 100).section(u'/', -1).toUtf8(), QByteArray::Base64UrlEncoding)); }
+    static int countOf(Library &l, int album) { for (const QVariant &v : l.albumTree()) if (v.toMap()["id"].toInt() == album) return v.toMap()["count"].toInt(); return -1; }
+    static QVariantList ids(Library &l, std::initializer_list<int> at) { QVariantList o; for (int i : at) o << l.info(i)["id"]; return o; }
+    void albumsAndStart()
+    {
+        QTemporaryDir pics, data;
+        const QString root = pics.path();
+        int w = 60;
+        for (const char *n : {"a.jpg", "b.jpg", "c.jpg", "d.jpg", "Deep/Inner/e.png"}) picture(root + u'/' + n, w++);
+        int top, inner, smart;
+        {
+            Library l(data.path());
+            l.addFolder(QUrl::fromLocalFile(root));
+            settle(l);
+            l.setSort("name");
+            top = l.createAlbum("Top", 0); inner = l.createAlbum("Inner", top); l.createAlbum("Blank", 0);
+            for (const char *n : {"a.jpg", "b.jpg", "c.jpg"}) l.addToAlbum(top, find(l, n));
+            l.addToAlbum(inner, find(l, "d.jpg"));
+            l.setScope("albums");
+            QCOMPARE(cards(l), QStringList({"album Blank 0 0", "album Top 4 1"})); QCOMPARE(l.count(), 0);
+            QVERIFY(l.cards()[1].toMap()["cover"].toInt() > 0); QCOMPARE(l.cards()[0].toMap()["cover"].toInt(), 0);
+            l.setMode("film"); QVERIFY(l.length() > 100); l.setMode("tiles");
+            l.setSearch("INN"); QCOMPARE(cards(l), QStringList{"album Inner 1 0"}); l.setSearch({});
+            l.setPaneWidth(700); QCOMPARE(l.cardColumns(), 2); QCOMPARE(l.cardAt(21, 21), 0); QCOMPARE(l.cardAt(5, 5), -1);
+
+            l.setScope(QStringLiteral("album:%1").arg(top));
+            QCOMPARE(cards(l), QStringList{"album Inner 1 0"}); QCOMPARE(names(l), QStringList({"a.jpg", "b.jpg", "c.jpg", "d.jpg"}));
+            QVERIFY(l.rect(0).top() > l.cardRect(0).bottom());
+            l.setCover(top, find(l, "b.jpg")); l.setScope("albums"); QVERIFY2(coverOf(l, 1).contains("b.jpg"), qPrintable(coverOf(l, 1)));
+            { QFile bad(root + "/broken.jpg"); QVERIFY(bad.open(QIODevice::WriteOnly)); bad.write("no picture"); }
+            l.rescan(); settle(l); const int broken = l.createAlbum("Broken", 0); l.setScope("all"); l.addToAlbum(broken, find(l, "broken.jpg")); l.addToAlbum(broken, find(l, "a.jpg")); l.setScope("albums");
+            QVERIFY2(coverOf(l, 1).contains("a.jpg"), qPrintable(coverOf(l, 1))); // the newer one cannot be read
+            l.deleteAlbum(broken); QVERIFY(QFile::remove(root + "/broken.jpg")); l.rescan(); settle(l);
+            l.setScope(QStringLiteral("album:%1").arg(top));
+
+            // Own order, also with pictures of the inner album
+            l.setGroup("year"); QVERIFY(l.grouped());
+            l.moveTo(ids(l, {3}), 0, false);
+            QVERIFY(l.ownOrder() && !l.grouped() && !l.headingCount()); QCOMPARE(names(l), QStringList({"d.jpg", "a.jpg", "b.jpg", "c.jpg"}));
+            l.moveTo(ids(l, {0, 1}), 3, true); QCOMPARE(names(l), QStringList({"b.jpg", "c.jpg", "d.jpg", "a.jpg"}));
+            l.moveTo(ids(l, {0, 2}), 2, false); QCOMPARE(names(l), QStringList({"c.jpg", "b.jpg", "d.jpg", "a.jpg"}));
+            l.setSearch("a.jpg"); QCOMPARE(l.count(), 1); l.setSearch({}); QCOMPARE(l.count(), 4);
+            l.setSort("name"); QCOMPARE(names(l), QStringList({"a.jpg", "b.jpg", "c.jpg", "d.jpg"})); QVERIFY(!l.ownOrder());
+            l.setOwnOrder(true); QCOMPARE(names(l), QStringList({"c.jpg", "b.jpg", "d.jpg", "a.jpg"}));
+            l.setScope("all"); QVERIFY(!l.ownOrder() && l.grouped());
+            l.addToAlbum(top, find(l, "e.png")); l.setScope(QStringLiteral("album:%1").arg(top)); QCOMPARE(names(l).last(), "e.png");
+            l.setGroup("none");
+
+            // Stars
+            l.starPlace(QStringLiteral("album:%1").arg(inner)); l.starPlace("folder:" + root + "/Deep/Inner"); l.setScope("starred");
+            QCOMPARE(cards(l), QStringList({"album Inner 1 0", "folder Inner 1 0"})); QCOMPARE(l.starredCount(), 0); QCOMPARE(l.count(), 0);
+            QCOMPARE(QDir(root + "/Deep/Inner").entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{"e.png"}); // nothing is written there
+
+            // Smart albums
+            l.setScope("all"); QVERIFY(!l.canSaveRule());
+            l.setFilter({{"kind", "jpg"}}); QVERIFY(l.canSaveRule()); smart = l.createSmartAlbum(" Photos ", l.currentRule());
+            const QString key = QStringLiteral("album:%1").arg(smart), topKey = QStringLiteral("album:%1").arg(top);
+            l.setFilter({}); l.setScope(key); QCOMPARE(l.count(), 4); QVERIFY(l.scopeSmart());
+            l.addIds(smart, {1, 2}); QCOMPARE(countOf(l, smart), 4);
+            picture(root + "/new.jpg"); l.rescan(); settle(l); QTRY_COMPARE(l.count(), 5); QCOMPARE(countOf(l, smart), 5);
+            const auto within = [&] { return l.place(key)["rule"].toMap()["within"].toString(); };
+            QVariantMap r = l.place(key)["rule"].toMap(); r["within"] = topKey; l.setRule(smart, r); QCOMPARE(l.count(), 4);
+            r["within"] = key; l.setRule(smart, r); QCOMPARE(within(), topKey);
+            const int second = l.createSmartAlbum("Second", {{"search", "a.jpg"}, {"within", key}}); QCOMPARE(countOf(l, second), 1);
+            r["within"] = QStringLiteral("album:%1").arg(second); l.setRule(smart, r); QCOMPARE(within(), topKey);
+            l.deleteAlbum(second);
+            l.setStart("albums");
+        }
+        {
+            Library l(data.path());
+            settle(l);
+            l.goToStart(); QCOMPARE(l.scope(), "albums"); QCOMPARE(cards(l), QStringList({"album Blank 0 0", "smart Photos 4 0", "album Top 5 1"})); QVERIFY(coverOf(l, 2).contains("b.jpg"));
+            l.setScope(QStringLiteral("album:%1").arg(top)); QCOMPARE(names(l), QStringList({"c.jpg", "b.jpg", "d.jpg", "a.jpg", "e.png"}));
+            QFile f(data.path() + "/albums.json"); QVERIFY(f.open(QIODevice::ReadOnly)); const QByteArray text = f.readAll();
+            QVERIFY(text.contains("starredFolders") && text.contains("\"cover\"") && text.contains("\"order\"") && text.contains("\"rule\""));
+            l.setStart("last"); l.setScope("folder:" + root + "/Deep");
+        }
+        { Library l(data.path()); l.goToStart(); QCOMPARE(l.scope(), "folder:" + root + "/Deep"); settle(l); l.setStart("folder:" + root); }
+        const QString moved = root + "-moved";
+        QVERIFY(QDir().rename(root, moved));
+        {
+            Library l(data.path());
+            QSignalSpy said(&l, &Library::failed);
+            l.goToStart(); QTRY_COMPARE(l.scope(), "all"); QCOMPARE(said.size(), 1); QVERIFY(said[0][0].toString().contains("not connected")); QCOMPARE(l.start(), "folder:" + root);
+            l.setScope("starred"); QTRY_VERIFY(l.cards().last().toMap()["away"].toBool());
+            settle(l);
+        }
+        QVERIFY(QDir().rename(moved, root));
+        {
+            Library l(data.path());
+            QSignalSpy said(&l, &Library::failed);
+            settle(l);
+            l.setStart(QStringLiteral("album:%1").arg(inner)); l.deleteAlbum(inner); l.goToStart(); QCOMPARE(l.scope(), "all"); QCOMPARE(said.size(), 1);
+            l.removeFolder(root); l.setScope("starred"); QCOMPARE(l.cards().size(), 0);
+        }
+    }
+
     void selection()
     {
         QTemporaryDir pics, data;

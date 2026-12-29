@@ -1,5 +1,7 @@
 #include "Store.h"
 #include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QUuid>
@@ -13,10 +15,12 @@ Store::~Store()
     QSqlDatabase::removeDatabase(m_name);
 }
 
-bool Store::run(const QString &sql)
+bool Store::run(const QString &sql, const QVariantList &values)
 {
     QSqlQuery q(m_db);
-    if (q.exec(sql)) return true;
+    q.prepare(sql);
+    for (const QVariant &v : values) q.addBindValue(v);
+    if (q.exec()) return true;
     qWarning("index: %s", qPrintable(q.lastError().text()));
     return false;
 }
@@ -53,6 +57,14 @@ bool Store::open(const QString &folder, QString *error)
     // Came later than the first tables. An older version of the program does not mind it.
     QSqlQuery c("SELECT 1 FROM pragma_table_info('pictures') WHERE name='created'", m_db);
     if (ok && !c.next()) run("ALTER TABLE pictures ADD COLUMN created INTEGER NOT NULL DEFAULT 0");
+    QSet<QString> columns;
+    for (QSqlQuery a("SELECT name FROM pragma_table_info('albums')", m_db); a.next();) columns << a.value(0).toString();
+    for (const auto &[name, type] : {std::pair("cover", "INTEGER NOT NULL DEFAULT 0"), {"starred", "INTEGER NOT NULL DEFAULT 0"}, {"own_order", "INTEGER NOT NULL DEFAULT 0"}, {"rule", "TEXT"}})
+        if (ok && !columns.contains(QLatin1String(name))) run(QStringLiteral("ALTER TABLE albums ADD COLUMN %1 %2").arg(QLatin1String(name), QLatin1String(type)));
+    // The order also holds pictures of the albums inside and of smart albums, so it is not a part of album_pictures.
+    if (ok) run("CREATE TABLE IF NOT EXISTS album_order(album INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,"
+                " picture INTEGER NOT NULL REFERENCES pictures(id) ON DELETE CASCADE, pos INTEGER NOT NULL, PRIMARY KEY(album, picture)) WITHOUT ROWID");
+    if (ok) run("CREATE TABLE IF NOT EXISTS starred_folders(path TEXT PRIMARY KEY)");
     if (!ok && error) *error = m_db.lastError().text();
     return ok;
 }
@@ -93,8 +105,16 @@ QStringList Store::roots()
 std::vector<Album> Store::albums()
 {
     std::vector<Album> out;
-    QSqlQuery q("SELECT id, COALESCE(parent, 0), name FROM albums ORDER BY name COLLATE NOCASE", m_db);
-    while (q.next()) out.push_back({q.value(0).toInt(), q.value(1).toInt(), q.value(2).toString()});
+    QSqlQuery q("SELECT id, COALESCE(parent, 0), name, cover, starred, own_order, rule FROM albums ORDER BY name COLLATE NOCASE", m_db);
+    while (q.next()) {
+        Album a{q.value(0).toInt(), q.value(1).toInt(), q.value(2).toString(), q.value(3).toInt(), q.value(4).toBool(), q.value(5).toBool(), {}};
+        if (const QByteArray rule = q.value(6).toByteArray(); !rule.isEmpty()) {
+            const QJsonObject o = QJsonDocument::fromJson(rule).object();
+            // A rule of a newer version that cannot be read finds nothing, but the album stays a smart one.
+            a.rule = o.isEmpty() ? QVariantMap{{"within", "unknown"}} : o.toVariantMap();
+        }
+        out.push_back(std::move(a));
+    }
     return out;
 }
 
@@ -104,6 +124,45 @@ QHash<int, QSet<int>> Store::albumPictures()
     QSqlQuery q("SELECT album, picture FROM album_pictures", m_db);
     while (q.next()) out[q.value(0).toInt()].insert(q.value(1).toInt());
     return out;
+}
+
+std::vector<int> Store::order(int album)
+{
+    std::vector<int> out;
+    QSqlQuery q(m_db);
+    q.prepare("SELECT picture FROM album_order WHERE album=? ORDER BY pos");
+    q.addBindValue(album);
+    q.exec();
+    while (q.next()) out.push_back(q.value(0).toInt());
+    return out;
+}
+
+QSet<QString> Store::starredFolders()
+{
+    QSet<QString> out;
+    for (QSqlQuery q("SELECT path FROM starred_folders", m_db); q.next();) out << q.value(0).toString();
+    return out;
+}
+
+void Store::setRule(int album, const QVariantMap &rule) { run("UPDATE albums SET rule=? WHERE id=?", {QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(rule)).toJson(QJsonDocument::Compact)), album}); }
+void Store::setCover(int album, int picture) { run("UPDATE albums SET cover=? WHERE id=?", {picture, album}); }
+void Store::setAlbumStarred(int album, bool on) { run("UPDATE albums SET starred=? WHERE id=?", {int(on), album}); }
+void Store::setFolderStarred(const QString &path, bool on) { run(on ? "INSERT OR IGNORE INTO starred_folders(path) VALUES(?)" : "DELETE FROM starred_folders WHERE path=?", {path}); }
+void Store::setOwnOrder(int album, bool on) { run("UPDATE albums SET own_order=? WHERE id=?", {int(on), album}); }
+void Store::setOrder(int album, const std::vector<int> &pictures)
+{
+    m_db.transaction();
+    run("DELETE FROM album_order WHERE album=?", {album});
+    QSqlQuery q(m_db);
+    q.prepare("INSERT INTO album_order(album, picture, pos) VALUES(?,?,?)");
+    for (int i = 0; i < int(pictures.size()); ++i) {
+        q.bindValue(0, album);
+        q.bindValue(1, pictures[i]);
+        q.bindValue(2, i);
+        if (!q.exec()) qWarning("index: %s", qPrintable(q.lastError().text()));
+    }
+    run("UPDATE albums SET own_order=1 WHERE id=?", {album});
+    m_db.commit();
 }
 
 void Store::setRoot(const QString &path, bool on)

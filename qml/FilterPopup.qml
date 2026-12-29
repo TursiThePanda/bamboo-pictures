@@ -6,6 +6,8 @@ Popup {
     id: root
     required property Library library
     readonly property var now: library.filter
+    property int editing: 0 // the smart album whose rule is in the search field
+    signal save()
     function set(name, value) { const f = Object.assign({}, library.filter); f[name] = value; library.filter = f }
     popupType: Popup.Item
     width: 340; padding: 14
@@ -49,19 +51,14 @@ Popup {
         property var show: v => v
         height: 28; spacing: 6
         Name { text: pick.label }
-        ComboBox {
+        Picker {
             id: choice
             objectName: "filter-" + pick.field
-            width: 188; height: 28 // as wide as two fields and the dash
+            width: 188 // as wide as two fields and the dash
             Accessible.name: pick.label
-            currentIndex: Math.max(0, (model ?? []).indexOf(root.now[pick.field] ?? ""))
-            displayText: root.now[pick.field] ? pick.show(root.now[pick.field]) : qsTr("Any")
-            onActivated: i => root.set(pick.field, model[i])
-            background: Rectangle { radius: 6; color: Theme.field; border { width: choice.visualFocus ? 2 : 0; color: Theme.accent } }
-            contentItem: Text { leftPadding: 8; rightPadding: 24; text: choice.displayText; color: Theme.ink; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText }
-            indicator: Glyph { x: choice.width - 20; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "chevron"; color: Theme.dim }
-            delegate: ItemDelegate { id: row; required property string modelData; required property int index; width: ListView.view.width; height: 28; highlighted: choice.highlightedIndex === index; contentItem: Text { text: row.modelData ? pick.show(row.modelData) : qsTr("Any"); textFormat: Text.PlainText; color: row.highlighted ? Theme.accentInk : Theme.ink; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight } background: Rectangle { radius: 6; color: row.highlighted ? Theme.accent : "transparent" } }
-            popup: Popup { popupType: Popup.Item; y: choice.height + 4; width: choice.width; padding: 5; implicitHeight: Math.min(260, contentItem.implicitHeight + 10); background: Rectangle { radius: 10; color: Theme.popup; border { width: 1; color: Theme.line } } contentItem: ListView { clip: true; implicitHeight: contentHeight; model: choice.delegateModel; currentIndex: choice.highlightedIndex } }
+            value: root.now[pick.field] ?? ""
+            show: v => v ? pick.show(v) : qsTr("Any")
+            onPicked: v => root.set(pick.field, v)
         }
     }
 
@@ -79,6 +76,13 @@ Popup {
             width: 312; height: 34
             Text { anchors.verticalCenter: parent.verticalCenter; color: Theme.dim; font.pixelSize: 13; text: root.library.count === 1 ? qsTr("1 picture") : qsTr("%1 pictures").arg(root.library.count) }
             TextButton { anchors.right: parent.right; text: qsTr("Clear Filters"); enabled: Object.keys(root.now).length > 0; onClicked: root.library.filter = {} }
+        }
+        TextButton { objectName: "saveRule"; width: 312; enabled: root.library.canSaveRule; text: root.editing ? qsTr("Save in “%1”").arg(root.library.place("album:" + root.editing).name ?? "") : qsTr("Save as Smart Album…"); onClicked: root.save() }
+        Text {
+            readonly property string within: root.library.scope
+            readonly property string name: within === "starred" ? qsTr("Starred") : root.library.scopeAlbum ? root.library.place(within).name ?? "" : within.startsWith("folder:") ? within.split("/").pop() : ""
+            width: 312; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 11; textFormat: Text.PlainText
+            text: name ? qsTr("The album fills itself with what fits these filters and the searched words, only from “%1”.").arg(name) : qsTr("The album fills itself with what fits these filters and the searched words.")
         }
     }
 }

@@ -170,6 +170,10 @@ do {
         l.addToAlbum(inner, find(l, "d.jpg"))
         l.scope = "albums"
         same(cards(l), ["Blank: No pictures", "Top: 4 pictures, 1 album"]); same(l.count, 0)
+        let broken = pics.appendingPathComponent("broken.jpg"); try! Data("no picture".utf8).write(to: broken); l.rescan(); until { !l.scanning && l.total == 6 }
+        let bad = l.createAlbum("A bad one", parent: 0); l.scope = "all"; l.addToAlbum(bad, find(l, "broken.jpg")); l.addToAlbum(bad, find(l, "a.jpg")); l.scope = "albums"
+        same(l.cards[0].cover?.name, "a.jpg") // the newer one cannot be read
+        l.deleteAlbum(bad); try! FileManager.default.removeItem(at: broken); l.rescan(); until { !l.scanning && l.total == 5 }
         check(l.cards[1].cover != nil && l.cards[0].cover == nil, "the app picks a cover")
         l.setMode(.film); check(!l.film && l.length > 0, "the overview looks the same in the film strip"); l.setMode(.tiles)
         l.search = "INN"; same(cards(l), ["Inner: 1 picture"]); l.search = ""

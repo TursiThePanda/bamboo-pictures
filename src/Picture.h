@@ -1,5 +1,7 @@
 #pragma once
 #include <QString>
+#include <QVariantMap>
+#include <optional>
 #include <vector>
 
 struct Picture {
@@ -30,4 +32,8 @@ struct Album {
     int id = 0;
     int parent = 0; // 0 = top
     QString name;
+    int cover = 0;  // a picture, 0 = the program picks one
+    bool starred = false;
+    bool ownOrder = false;
+    std::optional<QVariantMap> rule; // a smart album: filter, search and within, the place it was made in
 };

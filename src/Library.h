@@ -1,4 +1,5 @@
 #pragma once
+#include "Cards.h"
 #include "Filter.h"
 #include "Grouping.h"
 #include "Picture.h"
@@ -16,6 +17,7 @@
 #include <QUrl>
 #include <QVariant>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -46,6 +48,16 @@ class Library : public QObject
     Q_PROPERTY(bool autoLook READ autoLook WRITE setAutoLook NOTIFY autoLookChanged)         // for new pictures
     Q_PROPERTY(bool viewerFilm READ viewerFilm WRITE setViewerFilm NOTIFY viewerFilmChanged) // small pictures under the open one
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
+
+    // Albums and folders as tiles above the pictures: key, kind (album, smart, folder), name, count, inside, cover, aspect, starred, away
+    Q_PROPERTY(QVariantList cards READ cards NOTIFY cardsChanged)
+    Q_PROPERTY(int cardColumns READ cardColumns NOTIFY layoutChanged)
+    Q_PROPERTY(int scopeAlbum READ scopeAlbum NOTIFY scopeChanged)      // 0 = no album is shown
+    Q_PROPERTY(bool scopeSmart READ scopeSmart NOTIFY scopeChanged)
+    Q_PROPERTY(bool ownOrder READ ownOrder WRITE setOwnOrder NOTIFY layoutChanged) // of the shown album
+    Q_PROPERTY(bool grouped READ grouped NOTIFY layoutChanged)          // an own order has no groups
+    Q_PROPERTY(bool canSaveRule READ canSaveRule NOTIFY scopeChanged)
+    Q_PROPERTY(QString start READ start WRITE setStart NOTIFY startChanged) // shown after the start: all, last, albums, starred, album:3 or folder:/path
 
     Q_PROPERTY(int count READ count NOTIFY layoutChanged)
     Q_PROPERTY(double length READ length NOTIFY layoutChanged)
@@ -116,7 +128,7 @@ public:
     void setTheme(const QString &t);
 
     int count() const { return int(m_shown.size()); }
-    double length() const { return m_layout.length(); }
+    double length() const { return film() ? m_layout.length() : std::max(m_layout.length(), m_cards.bottom > 0 ? m_cards.bottom + CardLayout::pad : 0); }
     int headingCount() const { return int(m_layout.headings().size()); }
     int revision() const { return m_revision; }
     int total() const { return m_total; }
@@ -134,6 +146,33 @@ public:
     QString guest() const { return m_guest; }
     int guestCount() const { return m_guestCount; }
     bool canUndo() const { return !m_undo.empty(); }
+
+    QVariantList cards() const { return m_cardRows; }
+    int cardColumns() const { return m_cards.columns; }
+    int scopeAlbum() const { return m_scope.startsWith(u"album:") ? m_scope.mid(6).toInt() : 0; }
+    bool scopeSmart() const { const Album *a = album(scopeAlbum()); return a && a->rule; }
+    bool ownOrder() const { const Album *a = album(scopeAlbum()); return a && a->ownOrder; }
+    void setOwnOrder(bool on);
+    bool grouped() const { return m_in.grouped; }
+    bool canSaveRule() const { return m_filter.wrong().isEmpty() && m_scope != u"opened" && (m_filter.active() || !m_search.trimmed().isEmpty()); }
+    QString start() const { return m_start; }
+    void setStart(const QString &s);
+    void goToStart(); // once, before a picture from the system is opened
+
+    Q_INVOKABLE QRectF cardRect(int i, int = 0) const { return i >= 0 && i < int(m_cards.rects.size()) ? m_cards.rects[i] : QRectF(); }
+    Q_INVOKABLE int cardAt(double x, double y) const { return m_cards.at({x, y}); }
+    Q_INVOKABLE QString cover(int id, double pixels) const;
+    Q_INVOKABLE QVariantMap place(const QString &key) const; // of an album or a folder, for its menu
+    Q_INVOKABLE void starPlace(const QString &key);
+    Q_INVOKABLE void setCover(int album, int index);         // -1 = the program picks one
+    Q_INVOKABLE void unfold(int album);                      // so that its row is seen
+    Q_INVOKABLE QVariantMap currentRule() const;             // what is searched for now
+    Q_INVOKABLE int createSmartAlbum(const QString &name, const QVariantMap &rule);
+    Q_INVOKABLE void setRule(int album, QVariantMap rule);
+    Q_INVOKABLE void addIds(int album, const QVariantList &ids);
+    Q_INVOKABLE QVariantList dragIds(int index = -1) const;  // of what is dragged; only what is in the library
+    Q_INVOKABLE int nearest(double x, double y) const;       // the picture under a point or beside it in the row, -1 = none
+    Q_INVOKABLE void moveTo(const QVariantList &ids, int index, bool after); // in the shown album; turns its own order on
 
     // QML passes the revision so that its bindings follow changes. A bare read of it in a binding is
     // removed by the QML compiler as unused.
@@ -191,6 +230,8 @@ signals:
     void autoLookChanged();
     void subfoldersChanged();
     void layoutChanged();
+    void cardsChanged();
+    void startChanged();
     void treesChanged();
     void albumsChanged();  // only when a row really changed, so typing a name is not interrupted
     void foldersChanged();
@@ -220,6 +261,18 @@ private:
     qint64 moment(const Picture &p) const; // the date that goes with the sorting, for groups and the list
     void rebuildTrees();
     void exportAlbums();
+    bool film() const { return m_in.mode == TileLayout::Film && m_scope != u"albums"; } // the overview of albums has nothing to show in it
+    using Belongs = std::function<bool(const Picture &)>;
+    Belongs belongs(const QString &scope, int depth = 0) const; // empty = every picture is in that place
+    const Album *album(int id) const;
+    void albumsEdited();
+    void makeCards();
+    void lookForFolders();
+    void place();                                           // positions of pictures from m_shown
+    const std::vector<int> &ownOrderOf(int album);
+    void saveOrder(int album, std::vector<int> ids);
+    std::vector<int> wholeOrder();
+    void setInAlbum(int album, const std::vector<int> &ids);
     void take(std::vector<Picture> batch);
     void finish(const std::shared_ptr<Scan> &scan);
     std::vector<int> albumAndInside(int id) const;
@@ -235,6 +288,14 @@ private:
     QStringList m_roots;
     std::vector<Album> m_albums;
     QHash<int, QSet<int>> m_inAlbum;
+    QHash<int, std::vector<int>> m_ownOrder; // of albums, read when it is needed
+    QSet<QString> m_starredFolders, m_away;  // away: on a disk that is not connected
+    QHash<QString, int> m_covers;            // a picture for each album and each folder with a star, by key
+    QHash<QString, int> m_folderCounts;      // of those with a star
+    QVariantList m_cardRows;
+    CardLayout m_cards;
+    QString m_start, m_last;
+    QFuture<void> m_ask, m_startAsk;
 
     QString m_scope = QStringLiteral("all"), m_search, m_mode, m_group, m_sort, m_theme, m_wheel, m_pictureSize;
     bool m_viewerFilm = false, m_subfolders = true, m_autoLook = true, m_ascending = false;

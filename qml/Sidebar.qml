@@ -9,6 +9,8 @@ Rectangle {
     signal made(int id)
     signal dropped()
     signal searchLeft() // the keys go back to the pictures
+    property var held: []        // ids of pictures that are dragged now
+    signal added(int count, string name)
     readonly property bool typing: search.activeFocus || filters.visible || naming !== null
     // The name being typed: { parent, rename } where rename is the album's id or 0
     property var naming: null
@@ -22,10 +24,27 @@ Rectangle {
         if (!n) return
         naming = null
         const ok = save && text.trim() !== ""
-        if (n.rename) { if (ok) library.renameAlbum(n.rename, text) }
+        if (n.rule) { if (ok) { const id = library.createSmartAlbum(text, n.rule); if (id) show("album:" + id) } }
+        else if (n.rename) { if (ok) library.renameAlbum(n.rename, text) }
         else if (ok) made(library.createAlbum(text, n.parent))
         else dropped()
     }
+
+    // Shows a place without a search, used after a search became an album.
+    function show(place) { clearSearch(); library.search = ""; library.filter = {}; library.scope = place }
+    function saveSearch() {
+        library.search = search.text; wait.stop()
+        const rule = library.currentRule(), id = filters.editing
+        if (id && library.place("album:" + id).smart) { filters.close(); filters.editing = 0; library.setRule(id, rule); show("album:" + id); searchLeft(); return }
+        filters.editing = 0; filters.waiting = rule; filters.close()
+    }
+    function editRule(id) {
+        const rule = library.place("album:" + id).rule, f = {}
+        for (const k in rule.filter ?? {}) if (rule.filter[k]) f[k] = rule.filter[k]
+        library.scope = rule.within ?? "all"; search.text = rule.search ?? ""; wait.stop(); library.search = search.text; library.filter = f
+        filters.editing = id; filters.open()
+    }
+    function placeMenu(key) { places.show(key) }
 
     component NameField: Item {
         id: line
@@ -43,19 +62,14 @@ Rectangle {
         }
     }
 
-    ActionMenu {
-        id: albumMenu
-        property var album: null
-        MenuRow { text: qsTr("New Album Inside…"); onTriggered: root.newAlbum(albumMenu.album.id) }
-        MenuRow { text: qsTr("Rename…"); onTriggered: root.naming = { parent: -1, rename: albumMenu.album.id, text: albumMenu.album.name } }
-        MenuRow { text: qsTr("Delete Album…"); onTriggered: remove.ask(albumMenu.album) }
-    }
-    ActionMenu {
-        id: folderMenu
-        property var folder: null
-        MenuRow { text: qsTr("Show in Folder"); onTriggered: root.library.showFolder(folderMenu.folder.path) }
-        MenuRow { text: qsTr("Look for New Pictures"); visible: !root.library.autoLook; onTriggered: root.library.rescan() }
-        MenuRow { text: qsTr("Remove from Library"); visible: folderMenu.folder?.root ?? false; onTriggered: root.library.removeFolder(folderMenu.folder.path) }
+    PlaceMenu {
+        id: places
+        objectName: "placeMenu"
+        library: root.library
+        onNewAlbum: parent => root.newAlbum(parent)
+        onRename: (id, name) => { albums.open = true; root.library.unfold(id); root.naming = { parent: -1, rename: id, text: name } }
+        onChangeRule: id => root.editRule(id)
+        onRemove: place => remove.ask(place)
     }
     Dialog {
         id: remove
@@ -102,7 +116,13 @@ Rectangle {
                 implicitWidth: 24; implicitHeight: 24; corner: 6; glyph: "filter"; glyphSize: 14
                 ink: on ? Theme.accentInk : Theme.ink; fill: on ? Theme.accent : filters.visible ? Theme.chosen : "transparent"; tip: qsTr("Filters")
                 onClicked: filters.visible ? filters.close() : filters.open()
-                FilterPopup { id: filters; library: root.library; y: narrow.height + 8; closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent }
+                FilterPopup {
+                    id: filters
+                    property var waiting: null // the search that becomes an album when it has a name
+                    onSave: root.saveSearch()
+                    // Later: the closing popup still gives the keys back to where they were.
+                    onClosed: if (waiting) Qt.callLater(() => { albums.open = true; root.naming = { parent: 0, rename: 0, text: "", rule: waiting }; waiting = null })
+                    library: root.library; y: narrow.height + 8; closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent }
             }
         }
         // A filter that was forgotten would look like lost pictures.
@@ -110,7 +130,7 @@ Rectangle {
             visible: root.library.filters > 0
             width: parent.width; height: 24
             Text { x: 10; anchors.verticalCenter: parent.verticalCenter; color: Theme.ink; font.pixelSize: 12; text: root.library.filters === 1 ? qsTr("1 filter is on") : qsTr("%1 filters are on").arg(root.library.filters) }
-            IconButton { objectName: "noFilters"; anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter } implicitWidth: 24; implicitHeight: 24; corner: 6; glyph: "close"; glyphSize: 11; ink: Theme.ink; tip: qsTr("Clear filters"); onClicked: root.library.filter = {} }
+            IconButton { objectName: "noFilters"; anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter } implicitWidth: 24; implicitHeight: 24; corner: 6; glyph: "close"; glyphSize: 11; ink: Theme.ink; tip: qsTr("Clear filters"); onClicked: { filters.editing = 0; root.library.filter = {} } }
         }
         Row {
             width: parent.width; spacing: 6
@@ -149,7 +169,7 @@ Rectangle {
                 onGo: root.library.scope = "opened"; onAdd: root.library.keepGuest()
             }
             Item { width: 1; height: 9 }
-            SectionHeader { id: albums; text: qsTr("Albums"); addTip: qsTr("New album"); onAdd: root.newAlbum(0) }
+            SectionHeader { id: albums; objectName: "albumsHeader"; text: qsTr("Albums"); addTip: qsTr("New album"); place: true; current: root.library.scope === "albums"; onGo: root.library.scope = "albums"; onAdd: root.newAlbum(0) }
             Repeater {
                 model: albums.open ? root.library.albumRows : []
                 Column {
@@ -159,10 +179,10 @@ Rectangle {
                     readonly property bool renamed: root.naming?.rename === modelData.id
                     NavRow {
                         visible: !album.renamed
-                        tree: true; canAdd: true; glyph: "album"; text: album.modelData.name; count: album.modelData.count; depth: album.modelData.depth; kids: album.modelData.kids; open: album.modelData.open
+                        tree: true; canAdd: !album.modelData.smart; addSpace: true; glyph: album.modelData.smart ? "smart" : "album"; takes: root.held.length > 0 && !album.modelData.smart; onTaken: { root.library.addIds(album.modelData.id, root.held); root.added(root.held.length, album.modelData.name) } text: album.modelData.name; count: album.modelData.count; depth: album.modelData.depth; kids: album.modelData.kids; open: album.modelData.open
                         current: root.library.scope === album.modelData.key
                         onGo: root.library.scope = album.modelData.key; onFlip: root.library.flip(album.modelData.key); onAdd: root.newAlbum(album.modelData.id)
-                        onMenu: { albumMenu.album = album.modelData; albumMenu.popup() }
+                        onMenu: places.show(album.modelData.key)
                     }
                     Loader { active: album.renamed; visible: active; width: parent.width; sourceComponent: NameField { depth: album.modelData.depth } }
                     Loader { active: root.naming !== null && root.naming.rename === 0 && root.naming.parent === album.modelData.id; visible: active; width: parent.width; sourceComponent: NameField { depth: album.modelData.depth + 1 } }
@@ -178,7 +198,7 @@ Rectangle {
                     tree: true; glyph: "folder"; text: modelData.name; count: modelData.count; depth: modelData.depth; kids: modelData.kids; open: modelData.open
                     current: root.library.scope === modelData.key
                     onGo: root.library.scope = modelData.key; onFlip: root.library.flip(modelData.key)
-                    onMenu: { folderMenu.folder = modelData; folderMenu.popup() }
+                    onMenu: places.show(modelData.key)
                 }
             }
         }

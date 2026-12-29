@@ -364,12 +364,13 @@ Import and Immich come before editing because that is where existing apps leave 
 
 ### Albums in 0.2
 
-Agreed with David on 2026-12-28 and 2026-12-29. Built on the Mac first, Linux and Windows follow after he has tried it.
+Agreed with David on 2026-12-28 and 2026-12-29. Built on the Mac first, then on Linux and Windows with the same rules and the same tests.
 
 - The heading Albums in the panel opens the overview; only its arrow folds the list. The overview has the top albums.
   A search there looks at the names of all albums.
 - An album shows the albums inside it as tiles and below them all its pictures. The film strip has no tiles of albums.
 - Cover: chosen from the menu of a picture. Otherwise the first picture in own order, or the newest one.
+  A picture that cannot be read is passed over.
 - Own order is kept for each album, also for smart ones. Dragging a picture turns it on, another sorting turns it off
   and the order is kept for later. It has no date groups. Pictures of inner albums take part; those that
   come later go to the end.

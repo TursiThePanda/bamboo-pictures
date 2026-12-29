@@ -32,10 +32,13 @@ ApplicationWindow {
     function drag(index, art) {
         const data = library.dragData(!viewer.active && library.isSelected(index) ? -1 : index), k = Math.min(1, 160 / Math.max(art.width, art.height))
         if (!data["text/uri-list"]) return
+        held = library.dragIds(!viewer.active && library.isSelected(index) ? -1 : index)
         dragger.Drag.mimeData = data; dragger.Drag.imageSource = library.dragPicture(index)
         dragger.Drag.hotSpot = Qt.point(art.width * k / 2, art.height * k / 2); dragger.Drag.active = true
     }
-    Item { id: dragger; objectName: "dragger"; Drag.dragType: Drag.Automatic; Drag.supportedActions: Qt.CopyAction; Drag.proposedAction: Qt.CopyAction; Drag.onDragFinished: Drag.active = false }
+    property var held: [] // ids of the pictures on the way; inside the window they go into an album or to another place in it
+    function added(count, name) { note.show(count === 1 ? qsTr("Added to %1").arg(name) : qsTr("%1 pictures added to %2").arg(count).arg(name)) }
+    Item { id: dragger; objectName: "dragger"; Drag.dragType: Drag.Automatic; Drag.supportedActions: Qt.CopyAction; Drag.proposedAction: Qt.CopyAction; Drag.onDragFinished: { Drag.active = false; app.held = [] } }
     Connections {
         target: app.library
         function pictures(n, one, many) { return n === 1 ? one : many.arg(n) }
@@ -80,6 +83,7 @@ ApplicationWindow {
         onMade: id => app.albumMade(id)
         onDropped: app.waiting = -2
         onSearchLeft: gallery.forceActiveFocus()
+        held: app.held; onAdded: (count, name) => app.added(count, name)
     }
     Gallery {
         id: gallery
@@ -95,6 +99,8 @@ ApplicationWindow {
         onTrash: i => app.trash(i)
         onDragged: (i, art) => app.drag(i, art)
         onAskFolder: app.askFolder()
+        held: app.held; onAdded: (count, name) => app.added(count, name)
+        onPlaceMenu: key => sidebar.placeMenu(key); onNewAlbum: sidebar.newAlbum(0)
     }
     SelectionBar {
         library: app.library
@@ -123,13 +129,14 @@ ApplicationWindow {
         // The menu of a selected picture works on the whole selection.
         readonly property bool many: !viewer.active && index >= 0 && app.library.isSelected(index) && app.library.selected > 1
         readonly property int target: many ? -1 : index
-        readonly property int album: app.library.scope.startsWith("album:") ? Number(app.library.scope.slice(6)) : 0
+        readonly property int album: app.library.scopeAlbum
         readonly property bool guest: app.library.scope === "opened"
         function show(i) { index = -1; index = i; popup() }
         MenuRow { text: qsTr("Open"); visible: !viewer.active; onTriggered: app.open(pictureMenu.index) }
         MenuRow { text: qsTr("Add or Remove Star"); visible: !pictureMenu.guest; onTriggered: app.library.star(pictureMenu.target) }
         MenuRow { text: qsTr("Add to Album…"); visible: !pictureMenu.guest; onTriggered: { albumMenu.index = pictureMenu.target; albumMenu.popup() } }
-        MenuRow { text: qsTr("Remove from This Album"); visible: pictureMenu.album > 0; onTriggered: app.library.removeFromAlbum(pictureMenu.album, pictureMenu.target) }
+        MenuRow { text: qsTr("Use as Album Cover"); visible: pictureMenu.album > 0; onTriggered: { app.library.setCover(pictureMenu.album, pictureMenu.index); note.show(qsTr("This is the cover of %1 now").arg(app.library.place(app.library.scope).name)) } }
+        MenuRow { text: qsTr("Remove from This Album"); visible: pictureMenu.album > 0 && !app.library.scopeSmart; onTriggered: app.library.removeFromAlbum(pictureMenu.album, pictureMenu.target) }
         MenuRow { text: qsTr("Show in Folder"); onTriggered: app.library.showInFolder(pictureMenu.index) }
         MenuRow { text: qsTr("Copy"); onTriggered: { app.library.copy(pictureMenu.target); note.show(pictureMenu.many ? qsTr("%1 pictures copied").arg(app.library.selected) : qsTr("Copied")) } }
         MenuRow { text: qsTr("Copy Path"); onTriggered: app.library.copyPath(pictureMenu.index) }

@@ -194,6 +194,7 @@ int main(int argc, char *argv[])
         }
         take(files);
     });
+    library.goToStart();
     take(files);
     const int code = app.exec();
     pruning.waitForFinished();

@@ -107,6 +107,22 @@ Window {
                 Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Appearance") }
                 Choice { choices: [["system", qsTr("System")], ["light", qsTr("Light")], ["dark", qsTr("Dark")]]; value: root.library.theme; onChosen: v => root.library.theme = v }
             }
+            Line {}
+            Item {
+                width: parent.width; height: 48
+                Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("After start show") }
+                Picker {
+                    objectName: "start"
+                    anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                    width: 240; height: 32; Accessible.name: qsTr("After start show")
+                    readonly property var inLibrary: root.library.roots.map(r => "folder:" + r)
+                    readonly property var fixed: ({ all: qsTr("All Pictures"), last: qsTr("Last place"), albums: qsTr("Albums"), starred: qsTr("Starred") })
+                    value: root.library.start
+                    model: ["all", "last", "albums", "starred"].concat(root.library.albumTree.map(a => a.key), inLibrary, value.startsWith("folder:") && !inLibrary.includes(value) ? [value] : [])
+                    show: v => { if (fixed[v]) return fixed[v]; if (v.startsWith("folder:")) return v.split("/").pop() || v.slice(7); const a = root.library.albumTree.find(a => a.key === v); return a ? "    ".repeat(a.depth) + a.name : qsTr("An album that is gone") }
+                    onPicked: v => root.library.start = v
+                }
+            }
         }
         Card {
             Level { text: qsTr("Gaps between pictures"); from: 0; to: 24; stepSize: 1; value: root.library.gap; shown: root.library.gap === 0 ? qsTr("None") : qsTr("%1 px").arg(root.library.gap); onMoved: v => root.library.gap = v }

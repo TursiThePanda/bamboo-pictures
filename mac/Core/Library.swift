@@ -344,7 +344,8 @@ final class Library: ObservableObject {
     private func rebuildTrees() {
         var alive: Set<Int> = [], newest: [String: Int] = [:]
         let folders0 = starredFolders.map { ("folder:" + $0, $0) }
-        func offer(_ key: String, _ i: Int) { if let old = newest[key], (all[old].taken, all[old].id) >= (all[i].taken, all[i].id) { return }; newest[key] = i }
+        // A picture that cannot be read has nothing to show.
+        func offer(_ key: String, _ i: Int) { guard all[i].readable else { return }; if let old = newest[key], (all[old].taken, all[old].id) >= (all[i].taken, all[i].id) { return }; newest[key] = i }
         var inFolder: [String: Int] = [:], stars = 0
         let away = guest.isEmpty ? 0 : guests.values.filter { !all[$0].missing && all[$0].folder == guest }.count
         if guestCount != away { guestCount = away }
@@ -367,7 +368,7 @@ final class Library: ObservableObject {
                     for (i, p) in all.enumerated() where inRoots[i] && !p.missing && belongs(i) { pictures.insert(p.id) }
                 } else { pictures = inside.reduce(into: Set<Int>()) { $0.formUnion(inAlbum[$1] ?? []) }.intersection(alive) }
                 if pictures.contains(a.cover) { newest[key] = byId[a.cover] }
-                else if a.ownOrder, let first = order(of: a.id).first(where: { pictures.contains($0) }) { newest[key] = byId[first] }
+                else if a.ownOrder, let first = order(of: a.id).first(where: { pictures.contains($0) && all[byId[$0]!].readable }) { newest[key] = byId[first] }
                 else { for p in pictures { offer(key, byId[p]!) } }
                 let open = !settings.flipped.contains(key)     // albums start open
                 let row = TreeRow(key: key, album: a.id, name: a.name, count: pictures.count, depth: depth, kids: inside.count > 1, open: open, smart: a.rule != nil, starred: a.starred)

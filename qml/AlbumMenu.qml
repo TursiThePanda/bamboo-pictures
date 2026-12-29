@@ -13,7 +13,7 @@ ActionMenu {
     height: tall
     readonly property var names: {
         const out = [], path = []
-        for (const a of library.albumTree) { path[a.depth] = a.name; out.push({ id: a.id, name: path.slice(0, a.depth + 1).join(" / ") }) }
+        for (const a of library.albumTree) { path[a.depth] = a.name; if (!a.smart) out.push({ id: a.id, name: path.slice(0, a.depth + 1).join(" / ") }) }
         return out
     }
     Instantiator {

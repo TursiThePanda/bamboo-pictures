@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(BambooPictures VERSION 0.1.0 LANGUAGES CXX)
+project(BambooPictures VERSION 0.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
@@ -11,7 +11,7 @@ find_package(exiv2 REQUIRED CONFIG)
 qt_standard_project_setup(REQUIRES 6.9)
 
 add_library(core STATIC
-  src/Picture.h
+  src/Picture.h src/Cards.h
   src/Filter.h src/Filter.cpp
   src/Grouping.h src/Grouping.cpp
   src/TileLayout.h src/TileLayout.cpp
@@ -36,7 +36,8 @@ qt_add_qml_module(bamboo-pictures
   SOURCES src/Library.h src/Library.cpp src/Glyphs.h src/Glyphs.cpp
   QML_FILES qml/Main.qml qml/Sidebar.qml qml/NavRow.qml qml/SectionHeader.qml qml/Gallery.qml qml/Tile.qml
             qml/Viewer.qml qml/Glyph.qml qml/IconButton.qml qml/TextButton.qml qml/Picture.qml
-            qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/Theme.qml qml/ActionMenu.qml qml/MenuRow.qml qml/OrderMenu.qml qml/FilterPopup.qml qml/Toggle.qml)
+            qml/Settings.qml qml/SelectionBar.qml qml/AlbumMenu.qml qml/Theme.qml qml/ActionMenu.qml qml/MenuRow.qml qml/OrderMenu.qml qml/FilterPopup.qml qml/Toggle.qml
+            qml/CardTile.qml qml/PlaceMenu.qml qml/Picker.qml)
 qt_add_shaders(bamboo-pictures "shaders" PREFIX "/" FILES shaders/picture.frag)
 qt_add_resources(bamboo-pictures "assets" PREFIX "/" FILES assets/bamboo-pictures.png)
 target_link_libraries(bamboo-pictures PRIVATE core Qt6::QuickControls2 Qt6::Network Qt6::Svg)

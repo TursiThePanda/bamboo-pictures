@@ -6,7 +6,7 @@ Rectangle {
     signal askAlbum()
     signal trash()
     readonly property bool guests: library.scope === "opened" // not in the library, so without stars and albums
-    readonly property int album: library.scope.startsWith("album:") ? Number(library.scope.slice(6)) : 0
+    readonly property int album: library.scopeSmart ? 0 : library.scopeAlbum
     width: row.width + 24; height: 52; radius: 14; color: Theme.popup; border { width: 1; color: Theme.line }
     HoverHandler { blocking: true }
     TapHandler {} // clicks do not fall through to the pictures

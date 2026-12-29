@@ -5,7 +5,7 @@ Pictures stay in their own folders. The app changes nothing in them, except that
 
 Two programs with one design: the Mac version is native, in Swift (folder `mac/`); the one for Linux and Windows is C++ with Qt 6.
 
-Version 0.1 is the viewer. Version 0.2 adds the overview of albums, covers, own order and smart albums; it is built on the Mac first. The plan is in [DESIGN.md](DESIGN.md).
+Version 0.1 is the viewer. Version 0.2 adds the overview of albums, covers, own order and smart albums. The plan is in [DESIGN.md](DESIGN.md).
 
 ## Build on the Mac
 

@@ -37,7 +37,7 @@ void TileLayout::build(const std::vector<Item> &items, const Input &in)
 
     const double room = std::max(80.0, in.width - 2 * pad);
     const double target = (in.mode == Squares ? 196.0 : 232.0) * in.size;
-    double y = pad;
+    double y = pad + in.top;
 
     for (int first = 0; first < n;) {
         int last = first;

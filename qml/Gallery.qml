@@ -7,21 +7,26 @@ FocusScope {
     property int hiddenIndex: -1
     property int current: 0         // the picture of the film strip and of the arrow keys
     property bool keys: false       // show the cursor only while the keyboard is used
-    readonly property bool film: library.mode === "film"
+    readonly property bool film: library.mode === "film" && library.scope !== "albums"
+    property int card: -1           // the arrow keys are on an album above the pictures
+    property var held: []           // ids of pictures that are dragged now
+    signal placeMenu(string key)
+    signal newAlbum()
+    signal added(int count, string name)
     readonly property real margin: library.margin
     signal openPicture(int index)
     signal menuFor(int index)
     signal trash(int index)
     signal dragged(int index, Item art)
     // What a key works on: -1 the selection, -2 nothing. Never a picture that nobody pointed at.
-    readonly property int target: library.selected > 0 ? -1 : library.count && (keys || film) ? current : -2
+    readonly property int target: library.selected > 0 ? -1 : library.count && card < 0 && (keys || film) ? current : -2
     signal askFolder()
     onWidthChanged: library.paneWidth = width
     Component.onCompleted: library.paneWidth = width
 
-    function choose(i, range) { current = i; keys = false; forceActiveFocus(); library.toggle(i, range) }
+    function choose(i, range) { current = i; card = -1; keys = false; forceActiveFocus(); library.toggle(i, range) }
     function touch(i) {
-        current = i; keys = false; forceActiveFocus()
+        current = i; card = -1; keys = false; forceActiveFocus()
         if (library.selected > 0 && !film) library.toggle(i, false)
         else openPicture(i)
     }
@@ -48,7 +53,8 @@ FocusScope {
     }
     function resizeTiles(factor, px, py) {
         glide.stop()
-        if (film || !library.count) return
+        if (film) return
+        if (!library.count) { library.tileSize = library.tileSize * factor; return }
         // The picture under the pointer stays under it.
         const y = pane.contentY + py, a = library.firstVisible(y, y), b = library.lastVisible(y, y)
         let i = a
@@ -60,25 +66,80 @@ FocusScope {
         pane.contentY = Math.max(0, Math.min(Math.max(0, library.length - pane.height), after.y + after.height * part - py))
     }
 
+    // The albums above the pictures: a grid, below its last row the pictures begin.
+    function moveCards(dx, dy) {
+        const n = library.cards.length, cols = library.cardColumns, last = Math.floor((n - 1) / cols), some = library.count > 0, mid = r => r.x + r.width / 2
+        if (film || !n) return false
+        if (card >= 0) {
+            let to = card + dx + dy * cols
+            if (to >= n && dy > 0) {
+                if (Math.floor(card / cols) < last) to = n - 1
+                else if (some) {
+                    const x = mid(library.cardRect(card)), y = library.rect(0).y
+                    let best = 0
+                    for (let i = 1; i < library.count && library.rect(i).y === y; ++i) if (Math.abs(mid(library.rect(i)) - x) < Math.abs(mid(library.rect(best)) - x)) best = i
+                    card = -1; current = best; reveal(best, false); return true
+                } else to = card
+            }
+            card = to < 0 ? (dy < 0 ? card : 0) : Math.min(n - 1, to)
+        } else if (!some || !keys && current === 0) card = 0
+        else if (keys && (dy < 0 ? library.neighbour(current, 0, -1) === current : dx < 0 && current === 0)) {
+            let best = n - 1
+            const x = mid(library.rect(current))
+            if (dy < 0) for (let i = last * cols; i < n; ++i) if (Math.abs(mid(library.cardRect(i)) - x) < Math.abs(mid(library.cardRect(best)) - x)) best = i
+            card = best
+        } else return false
+        keys = true
+        glide.stop()
+        const r = library.cardRect(card)
+        if (r.y - 20 < pane.contentY) pane.contentY = Math.max(0, r.y - 20)
+        else if (r.y + r.height + 20 > pane.contentY + pane.height) pane.contentY = r.y + r.height + 20 - pane.height
+        return true
+    }
+    function openCard(i) { keys = false; forceActiveFocus(); library.scope = library.cards[i].key }
+
+    // Pictures dropped on an album or on another place in the shown one.
+    property int overCard: -1
+    property var spot: null         // { index, after }
+    function hold(x, y) {
+        const c = library.cardAt(x, y), i = c < 0 && library.scopeAlbum ? library.nearest(x, y) : -1
+        overCard = held.length && c >= 0 && library.cards[c].kind === "album" ? c : -1
+        if (!held.length || i < 0) { spot = null; return overCard >= 0 }
+        const r = library.rect(i)
+        spot = { index: i, after: library.mode === "list" ? y > r.y + r.height / 2 : x > r.x + r.width / 2 }
+        return true
+    }
+    function letGo() { overCard = -1; spot = null }
+    function drop(x, y) {
+        if (!hold(x, y)) return false
+        if (overCard >= 0) { const c = library.cards[overCard]; library.addIds(Number(c.key.slice(6)), held); added(held.length, c.name) }
+        else library.moveTo(held, spot.index, spot.after)
+        letGo()
+        return true
+    }
+
     Connections {
         target: root.library
-        function onScopeChanged() { glide.stop(); pane.contentY = 0; strip.contentX = 0; root.current = 0 }
+        function onCardsChanged() { if (root.card >= root.library.cards.length) root.card = -1 }
+        function onScopeChanged() { glide.stop(); pane.contentY = 0; strip.contentX = 0; root.current = 0; root.card = -1 }
         function onLayoutChanged() { if (root.current >= root.library.count) root.current = Math.max(0, root.library.count - 1) }
         function onViewChanged() { if (root.film) Qt.callLater(root.reveal, root.current, true) }
     }
 
     Keys.onPressed: event => {
         const step = { [Qt.Key_Left]: [-1, 0], [Qt.Key_Right]: [1, 0], [Qt.Key_Up]: [0, -1], [Qt.Key_Down]: [0, 1] }[event.key]
-        if (step) {
+        if (step && moveCards(step[0], step[1])) event.accepted = true
+        else if (step) {
+            if (!library.count) return
             if (keys || film) current = Math.max(0, library.neighbour(current, step[0], step[1]))
             keys = true; reveal(current, false); event.accepted = true
             if (event.modifiers & Qt.ShiftModifier && !film) library.toggle(current, true)
-        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { openPicture(library.count ? current : -1); event.accepted = true }
-        else if (event.key === Qt.Key_Space) { if (library.count) library.toggle(current, false); event.accepted = true }
-        else if (event.key === Qt.Key_S && event.modifiers === Qt.NoModifier) { if (library.count) library.star(library.selected ? -1 : current); event.accepted = true }
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { if (card >= 0) openCard(card); else openPicture(library.count ? current : -1); event.accepted = true }
+        else if (event.key === Qt.Key_Space) { if (library.count && card < 0) library.toggle(current, false); event.accepted = true }
+        else if (event.key === Qt.Key_S && event.modifiers === Qt.NoModifier) { if (card >= 0 && !library.selected) library.starPlace(library.cards[card].key); else if (library.count) library.star(library.selected ? -1 : current); event.accepted = true }
         else if (event.key === Qt.Key_Delete) { if (target > -2) trash(target); event.accepted = true }
-        else if (event.key === Qt.Key_Home) { current = 0; reveal(0, false); event.accepted = true }
-        else if (event.key === Qt.Key_End) { current = Math.max(0, library.count - 1); reveal(current, false); event.accepted = true }
+        else if (event.key === Qt.Key_Home) { current = 0; card = library.cards.length && !film ? 0 : -1; if (film) reveal(0, false); else { glide.stop(); pane.contentY = 0 } event.accepted = true }
+        else if (event.key === Qt.Key_End && library.count) { card = -1; current = Math.max(0, library.count - 1); reveal(current, false); event.accepted = true }
         else if (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) { glide.stop(); pane.contentY = Math.max(0, Math.min(Math.max(0, pane.contentHeight - pane.height), pane.contentY + (event.key === Qt.Key_PageDown ? 0.9 : -0.9) * pane.height)); event.accepted = true }
     }
 
@@ -101,7 +162,7 @@ FocusScope {
             library: root.library; line: pool.line; strip: pool.strip
             index: { const n = pool.first + ((modelData - pool.first) % pool.size + pool.size) % pool.size; return n <= pool.last ? n : -1 }
             current: pool.strip && index === root.current
-            cursor: root.keys && root.activeFocus && !pool.strip && index === root.current
+            cursor: root.keys && root.card < 0 && root.activeFocus && !pool.strip && index === root.current
             ghost: !pool.strip && index >= 0 && index === root.hiddenIndex
             onOpened: if (pool.strip) { root.current = index; root.forceActiveFocus(); root.reveal(index, true) } else root.touch(index)
             onPicked: range => root.choose(index, range)
@@ -150,7 +211,35 @@ FocusScope {
                 Text { anchors.baseline: parent.children[0].baseline; text: parent.head.count === 1 ? qsTr("1 picture") : qsTr("%1 pictures").arg(parent.head.count ?? 0); color: Theme.dim; font.pixelSize: 12 }
             }
         }
+        Repeater {
+            model: root.film ? [] : root.library.cards
+            CardTile {
+                required property var modelData
+                library: root.library; card: modelData
+                near: y + height > pane.contentY - 600 && y < pane.contentY + pane.height + 600
+                cursor: root.keys && root.activeFocus && root.card === index; target: root.overCard === index
+                onOpened: root.openCard(index); onMenu: root.placeMenu(card.key)
+            }
+        }
         Item { Pool { from: pane.contentY; window: root.film ? 0 : pane.height; line: root.library.mode === "list" } }
+    }
+    DropArea {
+        id: area
+        anchors.fill: pane; enabled: !root.film && root.held.length > 0
+        onPositionChanged: drag => drag.accepted = root.hold(drag.x, drag.y + pane.contentY)
+        onExited: root.letGo()
+        onDropped: drop => { if (root.drop(drop.x, drop.y + pane.contentY)) drop.accept(Qt.CopyAction) }
+        Timer { interval: 16; repeat: true; running: area.containsDrag && (area.drag.y < 40 || area.drag.y > area.height - 40); onTriggered: pane.contentY = Math.max(0, Math.min(pane.contentHeight - pane.height, pane.contentY + (area.drag.y < 40 ? -10 : 10))) }
+        // The line where the pictures will go.
+        Rectangle {
+            readonly property rect r: root.spot ? root.library.rect(root.spot.index, root.library.revision) : Qt.rect(0, 0, 0, 0)
+            readonly property bool line: root.library.mode === "list"
+            readonly property real half: Math.max(3, root.library.gap) / 2
+            visible: root.spot !== null; color: Theme.accent; radius: 1.5
+            x: line ? r.x : Math.max(0, Math.min(root.width - 3, (root.spot?.after ? r.x + r.width + half : r.x - half) - 1.5))
+            y: (line ? (root.spot?.after ? r.y + r.height + 1 : r.y - 1) - 1.5 : r.y) - pane.contentY
+            width: line ? r.width : 3; height: line ? 3 : r.height
+        }
     }
     WheelHandler {
         acceptedModifiers: Qt.ControlModifier
@@ -166,7 +255,7 @@ FocusScope {
             x: root.margin; y: root.margin
             parent: root; visible: root.film && root.library.count > 0
             width: root.width - 2 * root.margin
-            height: root.height - 2 * root.margin - 116 - (root.library.group === "none" ? 0 : 20)
+            height: root.height - 2 * root.margin - 116 - (root.library.grouped ? 20 : 0)
             readonly property var pic: root.library.info(root.current, root.library.revision)
             Picture {
                 id: bigArt
@@ -185,7 +274,7 @@ FocusScope {
         Flickable {
             id: strip
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            height: root.library.group === "none" ? 96 : 116
+            height: root.library.grouped ? 116 : 96
             contentWidth: root.library.length; contentHeight: height; acceptedButtons: Qt.NoButton
             boundsBehavior: Flickable.StopAtBounds; clip: true
             Behavior on contentX { enabled: !strip.moving && !stripBar.pressed; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
@@ -198,7 +287,7 @@ FocusScope {
                     readonly property int which: { const p = Math.min(root.library.headingCount, 80); return first + ((index - first) % p + p) % p }
                     readonly property var head: root.library.heading(which, root.library.revision)
                     readonly property var after: root.library.heading(which + 1, root.library.revision)
-                    visible: head.pos !== undefined && root.library.group !== "none"
+                    visible: head.pos !== undefined && root.library.grouped
                     x: head.pos ?? 0; y: 0; width: Math.max(30, (after.pos ?? root.library.length) - x - 10)
                     text: head.title ?? ""; elide: Text.ElideRight; color: Theme.dim; font.pixelSize: 12
                 }
@@ -210,14 +299,16 @@ FocusScope {
 
     Column {
         anchors.centerIn: parent; spacing: 10; width: Math.min(420, parent.width - 40)
-        visible: root.library.count === 0
+        visible: root.library.count === 0 && root.library.cards.length === 0
+        readonly property bool overview: root.library.scope === "albums"
         readonly property bool fresh: !root.library.hasFolders
         component Line: Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 13 }
         Line {
             color: Theme.ink; font { pixelSize: 16; weight: Font.DemiBold }
-            text: root.library.problem !== "" ? qsTr("The library cannot be opened") : parent.fresh ? qsTr("Add a folder with pictures") : root.library.scanning && root.library.total === 0 ? qsTr("Reading pictures…") : root.library.search !== "" || root.library.filters > 0 ? qsTr("Nothing found") : root.library.scope.startsWith("album:") ? qsTr("This album is empty") : root.library.scope === "starred" ? qsTr("No starred pictures") : qsTr("No pictures here")
+            text: root.library.problem !== "" ? qsTr("The library cannot be opened") : parent.fresh ? qsTr("Add a folder with pictures") : root.library.scanning && root.library.total === 0 ? qsTr("Reading pictures…") : parent.overview ? (root.library.search !== "" ? qsTr("No album has that name") : qsTr("No albums yet")) : root.library.search !== "" || root.library.filters > 0 ? qsTr("Nothing found") : root.library.scope.startsWith("album:") ? qsTr("This album is empty") : root.library.scope === "starred" ? qsTr("No starred pictures") : qsTr("No pictures here")
         }
-        Line { text: root.library.problem !== "" ? root.library.problem : parent.fresh ? qsTr("Pictures stay where they are. Bamboo Pictures only remembers them.") : root.library.filters > 0 ? qsTr("Filters are on. They are in the search field.") : root.library.search === "" && root.library.scope.startsWith("album:") ? qsTr("Select pictures and use Add to Album.") : root.library.search === "" && root.library.scope.startsWith("folder:") && !root.library.subfolders ? qsTr("Pictures in its subfolders are left out. Include subfolders is in the menu Sort and group.") : "" ; visible: text !== "" }
+        Line { text: root.library.problem !== "" ? root.library.problem : parent.fresh ? qsTr("Pictures stay where they are. Bamboo Pictures only remembers them.") : parent.overview ? "" : root.library.scopeSmart ? qsTr("Nothing in the library fits the search of this album.") : root.library.filters > 0 ? qsTr("Filters are on. They are in the search field.") : root.library.search === "" && root.library.scope.startsWith("album:") ? qsTr("Select pictures and use Add to Album.") : root.library.search === "" && root.library.scope.startsWith("folder:") && !root.library.subfolders ? qsTr("Pictures in its subfolders are left out. Include subfolders is in the menu Sort and group.") : "" ; visible: text !== "" }
         TextButton { anchors.horizontalCenter: parent.horizontalCenter; visible: parent.fresh && root.library.problem === ""; text: qsTr("Add Folder…"); main: true; onClicked: root.askFolder() }
+        TextButton { anchors.horizontalCenter: parent.horizontalCenter; visible: parent.overview && !parent.fresh && root.library.search === "" && root.library.problem === ""; text: qsTr("New Album…"); onClicked: root.newAlbum() }
     }
 }

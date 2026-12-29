@@ -12,13 +12,15 @@ Item {
     property bool open: false
     property bool current: false
     property bool canAdd: false
+    property bool addSpace: canAdd // keeps the numbers of a list in one column
     property bool tree: false
     property string addTip: qsTr("New album inside %1").arg(text)
     signal go()
     signal flip()
     signal add()
     signal menu()
-    signal dropped()
+    property bool takes: false   // pictures can be dropped on it
+    signal taken()
     implicitHeight: 28
     width: parent ? parent.width : 0
     readonly property color ink: current ? Theme.accentInk : Theme.ink
@@ -27,8 +29,9 @@ Item {
         anchors.fill: parent
         radius: 7
         color: root.current ? Theme.accent : hover.hovered ? Theme.hover : "transparent"
-        border { width: line.visualFocus ? 2 : 0; color: Theme.accent }
+        border { width: line.visualFocus || over.containsDrag ? 2 : 0; color: Theme.accent }
     }
+    DropArea { id: over; anchors.fill: parent; enabled: root.takes; onDropped: drop => { drop.accept(Qt.CopyAction); root.taken() } }
     HoverHandler { id: hover }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.menu() }
     AbstractButton {
@@ -55,7 +58,7 @@ Item {
         id: tail
         anchors { right: parent.right; rightMargin: root.tree ? 4 : 0; verticalCenter: parent.verticalCenter }
         IconButton {
-            visible: root.canAdd; opacity: hover.hovered || visualFocus ? 1 : 0
+            visible: root.addSpace; enabled: root.canAdd; opacity: root.canAdd && (hover.hovered || visualFocus) ? 1 : 0
             implicitWidth: 20; implicitHeight: 22; corner: 6; glyphSize: 12; glyph: "plus"; ink: root.ink
             tip: root.addTip; onClicked: root.add()
         }
