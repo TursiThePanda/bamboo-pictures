@@ -497,10 +497,9 @@ The Mac version (folder `mac/`, started 2026-12-28 after David said "start with 
 
 ## Publishing
 
-David wants it public (2026-12-29): GitHub with a README and screenshots, and a page from the template of Bamboo Files.
-All of it is ready and waits for his yes: README.md, the packages in dist/, and the page on the branch
-`bamboo-pictures` of the portfolio (red-panda.cz/bamboo-pictures/, English and Czech). Order: repository, release
-with the DMG and the ZIP, then the page, because its links and the build of the portfolio need the release. Lists where Bamboo Files is or was sent:
+Public since 2026-12-29: github.com/TursiThePanda/bamboo-pictures with version 0.2.0, and the page
+red-panda.cz/bamboo-pictures/ from the template of Bamboo Files (English and Czech). An installer for Windows and
+a package for Linux come next. Lists where Bamboo Files is or was sent:
 
 - Homebrew: the own tap (needs a Mac build).
 - awesome-mac.
