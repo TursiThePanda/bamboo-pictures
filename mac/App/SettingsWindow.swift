@@ -27,6 +27,7 @@ final class SettingsWindow {
         }
         tab(tr("View"), "eye", ViewSettings(library: library, state: state))
         tab(tr("Folders"), "folder", FolderSettings(library: library, state: state))
+        tab(tr("Updates"), "arrow.triangle.2.circlepath", UpdateSettings())
         window.contentViewController = tabs
         window.toolbarStyle = .preference
         window.isReleasedWhenClosed = false

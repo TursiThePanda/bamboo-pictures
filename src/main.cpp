@@ -1,6 +1,7 @@
 #include "Glyphs.h"
 #include "Decoder.h"
 #include "Library.h"
+#include "Updater.h"
 #include "Metadata.h"
 #include "Thumbnails.h"
 #include "Words.h"
@@ -192,7 +193,7 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationName(QStringLiteral("bamboo-pictures"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Bamboo Pictures"));
     QGuiApplication::setApplicationVersion(QStringLiteral(BAMBOO_VERSION));
-    QGuiApplication::setDesktopFileName(QStringLiteral("cz.red-panda.bamboo-pictures"));
+    QGuiApplication::setDesktopFileName(QStringLiteral(BAMBOO_APP_ID));
 #ifndef Q_OS_MACOS // there the bundle has its own
     QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/assets/bamboo-pictures.png")));
 #endif
@@ -220,6 +221,11 @@ int main(int argc, char *argv[])
     const QString own = args.value(data);
     const QString dataFolder = own.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) : own;
     const QString cache = (own.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) : own) + QStringLiteral("/previews");
+#ifdef Q_OS_LINUX
+    // In a Flatpak this names the folder of the app. The Trash has to be the one of the user, where the file manager shows it.
+    if (qEnvironmentVariableIsSet("FLATPAK_ID"))
+        qputenv("XDG_DATA_HOME", qEnvironmentVariable("HOST_XDG_DATA_HOME", QDir::homePath() + QStringLiteral("/.local/share")).toLocal8Bit());
+#endif
 
     QStringList files;
     for (const QString &f : args.positionalArguments()) files << QFileInfo(f.startsWith(u"file:") ? QUrl(f).toLocalFile() : f).absoluteFilePath();
@@ -242,6 +248,8 @@ int main(int argc, char *argv[])
     library.onMoved = [cache](const std::vector<Library::Moved> &files) { for (const auto &f : files) Thumbnails::follow(cache, f.from, f.to, f.modified); };
     auto pruning = QtConcurrent::run([cache] { Thumbnails::prune(cache, 2'000'000'000); });
 
+    // Not in tests, which have a library of their own.
+    Updater updater(dataFolder, own.isEmpty());
     Shots shots;
 #ifdef Q_OS_WIN
     WinFrame frame; // has to outlive the window
@@ -256,12 +264,12 @@ int main(int argc, char *argv[])
     engine.addImageProvider(QStringLiteral("glyph"), new Glyphs);
     engine.addImageProvider(QStringLiteral("picture"), new Thumbnails(cache));
     engine.addImageProvider(QStringLiteral("dragged"), new Dragged(cache));
-    engine.setInitialProperties({{"library", QVariant::fromValue(&library)}, {"script", args.isSet(script) ? QUrl::fromLocalFile(QFileInfo(args.value(script)).absoluteFilePath()) : QUrl()}});
+    engine.setInitialProperties({{"library", QVariant::fromValue(&library)}, {"updater", QVariant::fromValue(&updater)}, {"script", args.isSet(script) ? QUrl::fromLocalFile(QFileInfo(args.value(script)).absoluteFilePath()) : QUrl()}});
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     QObject::connect(&library, &Library::languageChanged, &engine, &QQmlApplicationEngine::retranslate);
 #ifdef Q_OS_WIN
     const bool bare = args.isSet(script) && !qEnvironmentVariableIsSet("BAMBOO_FRAME"); // most tests count from the top of the window
-    if (!bare) engine.setInitialProperties({{"library", QVariant::fromValue(&library)}, {"script", args.isSet(script) ? QUrl::fromLocalFile(QFileInfo(args.value(script)).absoluteFilePath()) : QUrl()}, {"frame", QVariant::fromValue(&frame)}, {"visible", false}});
+    if (!bare) engine.setInitialProperties({{"library", QVariant::fromValue(&library)}, {"updater", QVariant::fromValue(&updater)}, {"script", args.isSet(script) ? QUrl::fromLocalFile(QFileInfo(args.value(script)).absoluteFilePath()) : QUrl()}, {"frame", QVariant::fromValue(&frame)}, {"visible", false}});
 #endif
     engine.loadFromModule("BambooPictures", "Main");
 #ifdef Q_OS_WIN

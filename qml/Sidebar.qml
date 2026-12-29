@@ -4,6 +4,7 @@ import QtQuick.Controls.Basic
 Rectangle {
     id: root
     required property Library library
+    required property Updater updater
     signal askFolder()
     signal relocate(string path)
     signal askSettings()
@@ -246,6 +247,7 @@ Rectangle {
         id: bottom
         x: 10; width: parent.width - 20; anchors { bottom: parent.bottom; bottomMargin: 12 }
         Text { visible: root.library.scanning && root.library.scanned > 0; x: 10; height: 24; text: qsTr("Reading pictures: %1").arg(root.library.scanned); color: Theme.dim; font.pixelSize: 12 }
+        NavRow { objectName: "updateRow"; visible: root.updater.newer !== ""; glyph: "scan"; text: qsTr("Version %1 is available").arg(root.updater.newer); onGo: root.updater.get() }
         Row {
             width: parent.width; spacing: 4
             NavRow { id: gear; objectName: "settingsRow"; width: parent.width - height - 4; glyph: "gear"; text: qsTr("Settings"); onGo: root.askSettings() }

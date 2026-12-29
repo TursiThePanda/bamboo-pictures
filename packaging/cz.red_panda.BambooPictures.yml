@@ -1,0 +1,59 @@
+# The Flatpak. scripts/build-flatpak.sh builds it.
+id: cz.red_panda.BambooPictures
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+command: bamboo-pictures
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # Once a day the app asks GitHub for the newest version.
+  - --share=network
+  - --device=dri
+  # The pictures are where the user has them, on any disk, and the app watches the folders and uses their Trash.
+  - --filesystem=host
+  - --filesystem=/run/media
+  - --filesystem=xdg-run/gvfs
+  - --talk-name=org.freedesktop.FileManager1
+cleanup: [/include, /lib/pkgconfig, /lib/cmake, /share/man, '*.a', '*.la']
+modules:
+  - name: inih
+    buildsystem: meson
+    config-opts: [-Ddefault_library=shared, -Ddistro_install=true, -Dwith_INIReader=true]
+    sources:
+      - type: archive
+        url: https://github.com/benhoyt/inih/archive/refs/tags/r62.tar.gz
+        sha256: 9c15fa751bb8093d042dae1b9f125eb45198c32c6704cd5481ccde460d4f8151
+  - name: exiv2
+    buildsystem: cmake-ninja
+    config-opts: [-DCMAKE_BUILD_TYPE=Release, -DEXIV2_BUILD_SAMPLES=OFF, -DEXIV2_BUILD_EXIV2_COMMAND=OFF, -DEXIV2_BUILD_UNIT_TESTS=OFF, -DEXIV2_ENABLE_NLS=OFF]
+    sources:
+      - type: archive
+        url: https://github.com/Exiv2/exiv2/archive/refs/tags/v0.28.9.tar.gz
+        sha256: 700b76b97695b2fab4ef8c79619c68ae57d09e0c130724791cafbd39e0eb4aef
+  - name: libraw
+    config-opts: [--disable-examples, --disable-static]
+    sources:
+      - type: archive
+        url: https://github.com/LibRaw/LibRaw/archive/refs/tags/0.22.3.tar.gz
+        sha256: 7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c
+      - type: script
+        dest-filename: autogen.sh
+        commands: [autoreconf -fi]
+  # The runtime has these plug-ins without the one for RAW pictures.
+  - name: kimageformats-raw
+    buildsystem: cmake-ninja
+    config-opts: [-DCMAKE_BUILD_TYPE=Release, -DBUILD_TESTING=OFF, -DKDE_INSTALL_QTPLUGINDIR=/app/lib/plugins]
+    post-install: [find /app/lib/plugins/imageformats -name 'kimg_*.so' ! -name kimg_raw.so -delete]
+    sources:
+      - type: archive
+        url: https://download.kde.org/stable/frameworks/6.33/kimageformats-6.33.0.tar.xz
+        sha256: e6d25e98bf638b709671d1668daf117b6217ea653147f863954edef1f93a1f03
+  - name: bamboo-pictures
+    buildsystem: cmake-ninja
+    config-opts: [-DCMAKE_BUILD_TYPE=Release, -DBAMBOO_APP_ID=cz.red_panda.BambooPictures]
+    sources:
+      - type: dir
+        path: ..
+        skip: [dist, demo-photos, build]

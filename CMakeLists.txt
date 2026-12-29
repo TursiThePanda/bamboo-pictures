@@ -36,13 +36,15 @@ endif()
 
 qt_add_executable(bamboo-pictures WIN32 MACOSX_BUNDLE src/main.cpp)
 target_include_directories(bamboo-pictures PRIVATE src)
+set(BAMBOO_APP_ID "cz.red-panda.bamboo-pictures" CACHE STRING "Name of the desktop file; a Flatpak allows no hyphen there")
+target_compile_definitions(bamboo-pictures PRIVATE BAMBOO_APP_ID="${BAMBOO_APP_ID}")
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(bamboo-pictures
   URI BambooPictures
   VERSION 1.0
   RESOURCE_PREFIX /qt/qml
   NO_PLUGIN
-  SOURCES src/Library.h src/Library.cpp src/Glyphs.h src/Glyphs.cpp src/Help.h src/Help.cpp
+  SOURCES src/Library.h src/Library.cpp src/Updater.h src/Updater.cpp src/Glyphs.h src/Glyphs.cpp src/Help.h src/Help.cpp
   QML_FILES qml/Main.qml qml/Sidebar.qml qml/NavRow.qml qml/SectionHeader.qml qml/Gallery.qml qml/Tile.qml
             qml/Viewer.qml
             qml/WheelGlide.qml qml/TitleBar.qml qml/Glyph.qml qml/IconButton.qml qml/TextButton.qml qml/Picture.qml
@@ -60,11 +62,11 @@ if(UNIX AND NOT APPLE)
 endif()
 
 enable_testing()
-qt_add_executable(core-tests tests/core_tests.cpp src/Library.h src/Library.cpp)
+qt_add_executable(core-tests tests/core_tests.cpp src/Library.h src/Library.cpp src/Updater.h src/Updater.cpp)
 qt_add_resources(core-tests "texts" PREFIX "/" FILES ${texts})
 target_compile_definitions(core-tests PRIVATE SOURCES="${CMAKE_CURRENT_SOURCE_DIR}" PROGRAM="$<TARGET_FILE:bamboo-pictures>")
 add_dependencies(core-tests bamboo-pictures) # which reads the pictures
-target_link_libraries(core-tests PRIVATE core Qt6::Test)
+target_link_libraries(core-tests PRIVATE core Qt6::Test Qt6::Network)
 add_test(NAME core COMMAND core-tests)
 
 # Windows and Linux have the bare bamboo frame, only macOS its rounded tile.
@@ -73,10 +75,23 @@ if(WIN32)
   target_sources(core-tests PRIVATE assets/manifest.rc)
   target_sources(bamboo-pictures PRIVATE assets/manifest.rc assets/bamboo-pictures.rc src/WinFrame.h src/WinFrame.cpp)
   target_link_libraries(bamboo-pictures PRIVATE dwmapi)
+  # Updates of an installed copy. The feed is a file of the newest release, signed with the key whose public half is in packaging/.
+  # Tests build with a feed and a key of their own.
+  file(STRINGS packaging/update-key.txt key LIMIT_COUNT 1)
+  set(BAMBOO_FEED "https://github.com/TursiThePanda/bamboo-pictures/releases/latest/download/appcast-windows.xml" CACHE STRING "Feed of updates")
+  set(BAMBOO_ED_KEY "${key}" CACHE STRING "Public key of updates")
+  find_library(WINSPARKLE NAMES WinSparkle winsparkle REQUIRED)
+  find_path(WINSPARKLE_INCLUDE winsparkle.h PATH_SUFFIXES winsparkle REQUIRED)
+  target_include_directories(bamboo-pictures PRIVATE ${WINSPARKLE_INCLUDE})
+  target_link_libraries(bamboo-pictures PRIVATE ${WINSPARKLE})
+  target_compile_definitions(bamboo-pictures PRIVATE BAMBOO_WINSPARKLE BAMBOO_FEED="${BAMBOO_FEED}" BAMBOO_ED_KEY="${BAMBOO_ED_KEY}")
   set_source_files_properties(assets/bamboo-pictures.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/bamboo-pictures.ico)
 elseif(UNIX AND NOT APPLE)
   include(GNUInstallDirs)
   install(TARGETS bamboo-pictures RUNTIME)
-  install(FILES packaging/cz.red-panda.bamboo-pictures.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-  install(FILES assets/bamboo-pictures.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps RENAME cz.red-panda.bamboo-pictures.svg)
+  configure_file(packaging/app.desktop.in ${BAMBOO_APP_ID}.desktop @ONLY)
+  configure_file(packaging/app.metainfo.xml.in ${BAMBOO_APP_ID}.metainfo.xml @ONLY)
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${BAMBOO_APP_ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${BAMBOO_APP_ID}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+  install(FILES assets/bamboo-pictures.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps RENAME ${BAMBOO_APP_ID}.svg)
 endif()

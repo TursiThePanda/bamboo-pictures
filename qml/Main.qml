@@ -5,6 +5,7 @@ import QtQuick.Dialogs
 ApplicationWindow {
     id: app
     required property Library library
+    required property Updater updater
     property url script
     width: 1280; height: 800
     minimumWidth: 760; minimumHeight: 480
@@ -113,7 +114,7 @@ ApplicationWindow {
     Sidebar {
         id: sidebar
         color: app.glass ? "transparent" : Theme.panel
-        library: app.library
+        library: app.library; updater: app.updater
         width: app.panel; height: parent.height
         x: -width * viewer.grow
         visible: viewer.grow < 1
@@ -173,7 +174,7 @@ ApplicationWindow {
         onRemove: copies.open()
     }
     HelpWindow { id: help; library: app.library }
-    Settings { id: settings; library: app.library; onAskFolder: app.askFolder(settings) }
+    Settings { id: settings; library: app.library; updater: app.updater; onAskFolder: app.askFolder(settings) }
     Viewer {
         id: viewer
         anchors.fill: parent

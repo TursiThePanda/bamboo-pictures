@@ -1,7 +1,7 @@
 #!/bin/sh
 # Packs the built Windows program with exactly the libraries it needs. Runs in the MSYS2 UCRT64 shell:
 #   scripts/pack-windows.sh <folder for the build>     (after scripts/build-windows.sh)
-# Every run makes a new folder pack-<time> with BambooPictures/ and a .zip.
+# Every run makes a new folder pack-<time> with BambooPictures/, a .zip and the installer. Needs the package nsis.
 set -e
 src=$(cd "$(dirname "$0")/.." && pwd)
 out=$1; pack=$out/pack-$(date +%Y%m%d-%H%M%S); app=$pack/BambooPictures
@@ -9,8 +9,10 @@ qt=/ucrt64/share/qt6
 mkdir -p "$app/platforms" "$app/imageformats" "$app/sqldrivers" "$app/qml/QtQuick/Controls"
 cp "$out/build/bamboo-pictures.exe" "$src/LICENSE" "$app/"
 strip "$app/bamboo-pictures.exe"
+ws=$out/winsparkle/WinSparkle-0.9.4; cp "$ws/x64/Release/WinSparkle.dll" "$app/"
 cp $qt/plugins/platforms/qwindows.dll "$app/platforms/"
 cp $qt/plugins/sqldrivers/qsqlite.dll "$app/sqldrivers/"
+mkdir "$app/tls"; cp $qt/plugins/tls/qschannelbackend.dll "$app/tls/"
 for f in qjpeg qgif qwebp qtiff kimg_heif kimg_avif kimg_jxl kimg_raw; do cp $qt/plugins/imageformats/$f.dll "$app/imageformats/"; done
 cp -r $qt/qml/QtQml $qt/qml/QML "$app/qml/"
 for f in $qt/qml/QtQuick/*; do [ -f "$f" ] && cp "$f" "$app/qml/QtQuick/"; done
@@ -38,10 +40,16 @@ while read -r p; do
   for d in /ucrt64/share/licenses/$n; do [ -d "$d" ] && mkdir -p "$app/licences/$n" && cp -r "$d"/. "$app/licences/$n/"; done
 done < "$pack/packages"
 mkdir "$app/licences/icu"; cp /ucrt64/share/icu/*/LICENSE "$app/licences/icu/"      # its package keeps it elsewhere
+mkdir "$app/licences/winsparkle"; cp "$ws/COPYING" "$app/licences/winsparkle/"
 rm "$pack/packages"
 cd "$pack"
 /c/Windows/System32/tar.exe -a -cf BambooPictures.zip BambooPictures
+version=$(sed -n 's/^project(BambooPictures VERSION \([0-9.]*\).*/\1/p' "$src/CMakeLists.txt")
+(cd BambooPictures; find . -type f | sed 's|^\./||' | tr / '\\' | sed 's|.*|Delete "$INSTDIR\\&"|'
+ find . -mindepth 1 -depth -type d | sed 's|^\./||' | tr / '\\' | sed 's|.*|RMDir "$INSTDIR\\&"|') > remove.nsh
+MSYS2_ARG_CONV_EXCL='-D' makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$version -DAPP="$(cygpath -w "$PWD/BambooPictures")" -DLISTS="$(cygpath -w "$PWD")" \
+  -DICON="$(cygpath -w "$src/assets/bamboo-pictures.ico")" -DOUT="$(cygpath -w "$PWD/Bamboo-Pictures-$version-setup.exe")" "$(cygpath -w "$src/packaging/windows.nsi")"
 # Smaller, but takes about two minutes: scripts/pack-windows.sh <folder> 7z
 [ "$2" = 7z ] && /c/Windows/System32/tar.exe -a -cf BambooPictures.7z BambooPictures
-du -sm BambooPictures*
+du -sm *
 echo "$app"

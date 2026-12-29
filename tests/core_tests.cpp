@@ -2,6 +2,7 @@
 #include "Copies.h"
 #include "Decoder.h"
 #include "Library.h"
+#include "Updater.h"
 #include <utility>
 #include "Metadata.h"
 #include "Thumbnails.h"
@@ -20,6 +21,8 @@
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTest>
 #include <QTimeZone>
 #include <QtConcurrent>
@@ -100,6 +103,46 @@ private slots:
             for (const QString &page : QDir(":/docs/help").entryList({"*.md"})) QVERIFY2(QFile::exists(":/docs/help/" + code + "/" + page), qPrintable(code + ": " + page));
         }
         Words::the().use("system");
+    }
+    // A page that leads to a release tells the newest version. Without an answer nothing is claimed.
+    void newVersion()
+    {
+        QVERIFY(Updater::isNewer("0.3", "0.2.0") && Updater::isNewer("0.10.0", "0.9.4") && !Updater::isNewer("0.2.0", "0.2.0") && !Updater::isNewer("0.1.9", "0.2.0") && !Updater::isNewer("", "0.2.0"));
+        QCOMPARE(Updater::versionIn(QUrl("https://github.com/a/b/releases/tag/v0.3.0")), "0.3.0");
+        for (const char *no : {"", "https://github.com/a/b/releases", "https://github.com/login", "https://github.com/a/b/releases/tag/nightly"}) QCOMPARE(Updater::versionIn(QUrl(no)), "");
+        QTemporaryDir dir;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QByteArray tag = "v99.1.0", asked;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto *s = server.nextPendingConnection();
+            connect(s, &QTcpSocket::readyRead, s, [&, s] {
+                asked += s->readAll();
+                if (!asked.endsWith("\r\n\r\n")) return;
+                s->write("HTTP/1.1 302 Found\r\nLocation: /a/b/releases/tag/" + tag + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                s->disconnectFromHost();
+            });
+        });
+        const QString page = QString("http://127.0.0.1:%1/a/b/releases/latest").arg(server.serverPort());
+        {
+            Updater u(dir.path(), false, page);
+            QVERIFY(u.newer().isEmpty() && u.automatic() && !u.installs());
+            u.check();
+            QCOMPARE(u.state(), "asking");
+            QTRY_COMPARE(u.newer(), "99.1.0");
+            QCOMPARE(u.state(), "");
+            QVERIFY2(asked.startsWith("HEAD /a/b/releases/latest ") && !asked.contains("Cookie"), asked);
+            u.setAutomatic(false);
+        }
+        Updater u(dir.path(), false, page); // it is remembered
+        QVERIFY(u.newer() == "99.1.0" && !u.automatic());
+        tag = "v" BAMBOO_VERSION; asked.clear();
+        u.check();
+        QTRY_COMPARE(u.state(), "newest");
+        QVERIFY(u.newer().isEmpty());
+        server.close();
+        u.check();
+        QTRY_COMPARE(u.state(), "failed");
     }
     void wordsAndDates()
     {

@@ -21,6 +21,9 @@ final class App: NSObject, NSApplicationDelegate {
         var results: String?
         if let i = args.firstIndex(of: "--test"), i + 1 < args.count { results = args[i + 1]; args.removeSubrange(i...i + 1) }
         if results != nil { NSApp.setActivationPolicy(.accessory); Words.forced = "en" }
+        // A trial of an update: no window comes to the front.
+        let updates = args.contains("--updates")
+        if updates { args.removeAll { $0 == "--updates" }; NSApp.setActivationPolicy(.accessory) }
         if let i = args.firstIndex(of: "--language"), i + 1 < args.count { Words.forced = args[i + 1]; args.removeSubrange(i...i + 1) }
 #endif
         let reader = DecoderClient(), files = FileManager.default
@@ -34,6 +37,7 @@ final class App: NSObject, NSApplicationDelegate {
 #endif
 #if TESTING
         if let results { WindowTest(main, reader, results).start(); return }
+        if updates { Updates.shared.start(); return }
 #endif
         if data == nil { main.window.setFrameAutosaveName("Main") }
         if data != nil || !main.window.setFrameUsingName("Main") { main.window.center() }
@@ -42,6 +46,7 @@ final class App: NSObject, NSApplicationDelegate {
         NSApp.activate()
         library.goToStart()
         open(asked)
+        if data == nil { Updates.shared.start() }
     }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows v: Bool) -> Bool { if !v { main.window.makeKeyAndOrderFront(nil) }; return true }
     func applicationWillTerminate(_ n: Notification) { library.stop() }
@@ -77,7 +82,7 @@ final class App: NSObject, NSApplicationDelegate {
             return i
         }
         let line = NSMenuItem.separator, w = main!
-        _ = top("Bamboo Pictures", [item(tr("About Bamboo Pictures"), #selector(NSApplication.orderFrontStandardAboutPanel(_:))), line(), item(tr("Settings…"), #selector(MainWindow.openSettings(_:)), ",", to: w), line(),
+        _ = top("Bamboo Pictures", [item(tr("About Bamboo Pictures"), #selector(NSApplication.orderFrontStandardAboutPanel(_:))), item(tr("Check for Updates…"), #selector(Updates.check(_:)), to: Updates.shared), line(), item(tr("Settings…"), #selector(MainWindow.openSettings(_:)), ",", to: w), line(),
                                     item(tr("Hide Bamboo Pictures"), #selector(NSApplication.hide(_:)), "h"), item(tr("Hide Others"), #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
                                     item(tr("Show All"), #selector(NSApplication.unhideAllApplications(_:))), line(), item(tr("Quit Bamboo Pictures"), #selector(NSApplication.terminate(_:)), "q")])
         _ = top(tr("File"), [item(tr("Add Folder…"), #selector(MainWindow.addFolder(_:)), "o", to: w), item(tr("New Album"), #selector(MainWindow.newAlbum(_:)), "n", to: w), item(tr("Look for New Pictures"), #selector(MainWindow.rescan(_:)), "r", to: w), line(),

@@ -348,6 +348,18 @@
   "Hide Here and in Subfolders": "Ocultar aquí y en las subcarpetas",
   "There are duplicates in this folder: %1": "Hay duplicados en esta carpeta: %1",
   "Show": "Mostrar",
-  "Hide for This Folder": "Ocultar para esta carpeta"
+  "Hide for This Folder": "Ocultar para esta carpeta",
+  "Updates": "Actualizaciones",
+  "Version %1": "Versión %1",
+  "Looking for a newer version…": "Buscando una versión más reciente…",
+  "Version %1 is available": "La versión %1 está disponible",
+  "This is the newest version": "Esta es la versión más reciente",
+  "GitHub does not answer. Try again later.": "GitHub no responde. Inténtalo más tarde.",
+  "Download": "Descargar",
+  "Check Now": "Comprobar ahora",
+  "Look for new versions automatically": "Buscar versiones nuevas automáticamente",
+  "The app then asks GitHub once a day which version is the newest. It sends nothing about you or your pictures.": "La app pregunta entonces una vez al día a GitHub cuál es la versión más reciente. No envía nada sobre ti ni sobre tus imágenes.",
+  "Install new versions without asking": "Instalar las versiones nuevas sin preguntar",
+  "Check for Updates…": "Buscar actualizaciones…"
  }
 }

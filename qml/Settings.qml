@@ -5,10 +5,11 @@ import QtQuick.Controls.Basic
 Window {
     id: root
     required property Library library
+    required property Updater updater
     property int tab: 0
     signal askFolder()
-    readonly property var names: [qsTr("View"), qsTr("Folders")]
-    // The same for both tabs, so the window does not jump. The list of folders scrolls after six rows and always fits.
+    readonly property var names: [qsTr("View"), qsTr("Folders"), qsTr("Updates")]
+    // The same for all tabs, so the window does not jump. The list of folders scrolls after six rows and always fits.
     readonly property int tall: head.height + view.height + 44
     readonly property real spare: view.height - folders.height
     readonly property int wide: 280 // all choices, so that they stand in one column
@@ -75,7 +76,7 @@ Window {
         Row {
             anchors.centerIn: parent; spacing: 6
             Repeater {
-                model: ["eye", "folder"]
+                model: ["eye", "folder", "scan"]
                 AbstractButton {
                     id: tabButton
                     required property int index
@@ -203,5 +204,36 @@ Window {
         Card { Toggle { objectName: "autoLook"; width: parent.width; height: 44; text: qsTr("Look for new pictures automatically"); on: root.library.autoLook; onTurned: v => root.library.autoLook = v } }
         Note { text: qsTr("The folders are watched and also read every five minutes, because network folders do not report what other computers change.") }
         Note { text: qsTr("Pictures stay where they are. A removed folder only leaves the library; its stars and albums come back when you add it again.") }
+    }
+
+    Column {
+        visible: root.tab === 2
+        x: 20; y: head.height + 20; width: parent.width - 40; spacing: 12
+        Card {
+            Item {
+                width: parent.width; height: 52
+                Column {
+                    anchors { left: parent.left; leftMargin: 14; right: now.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                    Label { text: qsTr("Version %1").arg(root.updater.version) }
+                    Text {
+                        objectName: "updateState"
+                        visible: text !== ""; width: parent.width; elide: Text.ElideRight; color: Theme.dim; font.pixelSize: 12; textFormat: Text.PlainText
+                        text: root.updater.state === "asking" ? qsTr("Looking for a newer version…") : root.updater.newer !== "" ? qsTr("Version %1 is available").arg(root.updater.newer)
+                            : root.updater.state === "newest" ? qsTr("This is the newest version") : root.updater.state === "failed" ? qsTr("GitHub does not answer. Try again later.") : ""
+                    }
+                }
+                TextButton {
+                    id: now
+                    readonly property bool got: root.updater.newer !== ""
+                    objectName: "updateNow"
+                    anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                    implicitHeight: 32; main: got; enabled: root.updater.state !== "asking"
+                    text: got ? qsTr("Download") : qsTr("Check Now"); onClicked: got ? root.updater.get() : root.updater.check()
+                }
+            }
+            Line {}
+            Toggle { objectName: "autoUpdate"; width: parent.width; height: 44; text: qsTr("Look for new versions automatically"); on: root.updater.automatic; onTurned: v => root.updater.automatic = v }
+        }
+        Note { text: qsTr("The app then asks GitHub once a day which version is the newest. It sends nothing about you or your pictures.") }
     }
 }

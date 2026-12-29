@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@BAMBOO_APP_ID@</id>
+  <name>Bamboo Pictures</name>
+  <summary>Look at pictures and sort them into albums</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="cz.red-panda"><name>David Urban</name></developer>
+  <description>
+    <p>A photo library that leaves your pictures in their own folders. Add a folder from the computer, a USB disk or a network drive and look through it.</p>
+    <ul>
+      <li>Tiles, squares, a list or a film strip, in groups by date or folder</li>
+      <li>Albums inside albums, smart albums, stars</li>
+      <li>Search and filters by date, size, camera and shape</li>
+      <li>Finds exact duplicates, and you tick which one stays</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">@BAMBOO_APP_ID@.desktop</launchable>
+  <url type="homepage">https://red-panda.cz/bamboo-pictures/</url>
+  <url type="bugtracker">https://github.com/TursiThePanda/bamboo-pictures/issues</url>
+  <url type="vcs-browser">https://github.com/TursiThePanda/bamboo-pictures</url>
+  <screenshots>
+    <screenshot type="default"><caption>All pictures in groups by month</caption><image>https://red-panda.cz/bamboo-pictures/img/months.webp</image></screenshot>
+    <screenshot><caption>An open picture with its details and the film strip</caption><image>https://red-panda.cz/bamboo-pictures/img/viewer.webp</image></screenshot>
+  </screenshots>
+  <provides><binary>bamboo-pictures</binary></provides>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="@PROJECT_VERSION@" date="2026-12-29"/></releases>
+</component>

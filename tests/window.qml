@@ -107,6 +107,10 @@ TestCase {
         check(s.title === "Folders" && s.height === tall && s.height === s.tall && s.spare > 5 * 45, "the second tab, as tall as the first and with room for six folders: " + s.height + ", " + s.spare + " left")
         const look = named(s.contentItem, "autoLook"); check(look.on && look.visible, "new pictures are looked for by itself"); look.clicked(); wait(100); check(!lib.autoLook, "which can be turned off"); shots.saveWindow(s, "shot-settings-by-hand.png"); look.clicked(); wait(200)
         check(lib.roots.length === 1, "it lists the folders"); shots.saveWindow(s, "shot-settings-folders.png")
+        mouseClick(named(s.contentItem, "tab2"), 30, 30); wait(300)
+        const auto1 = named(s.contentItem, "autoUpdate"); check(s.title === "Updates" && s.height === tall && auto1.visible && auto1.on, "the third tab has the updates"); shots.saveWindow(s, "shot-settings-updates.png")
+        auto1.clicked(); wait(50); check(!auto1.on && !app.updater.automatic, "which can be turned off"); auto1.clicked(); wait(50)
+        check(!named(app.sidebar, "updateRow").visible, "no new version, no line about it")
         s.requestActivate(); wait(300); const inside = Qt.createQmlObject("import QtTest; TestCase { when: false }", s.contentItem) // keys go to the window a TestCase is in
         inside.keyClick(Qt.Key_Escape); wait(200); check(!s.visible, "Escape closes it"); s.close(); inside.destroy()
         app.requestActivate(); wait(300); key(Qt.Key_A, Qt.ControlModifier); check(lib.selected === lib.count, "Ctrl+A works after Settings were closed"); key(Qt.Key_Escape); check(lib.selected === 0, "and Escape too")

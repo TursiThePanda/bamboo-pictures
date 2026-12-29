@@ -360,6 +360,18 @@
   "Hide Here and in Subfolders": "Skrýt tady i v podsložkách",
   "There are duplicates in this folder: %1": "V této složce jsou duplicity: %1",
   "Show": "Zobrazit",
-  "Hide for This Folder": "Skrýt pro tuto složku"
+  "Hide for This Folder": "Skrýt pro tuto složku",
+  "Updates": "Aktualizace",
+  "Version %1": "Verze %1",
+  "Looking for a newer version…": "Hledám novější verzi…",
+  "Version %1 is available": "Je k dispozici verze %1",
+  "This is the newest version": "Tohle je nejnovější verze",
+  "GitHub does not answer. Try again later.": "GitHub neodpovídá. Zkus to později.",
+  "Download": "Stáhnout",
+  "Check Now": "Zkontrolovat",
+  "Look for new versions automatically": "Hledat nové verze automaticky",
+  "The app then asks GitHub once a day which version is the newest. It sends nothing about you or your pictures.": "Aplikace se pak jednou denně zeptá GitHubu, která verze je nejnovější. O tobě ani o tvých obrázcích nic neposílá.",
+  "Install new versions without asking": "Instalovat nové verze bez ptaní",
+  "Check for Updates…": "Zkontrolovat aktualizace…"
  }
 }
