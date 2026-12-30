@@ -1,5 +1,7 @@
 # Bamboo Pictures
 
+<img src="docs/icon.png" alt="" width="96" align="right">
+
 A photo library for the Mac. Your pictures stay in their own folders, and the editor does not change the original files. Versions for Linux and Windows will follow.
 
 I design Bamboo Pictures, decide what goes into it and test it. An AI (Claude) writes the code.
