@@ -1,4 +1,4 @@
-# <img src="docs/icon.png" alt="" width="56" align="center"> Bamboo Pictures
+# <img src="docs/icon.png" alt="" width="56" align="absmiddle"> Bamboo Pictures
 
 A photo library for the Mac. Your pictures stay in their own folders, and the editor does not change the original files. Versions for Linux and Windows will follow.
 
