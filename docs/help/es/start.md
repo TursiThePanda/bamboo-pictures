@@ -23,7 +23,11 @@ Las imágenes nuevas de las carpetas añadidas aparecen solas. Las carpetas de r
 
 ## Qué se muestra al iniciar
 
-Ajustes > Visualización > Mostrar al iniciar: todas las imágenes, el último lugar, los álbumes, las imágenes con estrella, o un álbum o una carpeta.
+Ajustes > Visualización > Mostrar al iniciar: todas las imágenes, lo último abierto, los álbumes, las imágenes con estrella, o un álbum o una carpeta.
+
+## Color
+
+En el Mac, Ajustes > Visualización > **Color de resalte** cambia el color de los iconos del panel, de la selección y de los controles. Al principio es el color de acentuación del sistema.
 
 ## Idioma
 

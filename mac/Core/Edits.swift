@@ -12,22 +12,43 @@ struct Part: Codable, Sendable, Equatable {
 }
 
 /// What was done to a picture. The original stays as it is, this lies beside it as "<name>.bamboo" and is worked out
-/// again each time. The order is fixed: covers, mirror, quarter turns, straighten, crop, light and colour.
+/// again each time. The order is fixed: covers, mirror, quarter turns, straighten, crop, light and colour. Of these: noise,
+/// exposure and white balance, haze, clarity, the curves, single colours, sharpness, vignette.
 struct Edits: Codable, Sendable, Equatable {
     struct Cover: Codable, Sendable, Equatable { var part = Part(), pixels = false }     // of the original picture as it stands upright
     /// Light and colour, what can be copied to another picture and kept as a preset. -100 to 100, sharpness from 0; exposure in stops.
+    /// Warmth and tint go to 200 when a click on grey asks for it: the light of a lamp needs more than the sliders give.
     struct Look: Codable, Sendable, Equatable {
         var exposure = 0.0, highlights = 0.0, shadows = 0.0, contrast = 0.0, warmth = 0.0, tint = 0.0, saturation = 0.0, sharpness = 0.0
+        var vibrance = 0.0, clarity = 0.0, dehaze = 0.0, noise = 0.0, vignette = 0.0, mono = false, curves = Curves(), shades: [Shade] = []       // see LookMore.swift; shades: none or eight
+        private enum CodingKeys: String, CodingKey { case exposure, highlights, shadows, contrast, warmth, tint, saturation, sharpness, vibrance, clarity, dehaze, noise, vignette, mono, curves, shades }
         init() {}
         init(from d: Decoder) throws {
             let c = try d.container(keyedBy: CodingKeys.self)
             func n(_ k: CodingKeys, _ low: Double = -100, _ high: Double = 100) throws -> Double { let v = try c.decodeIfPresent(Double.self, forKey: k) ?? 0; return v.isFinite ? min(high, max(low, v)) : 0 }
             exposure = try n(.exposure, -3, 3); highlights = try n(.highlights); shadows = try n(.shadows); contrast = try n(.contrast)
-            warmth = try n(.warmth); tint = try n(.tint); saturation = try n(.saturation); sharpness = try n(.sharpness, 0)
+            warmth = try n(.warmth, -200, 200); tint = try n(.tint, -200, 200); saturation = try n(.saturation); sharpness = try n(.sharpness, 0)
+            vibrance = try n(.vibrance); clarity = try n(.clarity); dehaze = try n(.dehaze); noise = try n(.noise, 0); vignette = try n(.vignette)
+            mono = try c.decodeIfPresent(Bool.self, forKey: .mono) ?? false
+            curves = try c.decodeIfPresent(Curves.self, forKey: .curves) ?? Curves()
+            func w(_ v: Double) -> Double { v.isFinite ? min(100, max(-100, v)) : 0 }
+            let s = (try c.decodeIfPresent([Shade].self, forKey: .shades) ?? []).map { Shade(hue: w($0.hue), saturation: w($0.saturation), lightness: w($0.lightness)) }
+            shades = s.count == 8 && s.contains { $0 != Shade() } ? s : []
+        }
+        /// What is not used is not written, so that the file stays one of version 1 as long as it can.
+        func encode(to e: Encoder) throws {
+            var c = e.container(keyedBy: CodingKeys.self)
+            for (k, v) in [(CodingKeys.exposure, exposure), (.highlights, highlights), (.shadows, shadows), (.contrast, contrast), (.warmth, warmth), (.tint, tint), (.saturation, saturation), (.sharpness, sharpness)] { try c.encode(v, forKey: k) }
+            for (k, v) in [(CodingKeys.vibrance, vibrance), (.clarity, clarity), (.dehaze, dehaze), (.noise, noise), (.vignette, vignette)] where v != 0 { try c.encode(v, forKey: k) }
+            if mono { try c.encode(true, forKey: .mono) }
+            if curves != Curves() { try c.encode(curves, forKey: .curves) }
+            if !shades.isEmpty { try c.encode(shades, forKey: .shades) }
         }
     }
-    static let newest = 1
-    var version = newest
+    static let newest = 2
+    /// The oldest that can show it. An older app then says so instead of showing a wrong picture.
+    var version: Int { look.isNew ? 2 : 1 }
+    private enum CodingKeys: String, CodingKey { case version, covers, mirrored, turns, angle, crop, look }
     var covers: [Cover] = []
     var mirrored = false
     var turns = 0           // quarters clockwise, 0 to 3
@@ -38,7 +59,7 @@ struct Edits: Codable, Sendable, Equatable {
     init() {}
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
-        version = try c.decode(Int.self, forKey: .version)
+        let version = try c.decode(Int.self, forKey: .version)
         guard version >= 1 && version <= Self.newest else { throw CocoaError(.coderReadCorrupt) }
         covers = try c.decodeIfPresent([Cover].self, forKey: .covers) ?? []
         mirrored = try c.decodeIfPresent(Bool.self, forKey: .mirrored) ?? false
@@ -47,6 +68,11 @@ struct Edits: Codable, Sendable, Equatable {
         crop = try c.decodeIfPresent(Part.self, forKey: .crop) ?? .whole
         look = try c.decodeIfPresent(Look.self, forKey: .look) ?? Look()
         guard angle.isFinite, abs(angle) <= 45, crop.sane, covers.count <= 1000, covers.allSatisfy(\.part.sane) else { throw CocoaError(.coderReadCorrupt) }
+    }
+    func encode(to e: Encoder) throws {
+        var c = e.container(keyedBy: CodingKeys.self)
+        try c.encode(version, forKey: .version); try c.encode(covers, forKey: .covers); try c.encode(mirrored, forKey: .mirrored); try c.encode(turns, forKey: .turns)
+        try c.encode(angle, forKey: .angle); try c.encode(crop, forKey: .crop); try c.encode(look, forKey: .look)
     }
     var nothing: Bool { self == Edits() }
 
@@ -213,22 +239,25 @@ extension Edits.Look {
 
     /// `original` is the size of the uncut picture: sharpness then looks the same in a small and in a large copy of it.
     func apply(_ image: CIImage, _ area: CGRect, _ original: CGSize) -> CIImage {
-        var i = image
+        let long = max(original.width, original.height)
+        var i = cleaned(image, long)
         if exposure != 0 || warmth != 0 || tint != 0 || saturation != 0 {
             let (r, g, b) = gains, s = 1 + saturation / 100, (lr, lg, lb) = (Self.red * (1 - s), Self.green * (1 - s), Self.blue * (1 - s))
             i = i.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: (lr + s) * r, y: lg * g, z: lb * b, w: 0), "inputGVector": CIVector(x: lr * r, y: (lg + s) * g, z: lb * b, w: 0),
                                                                "inputBVector": CIVector(x: lr * r, y: lg * g, z: (lb + s) * b, w: 0)])
         }
-        if highlights != 0 || shadows != 0 || contrast != 0 || exposure > 0 {
-            let n = 1024, top = 2.0
+        i = clarified(cleared(i, long), long)
+        if highlights != 0 || shadows != 0 || contrast != 0 || exposure > 0 || clarity != 0 || dehaze != 0 || curves != Curves() {
+            let n = 1024, top = 2.0, all = Curves.line(curves.all), red = Curves.line(curves.red), green = Curves.line(curves.green), blue = Curves.line(curves.blue)
             var table = [Float](); table.reserveCapacity(n * 3)
-            for k in 0..<n { let v = Float(curve(top * Double(k) / Double(n - 1))); table += [v, v, v] }
+            for k in 0..<n { let v = all(curve(top * Double(k) / Double(n - 1))); table += [Float(red(v)), Float(green(v)), Float(blue(v))] }
             i = i.applyingFilter("CIColorCurves", parameters: ["inputCurvesData": table.withUnsafeBytes { Data($0) }, "inputCurvesDomain": CIVector(x: 0, y: top), "inputColorSpace": CGColorSpace(name: CGColorSpace.displayP3)!])
         }
+        i = coloured(i)
         if sharpness > 0 {
-            i = i.clampedToExtent().applyingFilter("CIUnsharpMask", parameters: [kCIInputRadiusKey: max(0.3, max(original.width, original.height) / 2500), kCIInputIntensityKey: sharpness / 100 * 1.5])
+            i = i.clampedToExtent().applyingFilter("CIUnsharpMask", parameters: [kCIInputRadiusKey: max(0.3, long / 2500), kCIInputIntensityKey: sharpness / 100 * 1.5])
         }
-        return i.cropped(to: area)
+        return framed(i.cropped(to: area), area)
     }
 
     /// A proposal from how light and dark is spread, 256 numbers from black to white of the picture without these settings.
@@ -258,6 +287,32 @@ enum Drawing {
     static func image(_ source: CGImage, _ edits: Edits, whole: Bool = false) -> CGImage? {
         let i = edits.apply(CIImage(cgImage: source), whole: whole)
         return context.createCGImage(i, from: i.extent.integral, format: .BGRA8, colorSpace: p3)
+    }
+    /// How many points of a picture have each value: 256 for the light, then as many for red, green and blue.
+    static func histogram(_ image: CGImage) -> [Int] {
+        let s = min(1, 400 / Double(max(image.width, image.height))), w = max(1, Int(Double(image.width) * s)), h = max(1, Int(Double(image.height) * s))
+        var bytes = [UInt8](repeating: 0, count: w * h * 4), counts = [Int](repeating: 0, count: 1024)
+        guard let c = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: p3, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return counts }
+        c.interpolationQuality = .low
+        c.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        for p in 0..<w * h {
+            let (r, g, b) = (Int(bytes[p * 4]), Int(bytes[p * 4 + 1]), Int(bytes[p * 4 + 2]))
+            let light: Double = 0.2126 * Double(r) + 0.7152 * Double(g) + 0.0722 * Double(b)
+            counts[min(255, Int(light + 0.5))] += 1
+            counts[256 + r] += 1; counts[512 + g] += 1; counts[768 + b] += 1
+        }
+        return counts
+    }
+    /// The colour of a small place of the edited picture before its settings of light, in linear Display P3.
+    static func colour(_ source: CGImage, _ edits: Edits, at p: CGPoint) -> (Double, Double, Double) {
+        var plain = edits
+        plain.look = .init()
+        let i = plain.apply(CIImage(cgImage: source)), e = i.extent, r = max(2, max(e.width, e.height) / 400)
+        let spot = CGRect(x: e.minX + p.x * e.width - r, y: e.minY + (1 - p.y) * e.height - r, width: 2 * r, height: 2 * r).intersection(e)
+        guard !spot.isEmpty else { return (0, 0, 0) }
+        var v = [Float](repeating: 0, count: 4)
+        context.render(i.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: spot)]), toBitmap: &v, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBAf, colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!)
+        return (Double(v[0]), Double(v[1]), Double(v[2]))
     }
     /// How light and dark is spread before the settings of light.
     static func spread(_ source: CGImage, _ edits: Edits) -> [Int] {

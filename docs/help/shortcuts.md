@@ -13,7 +13,7 @@
 
 ## An open picture
 
-- ← →: previous and next; Space also goes to the next one
+- ← →: previous and next; Space also goes to the next one; on a video it plays and pauses (Mac)
 - + and −: zoom in and out
 - 0: the whole picture
 - 1: actual size
@@ -37,6 +37,7 @@
 ## Only on the Mac
 
 - ⌘O: add a folder
+- ⇧⌘I: import from a folder
 - ⌘N: new album
 - ⌘E: edit
 - ⌘L and ⌘R: rotate left and right

@@ -23,7 +23,11 @@ Le nuove immagini nelle cartelle aggiunte compaiono da sole. Le cartelle di rete
 
 ## Che cosa si vede all’avvio
 
-Impostazioni > Vista > All’avvio mostra: tutte le immagini, l’ultimo posto, gli album, le immagini con stella, oppure un album o una cartella.
+Impostazioni > Vista > All’avvio mostra: tutte le immagini, l’ultimo aperto, gli album, le immagini con stella, oppure un album o una cartella.
+
+## Colore
+
+Sul Mac, Impostazioni > Vista > **Colore evidenziazione** cambia il colore delle icone nel pannello, della selezione e dei comandi. All’inizio è il colore di accento del sistema.
 
 ## Lingua
 

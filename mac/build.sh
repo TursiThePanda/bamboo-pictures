@@ -11,7 +11,7 @@ TEST=0 DMG=0
 [ "${1:-}" = --test ] && { TEST=1; shift; }
 [ "${1:-}" = --dmg ] && { DMG=1; shift; }
 OUT=${1:-$HOME/.local/share/ailurus/bamboo-pictures-mac}
-VERSION=${BAMBOO_VERSION:-0.2.0}
+VERSION=${BAMBOO_VERSION:-0.3.0}
 FEED=${BAMBOO_FEED:-https://github.com/TursiThePanda/bamboo-pictures/releases/latest/download/appcast.xml}
 ED_KEY=${BAMBOO_ED_KEY:-$(cat "$SRC/../packaging/update-key.txt")}
 ID=cz.red-panda.bamboo-pictures NAME="Bamboo Pictures" FLAGS=
@@ -32,7 +32,7 @@ swiftc -O -wmo -swift-version 6 -target $T "$S"/Decoder/*.swift -o "$XPC/Content
 (mkdir -p "$W/icon"; xcrun actool "$S/AppIcon.icon" --compile "$W/icon" --platform macosx --minimum-deployment-target 26.0 --app-icon AppIcon --target-device mac \
     --output-partial-info-plist "$W/icon/partial.plist" >"$W/icon.log" || { cat "$W/icon.log"; exit 1; }) & pids="$pids $!"
 if [ $TEST = 1 ]; then
-    (swiftc -O -wmo -swift-version 6 -target $T "$S"/Core/*.swift "$S/Decoder/ImageDecoding.swift" "$S"/Tests/*.swift -o "$W/core-tests" && "$W/core-tests" "$W/layout.json" "$SRC/../i18n") & pids="$pids $!"
+    (swiftc -O -wmo -swift-version 6 -target $T "$S"/Core/*.swift "$S/Decoder/ImageDecoding.swift" "$S/Decoder/DrawingDecoding.swift" "$S/Decoder/FileCheck.swift" "$S/Decoder/FilmDecoding.swift" "$S"/Tests/*.swift -o "$W/core-tests" && "$W/core-tests" "$W/layout.json" "$SRC/../i18n") & pids="$pids $!"
 fi
 for p in $pids; do wait "$p"; done
 F="$APP/Contents/Frameworks/Sparkle.framework"; ditto --arch arm64 "$SP/Sparkle.framework" "$F"

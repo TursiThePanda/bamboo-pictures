@@ -35,6 +35,9 @@ final class Store {
         there = false
         try rows("SELECT 1 FROM pragma_table_info('pictures') WHERE name='edited'") { _ in there = true }
         if !there { try run("ALTER TABLE pictures ADD COLUMN edited INTEGER NOT NULL DEFAULT 0") }
+        there = false
+        try rows("SELECT 1 FROM pragma_table_info('pictures') WHERE name='length'") { _ in there = true }
+        if !there { try run("ALTER TABLE pictures ADD COLUMN length INTEGER NOT NULL DEFAULT 0") }
         var columns: Set<String> = []
         try rows("SELECT name FROM pragma_table_info('albums')") { columns.insert($0.text(0)) }
         for (name, type) in [("cover", "INTEGER NOT NULL DEFAULT 0"), ("starred", "INTEGER NOT NULL DEFAULT 0"), ("own_order", "INTEGER NOT NULL DEFAULT 0"), ("rule", "TEXT")] where !columns.contains(name) {
@@ -47,17 +50,38 @@ final class Store {
         try run("CREATE TABLE IF NOT EXISTS last_ids(name TEXT PRIMARY KEY, id INTEGER NOT NULL)")
         try run("CREATE TABLE IF NOT EXISTS moves(old TEXT PRIMARY KEY, new TEXT NOT NULL)")
         try run("CREATE TABLE IF NOT EXISTS sums(picture INTEGER PRIMARY KEY REFERENCES pictures(id) ON DELETE CASCADE, bytes INTEGER NOT NULL, modified INTEGER NOT NULL, head TEXT NOT NULL, whole TEXT)")
+        // Where pictures were taken; a row without a place was looked at and has none.
+        try run("CREATE TABLE IF NOT EXISTS places(picture INTEGER PRIMARY KEY REFERENCES pictures(id) ON DELETE CASCADE, bytes INTEGER NOT NULL, modified INTEGER NOT NULL, latitude REAL, longitude REAL)")
         try run("CREATE TABLE IF NOT EXISTS copy_choices(sum TEXT PRIMARY KEY, keep INTEGER NOT NULL)")
+        try run("CREATE TABLE IF NOT EXISTS imports(whole TEXT PRIMARY KEY, name TEXT NOT NULL, bytes INTEGER NOT NULL, modified INTEGER NOT NULL, head TEXT NOT NULL, place TEXT NOT NULL, health TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID")
     }
 
     deinit { sqlite3_close_v2(db) }
 
+    // MARK: Imports
+
+    /// What came from cards and disks. The key is the sum of the original.
+    func imports() throws -> [Import.Past] {
+        var out: [Import.Past] = []
+        try rows("SELECT name, bytes, modified, head, whole, place, health, at FROM imports") {
+            out.append(.init(name: $0.text(0), bytes: $0.int(1), modified: $0.int(2), head: $0.text(3), whole: $0.text(4), place: $0.text(5), health: Health(rawValue: $0.text(6)) ?? .unknown, when: $0.int(7)))
+        }
+        return out
+    }
+    func addImports(_ all: [Import.Past]) throws {
+        guard !all.isEmpty else { return }
+        try many("INSERT OR REPLACE INTO imports(whole, name, bytes, modified, head, place, health, at) VALUES(?,?,?,?,?,?,?,?)") { s in
+            for p in all { try step(s, [.text(p.whole), .text(p.name), .int(p.bytes), .int(p.modified), .text(p.head), .text(p.place), .text(p.health.rawValue), .int(p.when)]) }
+        }
+    }
+
     // MARK: SQLite
 
-    enum Value { case int(Int), text(String), null }
+    enum Value { case int(Int), text(String), real(Double), null }
     struct Row {
         let statement: OpaquePointer
         func int(_ i: Int32) -> Int { Int(sqlite3_column_int64(statement, i)) }
+        func real(_ i: Int32) -> Double? { sqlite3_column_type(statement, i) == SQLITE_NULL ? nil : sqlite3_column_double(statement, i) }
         func text(_ i: Int32) -> String { sqlite3_column_text(statement, i).map { String(cString: $0) } ?? "" }
     }
 
@@ -75,6 +99,7 @@ final class Store {
             switch v {
             case .int(let n): sqlite3_bind_int64(s, Int32(i + 1), Int64(n))
             case .text(let t): sqlite3_bind_text(s, Int32(i + 1), t, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            case .real(let v): sqlite3_bind_double(s, Int32(i + 1), v)
             case .null: sqlite3_bind_null(s, Int32(i + 1))
             }
         }
@@ -110,9 +135,9 @@ final class Store {
 
     func pictures() throws -> [Picture] {
         var out: [Picture] = []
-        try rows("SELECT id, path, camera, modified, bytes, width, height, taken, from_file, starred, missing, created, edited FROM pictures") {
+        try rows("SELECT id, path, camera, modified, bytes, width, height, taken, from_file, starred, missing, created, edited, length FROM pictures") {
             out.append(Picture(id: $0.int(0), path: $0.text(1), camera: $0.text(2), modified: $0.int(3), created: $0.int(11), bytes: $0.int(4), width: $0.int(5), height: $0.int(6),
-                               taken: $0.int(7), takenFromFile: $0.int(8) != 0, edited: $0.int(12), starred: $0.int(9) != 0, missing: $0.int(10) != 0))
+                               taken: $0.int(7), takenFromFile: $0.int(8) != 0, length: $0.int(13), edited: $0.int(12), starred: $0.int(9) != 0, missing: $0.int(10) != 0))
         }
         return out
     }
@@ -155,10 +180,10 @@ final class Store {
     /// An existing row keeps its id, star and albums. Fills them into `pictures`.
     func save(_ pictures: inout [Picture]) throws {
         var done = pictures
-        try many("INSERT INTO pictures(path, camera, modified, bytes, width, height, taken, from_file, created, edited) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET camera=excluded.camera, modified=excluded.modified, bytes=excluded.bytes, width=excluded.width, height=excluded.height, taken=excluded.taken, from_file=excluded.from_file, created=excluded.created, edited=excluded.edited, missing=0 RETURNING id, starred") { s in
+        try many("INSERT INTO pictures(path, camera, modified, bytes, width, height, taken, from_file, created, edited, length) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET camera=excluded.camera, modified=excluded.modified, bytes=excluded.bytes, width=excluded.width, height=excluded.height, taken=excluded.taken, from_file=excluded.from_file, created=excluded.created, edited=excluded.edited, length=excluded.length, missing=0 RETURNING id, starred") { s in
             for i in done.indices {
                 let p = done[i]
-                try step(s, [.text(p.path), .text(p.camera), .int(p.modified), .int(p.bytes), .int(p.width), .int(p.height), .int(p.taken), .int(p.takenFromFile ? 1 : 0), .int(p.created), .int(p.edited)]) {
+                try step(s, [.text(p.path), .text(p.camera), .int(p.modified), .int(p.bytes), .int(p.width), .int(p.height), .int(p.taken), .int(p.takenFromFile ? 1 : 0), .int(p.created), .int(p.edited), .int(p.length)]) {
                     done[i].id = $0.int(0)
                     done[i].starred = $0.int(1) != 0
                     done[i].missing = false
@@ -229,6 +254,19 @@ final class Store {
 
     // MARK: Copies
 
+    func spots() throws -> [Int: Spot] {
+        var out: [Int: Spot] = [:]
+        try rows("SELECT picture, bytes, modified, latitude, longitude FROM places") {
+            let a = $0.real(3), b = $0.real(4)
+            out[$0.int(0)] = Spot(latitude: a ?? 0, longitude: b ?? 0, known: a != nil && b != nil, bytes: $0.int(1), modified: $0.int(2))
+        }
+        return out
+    }
+    func setSpots(_ all: [Int: Spot]) throws {
+        try many("INSERT OR REPLACE INTO places(picture, bytes, modified, latitude, longitude) VALUES(?,?,?,?,?)") { s in
+            for (id, p) in all { try step(s, [.int(id), .int(p.bytes), .int(p.modified), p.known ? .real(p.latitude) : .null, p.known ? .real(p.longitude) : .null]) }
+        }
+    }
     func sums() throws -> [Int: Sum] {
         var out: [Int: Sum] = [:]
         try rows("SELECT picture, bytes, modified, head, whole FROM sums") { out[$0.int(0)] = Sum(head: $0.text(3), whole: $0.text(4), bytes: $0.int(1), modified: $0.int(2)) }

@@ -27,7 +27,7 @@ struct Filter: Codable, Equatable, Sendable {
             if let maxSize, size > maxSize { return false }
             if let minMp, mp < minMp { return false }
             if let maxMp, mp > maxMp { return false }
-            if !kind.isEmpty && p.kind != kind { return false }
+            if !kind.isEmpty && (kind == "video" ? !p.video : p.kind != kind) { return false }      // "video": any kind of them
             if !camera.isEmpty && p.camera != camera { return false }
             if !shape.isEmpty {
                 guard p.width > 0, p.height > 0 else { return false }

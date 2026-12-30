@@ -23,7 +23,11 @@ New pictures in the added folders appear on their own. Folders on a network are 
 
 ## What is shown after the start
 
-Settings > View > After start show: all pictures, the last place, albums, starred pictures, or one album or folder.
+Settings > View > Show at launch: all pictures, the last location, albums, starred pictures, or one album or folder.
+
+## Colour
+
+On the Mac, Settings > View > **Highlight colour** changes the colour of the icons in the panel, of what is selected and of the controls. At first it is the accent colour of the system.
 
 ## Language
 

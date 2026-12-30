@@ -6,7 +6,7 @@ Die vier Tasten unter dem Suchfeld wechseln zwischen Kacheln, Quadraten, Liste u
 
 ## Reihenfolge und Gruppen
 
-Die Taste mit den Pfeilen sortiert nach Aufnahme-, Erstellungs- oder Änderungsdatum, nach dem Hinzufügen zur Bibliothek, nach Name, Größe, Art oder Abmessungen. Sie gruppiert die Bilder auch nach Stunde, Tag, Woche, Monat, Jahr oder Ordner.
+Die Taste mit den Pfeilen sortiert nach Aufnahme-, Erstellungs- oder Änderungsdatum, nach dem Hinzufügen zur Bibliothek, nach Name, Größe, Art oder Abmessungen. Sie gruppiert die Bilder auch nach Stunde, Tag, Woche, Monat, Jahr oder Ordner. Bei Ordnern zeigt auf dem Mac jede Überschrift auch die übergeordneten Ordner.
 
 **Mit Unterordnern** legt fest, ob ein Ordner auch zeigt, was in seinen Unterordnern liegt.
 

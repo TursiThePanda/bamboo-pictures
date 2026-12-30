@@ -24,6 +24,9 @@ extension Library {
 
     /// Writes the edits beside the picture. `done` gets what went wrong.
     func setEdits(_ p: Picture, _ e: Edits, done: @escaping @MainActor (String?) -> Void) {
+        if cardShown { done(tr("Nothing is changed here. Import the pictures first.")); return }
+        if p.video { done(tr("Videos cannot be edited")); return }
+        if p.vector { done(tr("Vector images cannot be edited")); return }
         let reader = reader
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var problem: String?, row: Picture?
@@ -37,8 +40,9 @@ extension Library {
     }
     /// The light and colour of one picture for many others. Their crop and turns stay.
     func setLook(_ look: Edits.Look, _ index: Int? = nil) {
+        if refusesCard() { return }
         let reader = reader
-        run("edit", pictures(index), { p in
+        run("edit", editable(index), { p in
             do {
                 var e = try Edits.read(p.path) ?? Edits()
                 e.look = look
@@ -49,23 +53,33 @@ extension Library {
     }
     /// Back to the originals.
     func revert(_ index: Int? = nil) {
+        if refusesCard() { return }
         let reader = reader
         run("edit", pictures(index).filter { $0.edited != 0 }, { p in
             do { try Edits().write(p.path) } catch is Edits.Unknown { throw Making.Problem.edits } catch { throw Making.Problem.disk(error.localizedDescription) }
             return (Self.again(p.path, reader).map { [$0] } ?? [], nil)
         })
     }
+    /// Videos are left out. When there is nothing else, it is told.
+    private func editable(_ index: Int?) -> [Picture] {
+        let all = pictures(index), out = all.filter { !$0.video && !$0.vector }
+        if out.isEmpty && !all.isEmpty { onNews?(.failed(all.allSatisfy(\.vector) ? tr("Vector images cannot be edited") : tr("Videos cannot be edited"))) }
+        return out
+    }
     func turn(_ index: Int? = nil, clockwise: Bool) {
+        if refusesCard() { return }
         let reader = reader
-        run("turn", pictures(index).filter(\.readable), { p in
+        run("turn", editable(index).filter(\.readable), { p in
             try Making.turn(p, clockwise: clockwise, with: reader)
             return (Self.again(p.path, reader).map { [$0] } ?? [], nil)
         })
     }
     func make(_ m: Making, _ index: Int? = nil) { make(m, ids: pictures(index).map(\.id)) }
     func make(_ m: Making, ids: [Int]) {
+        // Only an export to another folder leaves the card as it is.
+        if cardShown, m.kind != .export || m.folder.isEmpty || m.folder == String(scope.dropFirst(7)) || isUnder(m.folder, String(scope.dropFirst(7))) { _ = refusesCard(); return }
         let reader = reader
-        run(m.kind.rawValue, ids.compactMap { byId[$0].map { all[$0] } }.filter { $0.readable && !$0.missing }, { p in
+        run(m.kind.rawValue, ids.compactMap { byId[$0].map { all[$0] } }.filter { $0.editable && !$0.missing }, { p in
             let made = try m.make(p, with: reader)
             let new = Self.again(made.path, reader).map { [$0] } ?? []
             return (new, m.replace ? Gone(id: p.id, path: p.path, bin: made.bin, side: made.side, made: made.path) : nil)
@@ -138,6 +152,7 @@ extension Library {
         case .edits: tr("its edits were made by a newer Bamboo Pictures")
         case .frames: tr("it has more pictures in it, and they would be lost")
         case .raw: tr("a raw picture is never replaced")
+        case .layers: tr("a picture with layers is never replaced")
         case .noTrash: tr("there is no Trash on that disk")
         case .changed: tr("another program changed it")
         case .disk(let t): t

@@ -64,8 +64,8 @@ struct UpdateSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle(tr("Check for updates once a day"), isOn: Binding(get: { updates.automatic }, set: { updates.automatic = $0 })).disabled(!updates.configured)
-                Toggle(tr("Download and install updates without asking"), isOn: Binding(get: { updates.quiet }, set: { updates.quiet = $0 })).disabled(!updates.automatic || !updates.configured)
+                Toggle(tr("Check for updates once a day"), isOn: Binding(get: { updates.automatic }, set: { updates.automatic = $0 })).disabled(!updates.configured).highlighted()
+                Toggle(tr("Download and install updates without asking"), isOn: Binding(get: { updates.quiet }, set: { updates.quiet = $0 })).disabled(!updates.automatic || !updates.configured).highlighted()
                 LabeledContent(tr("Version %1", updates.version)) { Button(tr("Check Now")) { updates.check(nil) }.disabled(!updates.ready) }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {

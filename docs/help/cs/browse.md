@@ -6,7 +6,7 @@
 
 ## Pořadí a skupiny
 
-Tlačítko se šipkami řadí podle data pořízení, vytvoření nebo změny, podle data přidání do knihovny, názvu, velikosti, druhu nebo rozměrů. Umí obrázky i seskupit po hodinách, dnech, týdnech, měsících, letech nebo podle složek.
+Tlačítko se šipkami řadí podle data pořízení, vytvoření nebo změny, podle data přidání do knihovny, názvu, velikosti, druhu nebo rozměrů. Umí obrázky i seskupit po hodinách, dnech, týdnech, měsících, letech nebo podle složek. Při seskupení podle složek ukazuje na Macu každý nadpis i nadřazené složky.
 
 **Včetně podsložek** určuje, jestli složka ukáže i to, co je ve složkách uvnitř.
 

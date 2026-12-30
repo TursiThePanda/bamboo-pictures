@@ -1264,7 +1264,7 @@ void Library::goToStart()
     if (to == u"all" || !m_problem.isEmpty()) return;
     if (to.startsWith(u"album:")) {
         // An album that was open last and is deleted now needs no words.
-        if (!album(to.mid(6).toInt())) { if (chosenOne) emit failed(tr("The album chosen for the start is gone")); return; }
+        if (!album(to.mid(6).toInt())) { if (chosenOne) emit failed(tr("The album chosen to show at launch no longer exists")); return; }
     } else if (to.startsWith(u"folder:")) {
         const QString f = to.mid(7), name = f.section(u'/', -1);
         if (std::none_of(m_roots.begin(), m_roots.end(), [&](const QString &r) { return f == r || under(f, r); })) {
@@ -2097,7 +2097,7 @@ void Library::undo()
                     if (const int i = indexOf(id); i >= 0 && (first < 0 || i < first)) first = i;
                 emit restored(first, int(back.size()));
             }
-            if (!lost.isEmpty()) emit failed(tr("%1 could not be brought back. Look for it in the Trash.").arg(lost));
+            if (!lost.isEmpty()) emit failed(tr("%1 could not be restored. Look for it in the Trash.").arg(lost));
             if (!m_queue.empty()) {
                 auto [files, forGood] = std::move(m_queue.front());
                 m_queue.erase(m_queue.begin());

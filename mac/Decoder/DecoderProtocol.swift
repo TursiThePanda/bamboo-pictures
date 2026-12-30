@@ -14,6 +14,12 @@ import IOSurface
     func turnImage(of file: FileHandle, to output: FileHandle, orientation: Int, reply: @escaping (Bool) -> Void)
     /// Encodes `pixels` into `output` with the details of the picture in `file`. `how` is a property list, see ImageDecoding.write.
     func writeImage(_ pixels: IOSurface, detailsOf file: FileHandle, to output: FileHandle, how: [String: Any], reply: @escaping (Bool) -> Void)
+    /// Goes through all data of a picture or a video and tells one of FileCheck.Verdict. Ends after `limit` seconds.
+    func checkFile(_ file: FileHandle, kind: String, limit: Double, reply: @escaping (String?) -> Void)
+    /// See FilmDecoding.info. nil: not a video.
+    func filmInfo(of file: FileHandle, kind: String, reply: @escaping (Data?) -> Void)
+    /// One frame of a video, upright, as decodeImage gives a picture.
+    func filmFrame(of file: FileHandle, kind: String, maxPixels: Int, reply: @escaping (IOSurface?) -> Void)
     /// Whether the sandbox refuses to open `probe`, a file the app can read. For the test.
     func sandboxed(_ probe: String, reply: @escaping (Bool) -> Void)
 }

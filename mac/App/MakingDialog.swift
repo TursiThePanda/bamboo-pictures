@@ -47,7 +47,7 @@ final class MakingDialog: ObservableObject {
         return m
     }
     func show(over w: NSWindow) {
-        let host = NSHostingController(rootView: MakingView(model: self))
+        let host = NSHostingController(rootView: MakingView(model: self).neutral())
         host.sizingOptions = [.preferredContentSize]
         let s = NSWindow(contentViewController: host)
         s.styleMask = [.titled]
@@ -94,7 +94,7 @@ struct MakingView: View {
                 switch model.kind {
                 case .resize: size
                 case .convert: format; keep
-                case .export: Section { Picker(tr("For"), selection: $model.use) { Text(tr("Full size")).tag(MakingDialog.Use.full); Text(tr("Web")).tag(MakingDialog.Use.web); Text(tr("E-mail")).tag(MakingDialog.Use.mail); Text(tr("Own choice")).tag(MakingDialog.Use.own) } }; format; keep
+                case .export: Section { Picker(tr("Purpose"), selection: $model.use) { Text(tr("Full size")).tag(MakingDialog.Use.full); Text(tr("Web")).tag(MakingDialog.Use.web); Text(tr("E-mail")).tag(MakingDialog.Use.mail); Text(tr("Custom Size")).tag(MakingDialog.Use.own) } }; format; keep
                 }
                 target
             }
@@ -102,7 +102,7 @@ struct MakingView: View {
             HStack {
                 Spacer()
                 Button(tr("Cancel")) { model.close(false) }.keyboardShortcut(.cancelAction)
-                Button(button) { model.close(true) }.keyboardShortcut(.defaultAction)
+                Button(button) { model.close(true) }.keyboardShortcut(.defaultAction).highlighted()
             }
             .controlSize(.large).padding(.horizontal, 20).padding(.bottom, 18)
         }
@@ -125,13 +125,13 @@ struct MakingView: View {
         Section {
             Picker(tr("Format"), selection: own($model.encoding.format)) { ForEach(Encoding.Format.allCases, id: \.self) { Text(verbatim: $0.title).tag($0) } }
             if model.encoding.format.lossy {
-                LabeledContent(tr("Quality")) { HStack { Slider(value: own($model.encoding.quality), in: 0.3...1).labelsHidden().frame(width: 170); Text(verbatim: "\(Int((model.encoding.quality * 100).rounded())) %").monospacedDigit().frame(width: 46, alignment: .trailing) } }
+                LabeledContent(tr("Quality")) { HStack { Slider(value: own($model.encoding.quality), in: 0.3...1).labelsHidden().frame(width: 170).highlighted(); Text(verbatim: "\(Int((model.encoding.quality * 100).rounded())) %").monospacedDigit().frame(width: 46, alignment: .trailing) } }
             }
             if model.kind == .export {
                 Picker(tr("Size"), selection: own($model.longest)) {
-                    Text(tr("As it is")).tag(0)
+                    Text(tr("Original Size")).tag(0)
                     ForEach([3840, 2560, 1920, 1600, 1280], id: \.self) { Text(verbatim: "\($0) px").tag($0) }
-                    Text(tr("Own choice")).tag(-1)
+                    Text(tr("Custom Size")).tag(-1)
                 }
                 if model.longest == -1 { LabeledContent(tr("Longer side in pixels")) { TextField("", value: $model.own, format: .number.grouping(.never)).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 80).multilineTextAlignment(.trailing) } }
             }
@@ -142,24 +142,24 @@ struct MakingView: View {
         case .jpeg: tr("Opens everywhere.")
         case .heic: tr("About half the size of JPEG. Apple devices and newer phones open it.")
         case .avif: tr("The smallest. Browsers and newer systems open it.")
-        case .png: tr("Without a loss, large for photos.")
-        case .tiff: tr("Without a loss, very large. For print and other editors.")
+        case .png: tr("Lossless, large for photos.")
+        case .tiff: tr("Lossless, very large. For print and other editors.")
         }
     }
     private var keep: some View {
         Section {
-            Toggle(tr("Keep the date and camera details"), isOn: own($model.encoding.details))
-            Toggle(tr("Keep the place where it was taken"), isOn: own($model.encoding.place))
+            Toggle(tr("Keep date and camera info"), isOn: own($model.encoding.details)).highlighted()
+            Toggle(tr("Keep location"), isOn: own($model.encoding.place)).highlighted()
         }
     }
     private var target: some View {
         Section {
             if model.kind == .export {
                 LabeledContent(tr("Save")) {
-                    Menu(model.folder.isEmpty ? tr("Beside the original") : (model.folder as NSString).lastPathComponent) { Button(tr("Beside the original")) { model.folder = "" }; Button(tr("Choose a Folder…")) { model.chooseFolder() } }.fixedSize()
+                    Menu(model.folder.isEmpty ? tr("Same folder as the original") : (model.folder as NSString).lastPathComponent) { Button(tr("Same folder as the original")) { model.folder = "" }; Button(tr("Choose a Folder…")) { model.chooseFolder() } }.fixedSize()
                 }
             } else {
-                Picker(tr("Save"), selection: $model.replace) { Text(tr("As copies")).tag(false); Text(tr("In place of the originals")).tag(true) }
+                Picker(tr("Save"), selection: $model.replace) { Text(tr("As copies")).tag(false); Text(tr("Replace the originals")).tag(true) }
             }
         } footer: {
             if model.kind != .export { hint(model.replace ? tr("The originals go to the Trash.") : tr("Copies are saved beside the originals, which stay as they are.")) }
@@ -181,7 +181,21 @@ struct WorkBar: View {
         }
     }
     var body: some View {
-        if let w = library.work {
+        VStack(spacing: 8) { copying; working }
+    }
+    @ViewBuilder private var copying: some View {
+        if let p = library.importing {
+            HStack(spacing: 12) {
+                ProgressView(value: Double(p.bytes), total: Double(max(1, p.ofBytes))).progressViewStyle(.circular).controlSize(.small)
+                Text(p.files < p.of && p.bytes >= p.ofBytes ? tr("Checking the copies: %1 of %2", String(p.files), String(p.of)) : tr("Importing: %1 of %2", String(p.files), String(p.of))).font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                RoundButton(symbol: "xmark", help: tr("Stop")) { library.stopImport() }
+            }
+            .padding(5).padding(.leading, 10).fixedSize()
+            .glassEffect(.regular, in: Capsule())
+        }
+    }
+    @ViewBuilder private var working: some View {
+        if let w = library.work, w.total > 1 || w.kind != "turn" {
             HStack(spacing: 12) {
                 ProgressView(value: Double(w.done), total: Double(max(1, w.total))).progressViewStyle(.circular).controlSize(.small)
                 Text(text(w)).font(.system(size: 13, weight: .semibold)).monospacedDigit()

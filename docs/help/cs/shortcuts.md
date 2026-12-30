@@ -13,7 +13,7 @@
 
 ## Otevřený obrázek
 
-- ← →: předchozí a další; na další přejde i mezerník
+- ← →: předchozí a další; na další přejde i mezerník; video spustí a pozastaví (Mac)
 - + a −: přiblížit a oddálit
 - 0: celý obrázek
 - 1: skutečná velikost
@@ -37,6 +37,7 @@
 ## Jen na Macu
 
 - ⌘O: přidat složku
+- ⇧⌘I: importovat ze složky
 - ⌘N: nové album
 - ⌘E: úpravy
 - ⌘L a ⌘R: otočit doleva a doprava

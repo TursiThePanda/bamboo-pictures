@@ -12,12 +12,16 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
     private var idleLarge: [Lane]
     /// For saving, which takes long and must hold up neither tiles nor the open picture.
     private var idleSlow: [Lane]
-    private enum Kind { case tiles, large, slow }
+    /// Videos can take long to open, and pictures must not wait for them.
+    private var idleFilms: [Lane]
+    private enum Kind { case tiles, large, slow, films }
 
-    init(lanes: Int = 6) {
+    /// Six for the tiles on the screen and four for what is made ahead, so that neither waits for the other.
+    init(lanes: Int = 10) {
         idle = (0..<lanes).map { _ in Lane() }
         idleLarge = (0..<2).map { _ in Lane() }
         idleSlow = (0..<3).map { _ in Lane() }
+        idleFilms = (0..<2).map { _ in Lane() }
     }
 
     private final class Box<T>: @unchecked Sendable {
@@ -29,13 +33,13 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
     private func take(_ kind: Kind) -> Lane {
         state.lock(); defer { state.unlock() }
         while true {
-            if let l = kind == .slow ? idleSlow.popLast() : kind == .large ? idleLarge.popLast() : idle.popLast() { return l }
+            if let l = kind == .slow ? idleSlow.popLast() : kind == .large ? idleLarge.popLast() : kind == .films ? idleFilms.popLast() : idle.popLast() { return l }
             state.wait()
         }
     }
     private func give(_ lane: Lane, _ kind: Kind) {
         state.lock()
-        switch kind { case .slow: idleSlow.append(lane); case .large: idleLarge.append(lane); case .tiles: idle.append(lane) }
+        switch kind { case .slow: idleSlow.append(lane); case .large: idleLarge.append(lane); case .films: idleFilms.append(lane); case .tiles: idle.append(lane) }
         state.broadcast()
         state.unlock()
     }
@@ -45,7 +49,7 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
         var failed = false
         return call(kind, failed: &failed, body)
     }
-    private func call<T>(_ kind: Kind = .tiles, failed broke: inout Bool, _ body: (DecoderProtocol, @escaping (T?) -> Void) -> Void) -> T? {
+    private func call<T>(_ kind: Kind = .tiles, limit: Double = 300, failed broke: inout Bool, _ body: (DecoderProtocol, @escaping (T?) -> Void) -> Void) -> T? {
         let lane = take(kind)
         defer { give(lane, kind) }
         // A crash of the service also ends requests that did nothing wrong, so a failed one is tried once more.
@@ -62,7 +66,7 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
             let proxy = c.remoteObjectProxyWithErrorHandler { _ in failed.value = true; done.signal() } as! DecoderProtocol
             body(proxy) { result.value = $0; done.signal() }
             // The first answer after an install can take long: the system checks the signature first.
-            let late = done.wait(timeout: .now() + (kind == .slow ? 300 : lane.warm ? 20 : 60)) == .timedOut
+            let late = done.wait(timeout: .now() + (kind == .slow ? limit : lane.warm && kind != .films ? 20 : 60)) == .timedOut
             if !late && failed.value != true { lane.warm = true; return result.value }
             c.invalidate()
             lane.connection = nil
@@ -73,11 +77,11 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
     }
 
     /// Only a regular file of a sane size: opening a pipe or a device could block.
-    private static func open(_ path: String) -> FileHandle? {
+    private static func open(_ path: String, most: Int = 2 << 30) -> FileHandle? {
         let fd = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { return nil }
         var st = stat()
-        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_size > 0, st.st_size <= 2 << 30 else { Darwin.close(fd); return nil }
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_size > 0, st.st_size <= most else { Darwin.close(fd); return nil }
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
@@ -100,7 +104,26 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
         return try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
     }
 
+    private static func ending(_ path: String) -> String { (path as NSString).pathExtension.lowercased() }
+    func film(_ path: String) throws -> [String: Any]? {
+        guard let file = Self.open(path, most: .max) else {
+            var st = stat()
+            if stat(path, &st) == 0, st.st_size == 0 { return nil }
+            throw NotAsked()
+        }
+        var broke = false
+        let data: Data? = call(.films, failed: &broke) { p, done in p.filmInfo(of: file, kind: Self.ending(path)) { done($0) } }
+        if broke { throw NotAsked() }
+        guard let data, data.count < 1 << 20 else { return nil }
+        return try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+    }
+
     func image(_ path: String, pixels: Int, large: Bool) -> CGImage? {
+        if Metadata.videos.contains(Self.ending(path)) {
+            guard let file = Self.open(path, most: .max) else { return nil }
+            let surface: IOSurface? = call(.films) { p, done in p.filmFrame(of: file, kind: Self.ending(path), maxPixels: pixels) { done($0) } }
+            return surface.flatMap(Self.wrap)
+        }
         guard let file = Self.open(path) else { return nil }
         let surface: IOSurface? = call(large ? .large : .tiles) { p, done in p.decodeImage(of: file, maxPixels: pixels) { done($0) } }
         return surface.flatMap(Self.wrap)
@@ -120,6 +143,17 @@ final class DecoderClient: ImageReading, @unchecked Sendable {
     func write(_ pixels: IOSurface, _ e: Encoding, details path: String, to: String) -> Bool {
         guard let file = Self.open(path), let out = FileHandle(forWritingAtPath: to) else { return false }
         return call(.slow) { p, done in p.writeImage(pixels, detailsOf: file, to: out, how: e.how) { done($0) } } ?? false
+    }
+
+    /// No answer is no verdict: a file that the service cannot finish is not called damaged.
+    func check(_ path: String, kind: String) -> Health {
+        let video = Import.videos.contains(kind)
+        guard let file = Self.open(path, most: video ? .max : 2 << 30) else { return .unknown }
+        var st = stat(), broke = false
+        fstat(file.fileDescriptor, &st)
+        let limit = 300 + Double(st.st_size) / 4e6      // long videos on a slow disk
+        let said: String? = call(.slow, limit: limit + 10, failed: &broke) { p, done in p.checkFile(file, kind: kind, limit: limit) { done($0) } }
+        return broke ? .unknown : said.flatMap(Health.init) ?? .unknown
     }
 
     func sandboxed(_ probe: String) -> Bool { call { p, done in p.sandboxed(probe) { done($0) } } ?? false }

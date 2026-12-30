@@ -23,7 +23,11 @@ Les nouvelles images des dossiers ajoutés apparaissent d’elles-mêmes. Les do
 
 ## Ce qui s’affiche au démarrage
 
-Réglages > Présentation > Afficher au démarrage : toutes les images, le dernier endroit, les albums, les images avec étoile, ou un album ou un dossier précis.
+Réglages > Présentation > Afficher au démarrage : toutes les images, le dernier ouvert, les albums, les images avec étoile, ou un album ou un dossier précis.
+
+## Couleur
+
+Sur le Mac, Réglages > Présentation > **Couleur de surlignage** change la couleur des icônes du panneau, de la sélection et des commandes. Au départ, c’est la couleur d’accentuation du système.
 
 ## Langue
 

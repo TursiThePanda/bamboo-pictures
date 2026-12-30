@@ -13,7 +13,7 @@
 
 ## Un’immagine aperta
 
-- ← →: precedente e successiva; anche Spazio passa alla successiva
+- ← →: precedente e successiva; anche Spazio passa alla successiva; su un video, riproduce e mette in pausa (Mac)
 - + e −: ingrandire e ridurre
 - 0: tutta l’immagine
 - 1: dimensioni reali
@@ -37,6 +37,7 @@
 ## Solo sul Mac
 
 - ⌘O: aggiungere una cartella
+- ⇧⌘I: importare da una cartella
 - ⌘N: nuovo album
 - ⌘E: modifica
 - ⌘L e ⌘R: ruota a sinistra e a destra

@@ -22,6 +22,18 @@ final class Decoder: NSObject, DecoderProtocol {
         let t = Watchdog.begin(300); defer { Watchdog.end(t) }
         autoreleasepool { reply(ImageDecoding.write(pixels, details: file, to: output, how: how)) }
     }
+    func checkFile(_ file: FileHandle, kind: String, limit: Double, reply: @escaping (String?) -> Void) {
+        let t = Watchdog.begin(limit); defer { Watchdog.end(t) }
+        autoreleasepool { reply(FileCheck.check(file, kind: kind).rawValue) }
+    }
+    func filmInfo(of file: FileHandle, kind: String, reply: @escaping (Data?) -> Void) {
+        let t = Watchdog.begin(); defer { Watchdog.end(t) }
+        autoreleasepool { reply(FilmDecoding.info(file, kind: kind)) }
+    }
+    func filmFrame(of file: FileHandle, kind: String, maxPixels: Int, reply: @escaping (IOSurface?) -> Void) {
+        let t = Watchdog.begin(); defer { Watchdog.end(t) }
+        autoreleasepool { reply(maxPixels > 0 ? FilmDecoding.frame(file, kind: kind, maxPixels: maxPixels) : nil) }
+    }
     func sandboxed(_ probe: String, reply: @escaping (Bool) -> Void) {
         let fd = open(probe, O_RDONLY)
         if fd >= 0 { close(fd) }

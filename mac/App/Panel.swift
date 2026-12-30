@@ -26,6 +26,8 @@ final class WindowState: ObservableObject {
     var setRowSize: (Double) -> Void = { _ in }
     var openSettings: () -> Void = {}
     var trash: () -> Void = {}
+    var eject: (String) -> Void = { _ in }
+    var importChosen: () -> Void = {}
     var make: (Making.Kind) -> Void = { _ in }
     var trashCopies: () -> Void = {}
     var undo: () -> Void = {}
@@ -90,7 +92,7 @@ enum PlaceMenu {
     struct Item { let title: String, symbol: String; let run: @MainActor () -> Void }
     static func items(_ key: String, _ library: Library, _ state: WindowState) -> [Item?] {
         let star = Item(title: library.isStarred(key) ? tr("Remove Star") : tr("Add Star"), symbol: library.isStarred(key) ? "star.slash" : "star") { library.starPlace(key) }
-        let start = library.settings.start == key ? Item(title: tr("Do Not Show After Start"), symbol: "house") { library.setStart("all") } : Item(title: tr("Show After Start"), symbol: "house") { library.setStart(key) }
+        let start = library.settings.start == key ? Item(title: tr("Do Not Show at Launch"), symbol: "house") { library.setStart("all") } : Item(title: tr("Show at Launch"), symbol: "house") { library.setStart(key) }
         let hide = library.hides(key) ? Item(title: tr("Show Again"), symbol: "eye") { library.hideSection(key, false) } : Item(title: tr("Hide"), symbol: "eye.slash") { library.hideSection(key, true); state.hiddenOpen = true }
         if key.hasPrefix("folder:") {
             let path = String(key.dropFirst(7))
@@ -126,16 +128,20 @@ struct PlaceItems: View {
 struct AlbumMenu: View {
     @ObservedObject var library: Library
     let target: () -> Int?
+    var small = false       // only the picture of an album, without words
     @EnvironmentObject private var state: WindowState
     var body: some View {
-        Menu(tr("Add to Album")) {
+        Menu {
             let targets = library.albumTree.filter { !$0.smart }     // a smart album fills itself
             ForEach(targets) { a in
                 Button(String(repeating: "    ", count: a.depth) + a.name) { AlbumMenu.add(library, state, a.album, target()) }
             }
             if !targets.isEmpty { Divider() }
             Button(tr("New Album…")) { AlbumMenu.create(library, state, target()) }
+        } label: {
+            if small { Image(systemName: "rectangle.stack.badge.plus").font(.system(size: 15, weight: .medium)).frame(width: 36, height: 36).contentShape(Circle()) } else { Text(tr("Add to Album")) }
         }
+        .help(small ? tr("Add to Album") : "").accessibilityLabel(tr("Add to Album"))
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).font(.system(size: 13, weight: .medium)).fixedSize()
     }
     static func add(_ library: Library, _ state: WindowState, _ album: Int, _ target: Int?) {
@@ -157,7 +163,7 @@ struct OrderMenu: View {
     var body: some View {
         Menu {
             Picker(tr("Sort By"), selection: Binding(get: { library.inOwnOrder ? nil : library.sorting }, set: { if let s = $0 { library.setSort(s) } else { library.setOwnOrder(true) } })) {
-                if library.scopeAlbum != 0 { Text(tr("Own Order of This Album")).tag(Sorting?.none) }
+                if library.scopeAlbum != 0 { Text(tr("Custom Order")).tag(Sorting?.none) }
                 ForEach(Sorting.allCases, id: \.self) { Text($0.title).tag(Sorting?.some($0)) }
             }
             .pickerStyle(.inline)
@@ -199,16 +205,16 @@ struct FilterForm: View {
             }
             range(tr("File size"), $library.filter.minSize, $library.filter.maxSize, tr("MB"), wrong.contains("minSize"), wrong.contains("maxSize"))
             range(tr("Resolution"), $library.filter.minMp, $library.filter.maxMp, tr("MP"), wrong.contains("minMp"), wrong.contains("maxMp"))
-            pick(tr("Kind"), $library.filter.kind, kinds) { $0.uppercased() }
+            pick(tr("Kind"), $library.filter.kind, kinds) { $0 == "video" ? tr("Videos") : $0.uppercased() }
             pick(tr("Camera"), $library.filter.camera, cameras) { $0 }
-            pick(tr("Shape"), $library.filter.shape, ["landscape", "portrait", "square"]) { tr($0.capitalized) }
+            pick(tr("Orientation"), $library.filter.shape, ["landscape", "portrait", "square"]) { tr($0.capitalized) }
             GridRow {
                 Text(tr("Starred only")).foregroundStyle(.secondary)
-                Toggle(tr("Starred only"), isOn: $library.filter.starred).toggleStyle(.switch).controlSize(.mini).labelsHidden().frame(maxWidth: .infinity, alignment: .trailing)
+                Toggle(tr("Starred only"), isOn: $library.filter.starred).highlighted().toggleStyle(.switch).controlSize(.mini).labelsHidden().frame(maxWidth: .infinity, alignment: .trailing)
             }
             Divider()
             HStack {
-                Text(trn("%n pictures", library.count)).foregroundStyle(.secondary).monospacedDigit()
+                Text(library.amount(library.count)).foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
                 Button(tr("Clear Filters")) { library.filter = Filter() }.disabled(library.filter == Filter())
             }
@@ -221,7 +227,7 @@ struct FilterForm: View {
             .gridCellColumns(2)
         }
         .font(.system(size: 13)).padding(16).frame(width: 370).presentationBackground(.thickMaterial)
-        .onAppear { kinds = library.present(\.kind); cameras = library.present(\.camera) }
+        .onAppear { kinds = (library.hasVideos ? ["video"] : []) + library.present(\.kind); cameras = library.present(\.camera) }
     }
     private var hint: String {
         let place = library.currentRule.within
@@ -276,7 +282,7 @@ struct Panel: View {
                             .foregroundStyle(library.limits.active > 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).help(tr("Filters")).accessibilityLabel(tr("Filters"))
-                    .popover(isPresented: $state.filtering, arrowEdge: .bottom) { FilterForm(library: library, state: state) }
+                    .popover(isPresented: $state.filtering, arrowEdge: .bottom) { FilterForm(library: library, state: state).neutral() }
                 }
                 .padding(.horizontal, 9).frame(height: 30).background(RoundedRectangle(cornerRadius: 9).fill(.primary.opacity(0.07)))
                 // A filter that was forgotten would look like lost pictures.
@@ -300,7 +306,7 @@ struct Panel: View {
                 }
             }
             .padding(.horizontal, 12)
-            List(selection: Binding(get: { library.copiesShown ? "duplicates" : library.scope }, set: { if let s = $0 { if s == "duplicates" { library.findCopies() } else { library.scope = s } } })) {
+            List(selection: Binding(get: { library.copiesShown ? "duplicates" : library.scope }, set: { if let s = $0 { if s == "duplicates" { library.findCopies() } else if s.hasPrefix("device:") { let p = String(s.dropFirst(7)); library.openCard(p, name: library.devices.first { $0.path == p }?.name ?? library.card?.name ?? "") } else { library.scope = s } } })) {
                 row(tr("All Pictures"), "photo.on.rectangle", library.total).tag("all")
                 row(tr("Starred"), "star", library.starredCount).tag("starred")
                 row(library.copiesFolder.isEmpty ? tr("Duplicates") : tr("Duplicates in %1", (library.copiesFolder as NSString).lastPathComponent), "square.on.square", library.spare).tag("duplicates")
@@ -310,6 +316,14 @@ struct Panel: View {
                         Button { library.keepGuest() } label: { Image(systemName: "plus").frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help(tr("Add This Folder to the Library")).accessibilityLabel(tr("Add This Folder to the Library"))
                     }
                     .help(library.guest).tag("opened")
+                }
+                if !library.devices.isEmpty || library.card != nil {
+                    Section(tr("Devices")) {
+                        ForEach(library.devices, id: \.path) { d in
+                            place(d.name, "sdcard", d.path, tr("Eject"), "eject") { state.eject(d.path) }
+                        }
+                        if let c = library.card, !library.devices.contains(where: { $0.path == c.path }) { place(c.name, "folder", c.path, tr("Close"), "xmark") { library.closeCard(c.path) } }
+                    }
                 }
                 if !library.hides("albums") {
                 Section {
@@ -357,13 +371,13 @@ struct Panel: View {
                         Button { withAnimation(Motion.quick) { state.hiddenOpen.toggle() } } label: {
                             HStack { Text(tr("Hidden")); Spacer(); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(state.hiddenOpen ? 90 : 0)).frame(width: 18, height: 18) }.contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).accessibilityValue(state.hiddenOpen ? tr("Unfolded") : tr("Folded")).foregroundStyle(.secondary).frame(height: 26).padding(.trailing, 8)
+                        .buttonStyle(.plain).accessibilityValue(state.hiddenOpen ? tr("Expanded") : tr("Collapsed")).foregroundStyle(.secondary).frame(height: 26).padding(.trailing, 8)
                     }
                 }
             }
             .listStyle(.sidebar).scrollContentBackground(.hidden)
             VStack(alignment: .leading, spacing: 6) {
-                if library.scanning && library.scanned > 0 { Text(tr("Reading pictures: %1", String(library.scanned))).font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit() }
+                if library.scanning && library.readingNew { Text(library.scanned > 0 ? tr("Reading pictures: %1", String(library.scanned)) : tr("Reading pictures…")).font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit() }
                 Button { state.openSettings() } label: { Label(tr("Settings"), systemImage: "gearshape").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
             }
@@ -376,7 +390,15 @@ struct Panel: View {
     }
 
     private func row(_ name: String, _ symbol: String, _ count: Int) -> some View {
-        Label { Text(verbatim: name).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName: symbol) }.badge(count)
+        Label { Text(verbatim: name).lineLimit(1).truncationMode(.middle) } icon: { RowIcon(symbol: symbol) }.badge(count)
+    }
+    /// The number is the one of new files, known once the card was opened.
+    private func place(_ name: String, _ symbol: String, _ path: String, _ help: String, _ button: String, _ run: @escaping () -> Void) -> some View {
+        HStack(spacing: 6) {
+            row(name, symbol, library.card?.path == path ? library.card!.fresh : 0)
+            Button(action: run) { Image(systemName: button).font(.system(size: 11)).frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help(help).accessibilityLabel(help)
+        }
+        .help(path).tag("device:" + path)
     }
     private func tree(_ r: TreeRow, _ symbol: String) -> some View {
         HStack(spacing: 2) {
@@ -384,7 +406,7 @@ struct Panel: View {
                 .buttonStyle(.plain).foregroundStyle(.secondary).opacity(r.kids ? 1 : 0).disabled(!r.kids).accessibilityHidden(!r.kids).accessibilityLabel(r.open ? tr("Close") : tr("Open"))
             row(r.name, symbol, r.count)
         }
-        .padding(.leading, Double(r.depth) * 14 - 6).tag(r.key)
+        .padding(.leading, Double(r.depth) * 14).tag(r.key)
     }
     /// The arrow is always there. The one of the system shows only under the pointer and pushes the plus aside.
     /// With `go` the name shows that place and only the arrow folds.
@@ -397,7 +419,7 @@ struct Panel: View {
             Button { withAnimation(Motion.quick) { open.wrappedValue.toggle() } } label: {
                 HStack { if go == nil { Text(name); Spacer() }; Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open.wrappedValue ? 90 : 0)).frame(width: 18, height: 18) }.contentShape(Rectangle())
             }
-            .buttonStyle(.plain).accessibilityLabel(name).accessibilityValue(open.wrappedValue ? tr("Unfolded") : tr("Folded"))
+            .buttonStyle(.plain).accessibilityLabel(name).accessibilityValue(open.wrappedValue ? tr("Expanded") : tr("Collapsed"))
             Button { withAnimation(Motion.quick) { library.hideSection(section, true); state.hiddenOpen = true } } label: { Image(systemName: "eye.slash").font(.system(size: 10.5)).frame(width: 18, height: 18).contentShape(Rectangle()) }
                 .buttonStyle(.plain).help(tr("Hide")).accessibilityLabel(tr("Hide")).accessibilityHint(name)
             Button { open.wrappedValue = true; add() } label: { Image(systemName: "plus").frame(width: 18, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help(help).accessibilityLabel(help)
@@ -409,13 +431,20 @@ struct Panel: View {
     }
 }
 
+/// In the colour of the highlight, but not on a selected row, which has that colour itself.
+private struct RowIcon: View {
+    let symbol: String
+    @Environment(\.backgroundProminence) private var prominence
+    var body: some View { Image(systemName: symbol).foregroundStyle(prominence == .increased ? AnyShapeStyle(.white) : AnyShapeStyle(.tint)) }
+}
+
 struct NameField: View {
     @ObservedObject var state: WindowState
     let library: Library, depth: Int
     @FocusState private var focused: Bool
     var body: some View {
         TextField(state.naming?.folder.isEmpty == false ? tr("Name") : tr("Album name"), text: Binding(get: { state.naming?.text ?? "" }, set: { state.naming?.text = $0 }))
-            .textFieldStyle(.roundedBorder).focused($focused).padding(.leading, Double(depth) * 14 + 8)
+            .textFieldStyle(.roundedBorder).focused($focused).padding(.leading, Double(depth) * 14 + 14)
             .onSubmit { state.endNaming(true, library) }
             .onExitCommand { state.endNaming(false, library) }
             // A folder on the disk only with Enter
@@ -428,7 +457,19 @@ struct SelectionBar: View {
     @ObservedObject var library: Library
     @EnvironmentObject private var state: WindowState
     private func word(_ t: String, _ run: @escaping () -> Void) -> some View { Button(t, action: run).buttonStyle(.plain).font(.system(size: 13, weight: .medium)).padding(.horizontal, 4) }
-    var body: some View {
+    var body: some View { if library.cardShown { card } else { usual } }
+    private var card: some View {
+        HStack(spacing: 12) {
+            Text(library.card?.looking == true ? tr("Reading pictures…") : tr("%1 selected", String(library.selection.count))).font(.system(size: 13, weight: .semibold)).monospacedDigit().padding(.leading, 13)
+            word(tr("Select New")) { library.selectNew() }
+            if !library.selection.isEmpty { word(tr("Clear Selection")) { library.clearSelection() } }
+            Button(tr("Import…")) { state.importChosen() }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+                .disabled(library.card?.looking != false || library.importing != nil || library.selection.isEmpty)
+        }
+        .padding(5).fixedSize()
+        .glassEffect(.regular, in: Capsule())
+    }
+    private var usual: some View {
         HStack(spacing: 10) {
             Text(tr("%1 selected", String(library.selection.count))).font(.system(size: 13, weight: .semibold)).monospacedDigit().padding(.leading, 12)
             if library.scope != "opened" {
@@ -471,8 +512,8 @@ struct CopyLine: View {
         HStack(spacing: 8) {
             Text(look.short ? tr("Duplicates") + ": \(look.count)" : look.deep ? tr("There are duplicates in this folder and its subfolders: %1", String(look.count)) : tr("There are duplicates in this folder: %1", String(look.count))).lineLimit(1).foregroundStyle(look.beside ? .secondary : .primary)
             if !look.beside { Spacer(minLength: 8) }
-            Button(tr("Show")) { library.findCopies(String(library.scope.dropFirst(7))) }
-            Button(look.deep ? tr("Hide Here and in Subfolders") : tr("Hide for This Folder")) { library.hideCopies() }
+            Button(tr("Show")) { library.findCopies(String(library.scope.dropFirst(7))) }.neutral()
+            Button(look.deep ? tr("Hide Here and in Subfolders") : tr("Hide for This Folder")) { library.hideCopies() }.neutral()
         }
         .font(.system(size: 13)).controlSize(look.beside ? .small : .regular)
         .padding(.leading, look.beside ? 0 : 14).padding(.trailing, look.beside ? 0 : 7).frame(maxWidth: look.beside ? nil : .infinity).frame(height: look.beside ? 24 : 38)
@@ -502,13 +543,14 @@ struct EmptyNote: View {
         VStack(spacing: 10) {
             Text(title).font(.system(size: 16, weight: .semibold))
             if !text.isEmpty { Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center) }
-            if library.scope == "albums" && library.search.isEmpty && !library.roots.isEmpty { Button(tr("New Album…")) { state.newAlbum() } }
-            if library.problem.isEmpty && library.roots.isEmpty { Button(tr("Add Folder…")) { state.addFolder() }.buttonStyle(.borderedProminent).controlSize(.large) }
+            if library.scope == "albums" && library.search.isEmpty && !library.roots.isEmpty { Button(tr("New Album…")) { state.newAlbum() }.neutral() }
+            if library.problem.isEmpty && library.roots.isEmpty && !library.cardShown { Button(tr("Add Folder…")) { state.addFolder() }.buttonStyle(.borderedProminent).controlSize(.large) }
         }
         .font(.system(size: 13)).frame(width: 400)
     }
     private var title: String {
         if !library.problem.isEmpty { return tr("The library cannot be opened") }
+        if library.cardShown, library.search.isEmpty, library.limits.active == 0 { return library.card?.looking == true ? tr("Reading pictures…") : tr("No pictures here") }
         if library.roots.isEmpty { return tr("Add a folder with pictures") }
         if library.scanning && library.total == 0 { return tr("Reading pictures…") }
         if library.scope == "albums" { return library.search.isEmpty ? tr("No albums yet") : tr("No album has that name") }
@@ -517,6 +559,7 @@ struct EmptyNote: View {
     }
     private var text: String {
         if !library.problem.isEmpty { return library.problem }
+        if library.cardShown, library.search.isEmpty, library.limits.active == 0 { return "" }
         if library.roots.isEmpty { return tr("Pictures stay where they are. Bamboo Pictures only remembers them.") }
         if library.scope == "albums" { return "" }
         if library.limits.active > 0 { return tr("Filters are on. They are in the search field.") }

@@ -6,6 +6,7 @@ final class CardTile {
     let layer = StillLayer()
     private let art = StillLayer(), ring = StillLayer(), name = Tile.text(13, .semibold, .end), detail = Tile.text(12, .regular, .end)
     private var icon: CALayer?, blank: CALayer?, star: CALayer?, dark: Bool?, kind: Card.Kind?
+    private var tint: NSColor?
     private var shownKey = "", ticket: Thumbs.Ticket?
 #if TESTING
     var drawn: Bool { art.contents != nil }
@@ -34,14 +35,15 @@ final class CardTile {
 
         // Symbols are pictures of one colour, so they are made again when the look changes.
         let isDark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        if isDark != dark || kind != c.kind {
+        if isDark != dark || kind != c.kind || tint != Highlight.color {
             [icon, blank, star].forEach { $0?.removeFromSuperlayer() }
-            icon = c.kind == .album ? nil : Tile.symbol(Self.symbol(c.kind), 12, .controlAccentColor, scale)
+            icon = c.kind == .album ? nil : Tile.symbol(Self.symbol(c.kind), 12, Highlight.color, scale)
             blank = Tile.symbol(Self.symbol(c.kind), 30, .tertiaryLabelColor, scale)
             star = Tile.symbol("star.fill", 13, .white, scale)
             star!.shadowOpacity = 0.6; star!.shadowRadius = 2; star!.shadowOffset = .zero
             [icon, blank, star].compactMap { $0 }.forEach(layer.addSublayer)
             dark = isDark
+            tint = Highlight.color
             kind = c.kind
         }
         blank?.isHidden = art.contents != nil
@@ -51,8 +53,8 @@ final class CardTile {
 
         ring.frame = picture
         ring.borderWidth = target ? 3 : cursor ? 2 : hot ? 1 : 0
-        ring.borderColor = (target ? NSColor.controlAccentColor : cursor ? .keyboardFocusIndicatorColor : NSColor.labelColor.withAlphaComponent(0.35)).cgColor
-        ring.backgroundColor = target ? NSColor.controlAccentColor.withAlphaComponent(0.25).cgColor : nil
+        ring.borderColor = (target ? Highlight.color : cursor ? Highlight.color.withAlphaComponent(0.6) : NSColor.labelColor.withAlphaComponent(0.35)).cgColor
+        ring.backgroundColor = target ? Highlight.color.withAlphaComponent(0.25).cgColor : nil
 
         var x = 2.0
         if let icon { icon.position = CGPoint(x: x + icon.bounds.width / 2, y: picture.maxY + 15); x += icon.bounds.width + 6 }

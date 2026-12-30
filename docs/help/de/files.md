@@ -34,3 +34,7 @@ Einen Ordner benennen Sie per Rechtsklick und **Umbenennen…** um. Auch der Ord
 ## Formate
 
 JPEG, PNG, HEIC, AVIF, WebP, TIFF, GIF, BMP und JPEG XL sowie die RAW-Dateien DNG, CR2, CR3, NEF, ARW, RAF, ORF und RW2.
+
+Auf dem Mac auch PSD, JPEG 2000, TGA, EXR und HDR, die RAW-Dateien CRW, NRW, SR2, SRF, RWL, PEF, SRW, 3FR, FFF, IIQ, DCR, ERF und MRW sowie die Videos MOV, MP4, M4V, 3GP, MTS, M2TS, AVI und MPG.
+
+Vektorgrafiken und Symbole, also SVG-, ICO- und ICNS-Dateien, erscheinen auf dem Mac, wenn Sie unter Einstellungen > Ordner **Vektorgrafiken und Symbole anzeigen** einschalten. Eine SVG-Grafik bleibt beim Vergrößern scharf. Bearbeitet wird sie nicht.

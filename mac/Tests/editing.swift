@@ -89,13 +89,15 @@ private func time(_ path: String) -> Double { (try! FileManager.default.attribut
     do { var dark = [Int](repeating: 0, count: 256); for n in 5..<70 { dark[n] = 10 }; let p = Edits.Look.proposed(dark); check(p.exposure > 0.3 && p.exposure <= 1.5, "a dark picture gets light: \(p)")
         var even = [Int](repeating: 10, count: 256); even[0] = 11; let q = Edits.Look.proposed(even); check(abs(q.exposure) < 0.35, "an even one is left nearly alone: \(q)"); check(Edits.Look.proposed([]) == Edits.Look(), "nothing to go by") }
 
+    moreTests(source, grey)
+
     // Beside the picture
     let f = temp.appendingPathComponent("edits"); try! fm.createDirectory(at: f, withIntermediateDirectories: true)
     let a = f.appendingPathComponent("a.jpg").path
     e.look.exposure = 0.5; e.angle = 3; e.covers = [.init(part: Part(x: 0, y: 0, w: 0.1, h: 0.1), pixels: true)]
     try! e.write(a); same2(try! Edits.read(a), e); check(Edits.stamp(a) > 0, "it has a time")
     try! Edits().write(a); check(try! Edits.read(a) == nil && Edits.stamp(a) == 0, "no edits, no file")
-    for text in ["{\"version\": 2}", "nonsense", "{\"version\":1,\"crop\":{\"x\":0,\"y\":0,\"w\":-1,\"h\":1}}", "{\"version\":1,\"angle\":1e99}"] {
+    for text in ["{\"version\": 3}", "nonsense", "{\"version\":1,\"crop\":{\"x\":0,\"y\":0,\"w\":-1,\"h\":1}}", "{\"version\":1,\"angle\":1e99}"] {
         try! text.write(toFile: a + ".bamboo", atomically: true, encoding: .utf8)
         check((try? Edits.read(a)) == nil && (try? e.write(a)) == nil && (try! String(contentsOfFile: a + ".bamboo", encoding: .utf8)) == text, "what is not understood stays: \(text)")
     }

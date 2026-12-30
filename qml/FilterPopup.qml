@@ -75,7 +75,7 @@ Popup {
         Range { label: qsTr("Resolution"); low: "minMp"; high: "maxMp"; unit: qsTr("MP") }
         Pick { id: kinds; label: qsTr("Kind"); field: "kind"; show: v => v.toUpperCase() }
         Pick { id: cameras; label: qsTr("Camera"); field: "camera" }
-        Pick { label: qsTr("Shape"); field: "shape"; model: ["", "landscape", "portrait", "square"]; show: v => ({ landscape: qsTr("Landscape"), portrait: qsTr("Portrait"), square: qsTr("Square") })[v] }
+        Pick { label: qsTr("Orientation"); field: "shape"; model: ["", "landscape", "portrait", "square"]; show: v => ({ landscape: qsTr("Landscape"), portrait: qsTr("Portrait"), square: qsTr("Square") })[v] }
         Toggle { objectName: "filter-starred"; width: 332; inset: 0; ink: Theme.dim; text: qsTr("Starred only"); on: root.now.starred ?? false; onTurned: v => root.set("starred", v) }
         Item {
             width: 332; height: 34

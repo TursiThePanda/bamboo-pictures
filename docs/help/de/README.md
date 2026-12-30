@@ -5,6 +5,7 @@ Bamboo Pictures zeigt die Bilder in den Ordnern, die Sie auswählen. Die Bilder 
 Dieselben Seiten gibt es im Programm: auf dem Mac im Menü Hilfe, unter Linux und Windows unten in der linken Leiste. Auf den Seiten steht Strg; auf dem Mac ist es ⌘.
 
 - [Erste Schritte](start.md)
+- [Von einer Karte importieren](import.md)
 - [Ansehen und suchen](browse.md)
 - [Ein geöffnetes Bild](viewer.md)
 - [Ein Bild bearbeiten](edit.md)

@@ -34,3 +34,7 @@ Para cambiar el nombre de una carpeta, haga clic derecho y elija **Cambiar nombr
 ## Formatos
 
 JPEG, PNG, HEIC, AVIF, WebP, TIFF, GIF, BMP y JPEG XL, y los archivos RAW DNG, CR2, CR3, NEF, ARW, RAF, ORF y RW2.
+
+En el Mac también PSD, JPEG 2000, TGA, EXR y HDR, los archivos RAW CRW, NRW, SR2, SRF, RWL, PEF, SRW, 3FR, FFF, IIQ, DCR, ERF y MRW, y los vídeos MOV, MP4, M4V, 3GP, MTS, M2TS, AVI y MPG.
+
+Las imágenes vectoriales y los iconos, es decir, los archivos SVG, ICO e ICNS, aparecen en el Mac al activar **Mostrar imágenes vectoriales e iconos** en Ajustes > Carpetas. Una imagen SVG se ve nítida al ampliarla. No se edita.

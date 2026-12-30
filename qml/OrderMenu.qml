@@ -20,7 +20,7 @@ ActionMenu {
     }
     component Line: MenuSeparator { topPadding: 5; bottomPadding: 5; leftPadding: 14; rightPadding: 14; contentItem: Rectangle { implicitHeight: 1; color: Theme.line } }
 
-    Choice { text: qsTr("Own order of this album"); visible: root.library.scopeAlbum > 0; ticked: root.library.ownOrder; onPicked: root.library.ownOrder = true }
+    Choice { text: qsTr("Custom Order"); visible: root.library.scopeAlbum > 0; ticked: root.library.ownOrder; onPicked: root.library.ownOrder = true }
     Choice { text: qsTr("Date taken"); ticked: !root.library.ownOrder && root.library.sort === "taken"; onPicked: root.library.sort = "taken" }
     Choice { text: qsTr("Date created"); ticked: !root.library.ownOrder && root.library.sort === "created"; onPicked: root.library.sort = "created" }
     Choice { text: qsTr("Date modified"); ticked: !root.library.ownOrder && root.library.sort === "modified"; onPicked: root.library.sort = "modified" }

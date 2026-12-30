@@ -34,3 +34,7 @@ To rename a folder, right-click it and choose **Rename…**. The folder on the d
 ## Formats
 
 JPEG, PNG, HEIC, AVIF, WebP, TIFF, GIF, BMP and JPEG XL, and RAW files DNG, CR2, CR3, NEF, ARW, RAF, ORF and RW2.
+
+On the Mac also PSD, JPEG 2000, TGA, EXR and HDR, the RAW files CRW, NRW, SR2, SRF, RWL, PEF, SRW, 3FR, FFF, IIQ, DCR, ERF and MRW, and the videos MOV, MP4, M4V, 3GP, MTS, M2TS, AVI and MPG.
+
+Vector images and icons, which are SVG, ICO and ICNS files, are shown on the Mac after you turn on **Show vector images and icons** in Settings > Folders. An SVG image stays sharp when you zoom in. It is not edited.

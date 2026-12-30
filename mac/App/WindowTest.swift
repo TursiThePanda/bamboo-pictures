@@ -1,5 +1,7 @@
 #if TESTING
 import AppKit
+import AVFoundation
+import MapKit
 
 /// Drives the real window with real events and writes pictures of it. The window stays invisible and never takes
 /// the keyboard, so it can run while somebody works. Started by build.sh --test.
@@ -29,6 +31,21 @@ final class WindowTest {
         while !ok() && Date() < end { await wait(0.03) }
         check(ok(), what)
     }
+    /// How often the picture was seen in a frame of another shape, and how often the frame changed.
+    private func stretched(_ v: ViewerView, _ work: () -> Void, done: () -> Bool) async -> (Int, Int) {
+        var bad = 0, changes = 0, last = v.shownFrame.size
+        func look() {
+            guard let i = v.showing, v.shownFrame.height > 0 else { bad += 1; return }
+            let f = v.shownFrame.size
+            if abs(f.width / f.height / (Double(i.width) / Double(i.height)) - 1) > 0.02 { bad += 1 }
+            if abs(f.width - last.width) > 1 || abs(f.height - last.height) > 1 { changes += 1; last = f }
+        }
+        work()
+        let end = Date().addingTimeInterval(8)
+        while !done() && Date() < end { v.layoutSubtreeIfNeeded(); look(); await wait(0.003) }
+        for _ in 0..<60 { v.layoutSubtreeIfNeeded(); look(); await wait(0.005) }
+        return (bad, changes)
+    }
     private func picture(_ name: String) async {
         await wait(0.6)
         guard let v = m.window.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
@@ -54,6 +71,12 @@ final class WindowTest {
         if ProcessInfo.processInfo.environment["BAMBOO_SHOTS"] != nil { await shots(); return }
         if Words.shared.language != "en" { await language(); return }
         if ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "edits" { await editing(); return }
+        if ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "removal" { Removal.now(); return }     // of a copy of this app
+        if ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "import" { await importing(); return }
+        if ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "card" { await realCard(); return }
+        if ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "formats" { await drawings(); return }
+        if ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "colours" { await colours(); return }
+        if ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "films" { await filming(); return }
         let probe = out.appendingPathComponent("probe.txt")
         try? "x".write(to: probe, atomically: true, encoding: .utf8)
         check(reader.sandboxed(probe.path), "the decoder cannot open files itself")
@@ -84,17 +107,21 @@ final class WindowTest {
             check(bare(m.menu(for: 0)).isEmpty && bare(folder).isEmpty && folder.items.count > 8, "every item has an icon: \(bare(m.menu(for: 0)) + bare(folder))"); l.deleteAlbum(id)
         }
         await until("ready") { !l.scanning }; scanItem?.run(); await until("one folder is scanned") { m.state.note.hasPrefix("No new pictures in") }
-        l.setMode(.tiles); l.setGroup(.folder); check(l.layout.headings.count > 1, "groups by folder"); await picture("tiles-folder")
+        l.setMode(.tiles); l.setGroup(.folder); check(l.layout.headings.count > 1, "groups by folder")
+        do { // where the folder is, the nearest one stays when there is no room
+            let p = ["Photos", "Family", "Zoo"], f = TileCanvas.line; check(f("3 pictures", p, 900) == "3 pictures  ·  Photos › Family › Zoo", f("3 pictures", p, 900)); check(f("3 pictures", p, 150).hasSuffix("  ·  … › Zoo"), f("3 pictures", p, 150)); check(f("3 pictures", [], 900) == "3 pictures", "no place")
+        }
+        await picture("tiles-folder")
         do { // the title of a group stays at the top until the next one comes
             let g = m.gallery, size = l.input.size; l.setTileSize(2.4); await wait(0.2)
             func scroll(_ y: Double) async { g.pane.contentView.scroll(to: CGPoint(x: 0, y: y)); await wait(0.1) }
             func said() -> String { g.sticky.title.string as? String ?? "" }
             await scroll(0); let h = l.layout.headings; check(g.sticky.isHidden, "at the start each title is in its place")
-            await scroll(h[0].pos + 60); check(!g.sticky.isHidden && g.sticky.frame.minY == 0 && said() == l.headingTitle(h[0]), "the title stays: \(said())"); await picture("sticky")
+            await scroll(h[0].pos + 60); check(!g.sticky.isHidden && g.sticky.frame.minY == 0 && said() == l.headingName(h[0]), "the title stays: \(said())"); await picture("sticky")
             check(g.sticky.title.superlayer!.convert(g.sticky.title.frame.origin, to: g.sticky.layer!).y == (g.sticky.layer!.contentsAreFlipped() ? 8 : 4) && g.sticky.title.superlayer!.contentsAreFlipped(), "the title stands where the usual one does")
             let under = CGPoint(x: 200, y: g.pane.contentView.bounds.minY + 16); check(g.canvas.index(at: under) == nil && l.layout.index(at: under) != nil, "a click on it does not reach the picture under it")
-            await scroll(h[1].pos - 8 - 16); check(g.sticky.frame.minY == -16 && said() == l.headingTitle(h[0]), "the next one pushes it: \(g.sticky.frame)"); await picture("sticky-push")
-            await scroll(h[1].pos); check(g.sticky.frame.minY == 0 && said() == l.headingTitle(h[1]), "and takes its place: \(said())")
+            await scroll(h[1].pos - 8 - 16); check(g.sticky.frame.minY == -16 && said() == l.headingName(h[0]), "the next one pushes it: \(g.sticky.frame)"); await picture("sticky-push")
+            await scroll(h[1].pos); check(g.sticky.frame.minY == 0 && said() == l.headingName(h[1]), "and takes its place: \(said())")
             g.reveal(0, centre: false); await wait(0.1); check(!g.canvas.isHidden && l.layout.rects[0].minY >= g.pane.contentView.bounds.minY + (g.sticky.isHidden ? 0 : g.sticky.frame.maxY), "the arrow keys do not hide a picture under it")
             l.setGroup(.none); await scroll(200); check(g.sticky.isHidden, "without groups there is none"); await scroll(0); l.setTileSize(size)
         }
@@ -316,11 +343,61 @@ final class WindowTest {
         let tall = w.window.frame.height
         w.window.alphaValue = 1; await shot("settings-view", 0.3, w.window); w.select(1)
         var heights: [Double] = []; for _ in 0..<30 { heights.append(w.window.frame.height); await wait(0.02) }
-        check(Set(heights.filter { abs($0 - heights[0]) > 2 && abs($0 - w.window.frame.height) > 2 }).count >= 3, "the height changes smoothly: \(heights)"); await shot("settings-folders", 0.8, w.window); w.window.alphaValue = 0
+        check(Set(heights.filter { abs($0 - heights[0]) > 2 && abs($0 - w.window.frame.height) > 2 }).count >= 3, "the height changes smoothly: \(heights)"); await shot("settings-folders", 0.8, w.window)
+        w.select(2); await until("small pictures take some room") { m.thumbs.bytes > 0 }; await shot("settings-storage", 0.8, w.window)
+        // Only those of the added folders are made ahead
+        do {
+            let roots = l.roots, whole = l.present.count; roots.forEach(l.removeFolder); await wait(0.3); check(whole > 0 && l.present.isEmpty && !l.all.isEmpty, "a removed folder is not prepared: \(l.present.count) of \(l.all.count)")
+            roots.forEach { l.addFolder(URL(fileURLWithPath: $0)) }; await until("the folder is back", 30) { !l.scanning && l.present.count == whole }
+        }
+        // Made before anybody asks for them
+        let ready = l.present.filter(\.readable), lacks = ready.filter { !m.thumbs.has($0, Thumbs.usual) }.count, began = Date()
+        m.thumbs.prepare(l.present); await until("the small pictures are prepared", 60) { m.thumbs.progress == nil && ready.allSatisfy { m.thumbs.has($0, Thumbs.usual) } }
+        for p in ready where !m.thumbs.has(p, Thumbs.usual) { print("not prepared: \(p.path) \(p.width) × \(p.height), there: \(FileManager.default.fileExists(atPath: p.path)), shut: \(p.shut)") }
+        print("prepared \(lacks) of \(ready.count) in \(String(format: "%.1f", -began.timeIntervalSinceNow)) s"); check(lacks > 0, "some were missing before")
+        if let p = ready.first(where: { !m.thumbs.has($0, 320) }) {
+            var got: CGImage?; _ = m.thumbs.load(p, 320) { got = $0 }; await until("a smaller one is made from it") { got != nil }
+            check(got.map { max($0.width, $0.height) == 320 && abs(Double($0.width) / Double($0.height) / p.aspect - 1) < 0.02 } ?? false, "in the right size and shape: \(got.map { "\($0.width) × \($0.height)" } ?? "")")
+        }
+        if let p = ready.first(where: { !m.thumbs.has($0, 1280) && max($0.width, $0.height) > 1280 }) {
+            var sizes: [Int] = []; _ = m.thumbs.load(p, 1280) { if let i = $0 { sizes.append(max(i.width, i.height)) } }; await until("a larger one comes") { sizes.last == 1280 }
+            check(sizes == [640, 1280], "and the usual one is shown until then: \(sizes)")
+        }
+        do { // Reading the folders again does not begin from nothing
+            var low = Int.max, seen = 0; let p = ready[0]; for f in [p] { m.thumbs.forget(f) }
+            for _ in 0..<5 { m.thumbs.prepare(l.present); for _ in 0..<10 { if let n = m.thumbs.progress { low = min(low, n.done); seen += 1; check(n.of >= ready.count, "of the whole library: \(n)") }; await wait(0.005) } }
+            print("progress seen \(seen) times"); check(seen == 0 || low >= ready.count - 1, "it goes on where it was: \(low) of \(ready.count)"); await until("it is made again") { m.thumbs.has(p, Thumbs.usual) && m.thumbs.progress == nil }
+            check([0, 3900, 4000, 15_000, 21_189, 1_000_000].map(Thumbs.advised) == [500, 500, 1000, 2000, 5000, 20_000].map { $0 * 1_000_000 }, "the advice follows the number of pictures")
+        }
+        do { // The most they may take: the ones not used for the longest time go, also while the app runs
+            func kept() -> [(String, Date, Int)] {
+                let e = FileManager.default.enumerator(at: m.thumbs.folder, includingPropertiesForKeys: nil)!, fm = FileManager.default
+                return e.compactMap { $0 as? URL }.filter { $0.lastPathComponent.count == 40 }.compactMap { u in (try? fm.attributesOfItem(atPath: u.path)).map { (u.path, $0[.modificationDate] as! Date, $0[.size] as! Int) } }.sorted { $0.1 > $1.1 }
+            }
+            let was = kept(), half = m.thumbs.bytes / 2, t = m.thumbs; check(was.contains { $0.1.timeIntervalSinceNow < -86_400 }, "one that nobody has seen is as old as its picture")
+            await Task.detached { t.setRoom(half) }.value; let now = kept(), sum = now.map(\.2).reduce(0, +)
+            check(!now.isEmpty && now.count < was.count && sum <= half && sum > half / 2, "less room: \(was.count) → \(now.count), \(sum) of \(half)"); check(now.map(\.1).min()! >= was[now.count - 1].1.addingTimeInterval(-1), "the latest stay")
+            for p in ready.filter({ max($0.width, $0.height) > 1280 && !$0.video }) { var got = false; _ = t.load(p, 1280) { if let i = $0, max(i.width, i.height) == 1280 { got = true } }; await until("a large one") { got || t.cached(p, 1280) != nil } }
+            await until("it is kept while the app runs") { t.bytes <= half }; await Task.detached { t.setRoom(Thumbs.rooms[2]) }.value
+            check(Thumbs.allowed(0) == 500_000_000 && Thumbs.allowed(2000) == Thumbs.rooms[2] && Thumbs.allowed(99_999_999) == Thumbs.rooms.last!, "only the sizes of the list")
+        }
+        do { let t = m.thumbs; Task.detached { t.setRoom(1) }; await wait(0.002) }
+        let gone = Date(); m.thumbs.clear(); m.thumbs.prepare(l.present); await wait(0.5)
+        do { // Only what is on the screen may come back, and it is newer than the deletion. What is made ahead would be as old as its picture.
+            let left = (FileManager.default.enumerator(at: m.thumbs.folder, includingPropertiesForKeys: nil)!.compactMap { $0 as? URL }).filter { $0.lastPathComponent.count == 40 }
+            let old = left.filter { let a = try! FileManager.default.attributesOfItem(atPath: $0.path); return (a[.creationDate] as! Date) < gone || (a[.modificationDate] as! Date) < gone }
+            for u in left { let i = NSImage(contentsOf: u)?.representations.first; print("again: \(i?.pixelsWide ?? 0) × \(i?.pixelsHigh ?? 0), \((try! FileManager.default.attributesOfItem(atPath: u.path)[.creationDate] as! Date).timeIntervalSince(gone)) s after") }
+            check(m.thumbs.progress == nil && old.isEmpty && left.count < 30 && FileManager.default.fileExists(atPath: l.data.appendingPathComponent("library.sqlite").path), "the small pictures are deleted, the library is not: \(old.count) old of \(left.count)"); m.thumbs.setRoom(Thumbs.rooms[2])
+        }
+        let ask = Removal.alert(movable: true); check(ask.buttons[0].keyEquivalent.isEmpty && ask.buttons[1].keyEquivalent == "\r", "Return does not remove the app"); w.window.alphaValue = 0
         let top = w.window.frame.maxY; w.select(0); await wait(0.5); check(w.window.frame.height == tall && abs(w.window.frame.maxY - top) < 1, "and back, the top edge stays: \(w.window.frame.height) of \(tall)"); w.select(1); await wait(0.5)
         check(w.window.frame.width == SettingsWindow.width && tall > 250 && w.window.frame.height != tall, "the window is as tall as the tab: \(tall) \(w.window.frame)")
         check(w.window.title == "Folders", "the window is named after the tab: \(w.window.title)")
         check(m.frosts.allSatisfy { $0.veiled > 0.2 && $0.veiled < 0.5 }, "the glass is veiled a little"); l.setGlass(0); check(m.frosts.allSatisfy { $0.veiled == 1 }, "transparency 0 is a solid window")
+        do { // Between solid and glass the colour of the veil stays, only its strength changes
+            func tones() -> Set<Double> { Set(m.frosts.compactMap { f in f.subviews.compactMap { $0 as? Veil }.first }.filter { $0.window != nil }.map { v in v.updateLayer(); return ((v.layer!.backgroundColor!.components![0]) * 1000).rounded() }) }
+            var seen: Set<Double> = []; for g in [0, 0.3, 0.6, 0.9] { l.setGlass(g); seen.formUnion(tones()) }; check(seen.count == 1, "one colour at every transparency: \(seen)")
+        }
         l.setGlass(1); check(m.frosts.allSatisfy { $0.veiled == 0 }, "and 100 the bare glass"); l.setGlass(0.61); check(l.settings.glass == 0.6, "the slider catches on the usual value")
         m.state.setTileSize(1.5); m.state.setGap(12); check(l.input.size == 1.5 && l.margin == 20 && l.input.gap == 12, "sliders change the tiles")
         m.state.setTileSize(1); m.state.setGap(6)
@@ -328,12 +405,12 @@ final class WindowTest {
         // Help
         let book = HelpWindow.shared.book
         HelpWindow.shared.show("README"); let h = HelpWindow.shared.window!; h.alphaValue = 0; h.orderBack(nil)
-        check(book.pages.map(\.id) == ["README", "start", "browse", "viewer", "edit", "albums", "files", "shortcuts", "problems"], "the pages of the help: \(book.pages.map(\.id))")
+        check(book.pages.map(\.id) == ["README", "start", "import", "browse", "viewer", "edit", "albums", "files", "shortcuts", "problems"], "the pages of the help: \(book.pages.map(\.id))")
         check(book.pages.allSatisfy { !$0.title.isEmpty && $0.blocks.count > 3 && !$0.plain.contains("Ctrl") }, "with titles, text and the keys of the Mac")
         book.search = "smart star"; check(book.found.map(\.id) == ["albums"] || book.found.contains { $0.id == "albums" } && book.found.count < 4, "search in it: \(book.found.map(\.id))"); book.search = ""
-        for lang in Words.languages { let p = HelpPage.all(lang.code); check(p.count == 9 && !p.contains { $0.plain.contains("Ctrl") || $0.plain.contains("Strg") }, "help in \(lang.code)") }
+        for lang in Words.languages { let p = HelpPage.all(lang.code); check(p.count == 10 && !p.contains { $0.plain.contains("Ctrl") || $0.plain.contains("Strg") }, "help in \(lang.code)") }
         check(NSApp.helpMenu?.items.count == 2, "it is in the menu")
-        h.alphaValue = 1; await shot("help", 0.8, h); book.page = "albums"; await shot("help-albums", 0.6, h); h.alphaValue = 0; h.close()
+        h.alphaValue = 1; await shot("help", 0.8, h); book.page = "albums"; await shot("help-albums", 0.6, h); book.page = "import"; await shot("help-import", 0.6, h); h.alphaValue = 0; h.close()
         l.setTheme("dark"); await picture("dark"); l.setTheme("light"); await picture("light"); l.setTheme("system")
         l.setGroup(.year); l.setMode(.film); await picture("film-year")
         click(g, CGPoint(x: g.bounds.midX, y: 300)); await until("the film strip opens") { v.active && !v.moving }
@@ -341,6 +418,9 @@ final class WindowTest {
         await outside()
         await copies()
         await editing()
+        await filming()
+        await drawings()
+        await colours()
     }
 
     /// With BAMBOO_SHOTS=1: the pictures for the README and the web, of the demo library. The window is in front meanwhile,
@@ -370,12 +450,19 @@ final class WindowTest {
         /// Nothing of it is written.
         func editor() async {
             l.scope = "all"; v.open(find("Sunset on the peak")); await wait(1); v.edit(); await until("the editor") { v.editor?.ready == true }; guard let e = v.editor else { return }
+            for k in ["editorCurve", "editorShades", "editorDetail"] { UserDefaults.standard.removeObject(forKey: k) }
             e.change { $0.look.exposure = 0.35; $0.look.shadows = 30; $0.look.contrast = 12; $0.look.warmth = 18; $0.look.saturation = 10 }; await take("editor", 1.2)
             e.mode = .crop; e.setRatio(1.5); e.straighten(-2.5); await take("editor-crop", 1.2)
             e.mode = .light; e.revert(); v.close(); await wait(0.6)
         }
         if ProcessInfo.processInfo.environment["BAMBOO_SHOTS"] == "editor" { await wait(1.5); await editor(); behind.close(); m.window.alphaValue = 0; return }
         await wait(2)
+        // The same picture in every colour, for the web
+        if ProcessInfo.processInfo.environment["BAMBOO_SHOTS"] == "colours" {
+            l.setGroup(.month); await wait(1)
+            for (n, h) in HighlightColour.allCases.filter({ $0 != .accent && $0 != .folder }).enumerated() { l.setHighlight(h.rawValue); await take("months-\(n + 1)") }
+            l.setHighlight("accent"); behind.close(); m.window.alphaValue = 0; return
+        }
         l.setGroup(.month); await take("months")
         l.setGap(0); l.setGroup(.none); await take("no-gaps"); l.setGap(6)
         l.setMode(.squares); await take("squares"); l.setMode(.list); await take("list")
@@ -387,6 +474,20 @@ final class WindowTest {
         l.addFolder(URL(fileURLWithPath: "/Volumes/Phone")); await until("the phone is read") { !l.scanning && l.folderRows.count > 8 }; l.findCopies(); await until("the copies are found") { !l.copySearch && l.count > 0 }; await take("duplicates")
         l.removeFolder("/Volumes/Phone"); l.scope = "all"; l.setTheme("light"); l.setGroup(.month); await take("light"); l.setTheme("dark")
         l.filter.shape = "landscape"; l.filter.from = "2026-08"; m.state.filtering = true; await take("filters", 1.2); m.state.filtering = false
+        // The video, the import and a colour of one's own
+        if let film = (0..<l.count).first(where: { l.picture($0)!.video }) ?? { l.filter = Filter(); return (0..<l.count).first { l.picture($0)!.video } }() {
+            v.open(film); await wait(1.2); key(" "); await until("the video plays") { v.video.playing && v.video.time > 4 }; key(" "); await wait(0.3); await take("video", 0.6); v.close(); await wait(0.6)
+        } else { check(false, "a video in the demo library") }
+        l.filter = Filter(); l.setGroup(.none)
+        if FileManager.default.fileExists(atPath: "/Volumes/EOS_DIGITAL/DCIM") {
+            let d = UserDefaults.standard, keys = ["importFolder", "importFolders", "importNames", "importPattern", "importSecond"], old = keys.map { d.string(forKey: $0) }
+            defer { for (k, o) in zip(keys, old) { d.set(o, forKey: k) } }
+            for k in keys { d.removeObject(forKey: k) }; d.set("/Volumes/Photos", forKey: "importFolder")
+            l.openCard("/Volumes/EOS_DIGITAL", name: "EOS_DIGITAL"); await until("the card is read") { l.card?.looking == false }; await take("import", 2)
+            m.importChosen(); await until("the sheet") { m.window.attachedSheet != nil }; await take("import-sheet", 1)
+            if let s = m.window.attachedSheet { m.window.endSheet(s) }; await wait(0.6); l.closeCard("/Volumes/EOS_DIGITAL")
+        } else { check(false, "the demo card") }
+        l.scope = "all"; l.setHighlight("purple"); await wait(0.6); l.toggle(1, range: false); l.toggle(3, range: false); l.toggle(4, range: false); await take("colour", 1); l.clearSelection(); l.setHighlight("accent")
         behind.close(); m.window.alphaValue = 0
     }
 
@@ -394,7 +495,7 @@ final class WindowTest {
     private func language() async {
         let w = m.settings, book = HelpWindow.shared.book
         l.setGroup(.month); l.setGap(0); l.toggle(1, range: false); await picture("selected"); l.clearSelection()
-        m.state.openSettings(); w.window.orderBack(nil); await shot("settings-view", 0.6, w.window); w.select(1); await shot("settings-folders", 0.8, w.window); w.window.close()
+        m.state.openSettings(); w.window.orderBack(nil); await shot("settings-view", 0.6, w.window); w.select(1); await shot("settings-folders", 0.8, w.window); m.thumbs.pretend(12_345, 21_189); w.select(2); await wait(1.5); await shot("settings-storage", 0.8, w.window); m.thumbs.stopPreparing(); w.window.close()
         l.filter.shape = "landscape"; m.window.alphaValue = 1; m.state.filtering = true; await wait(0.8)
         if let pop = NSApp.windows.first(where: { $0 !== m.window && $0.isVisible && String(describing: type(of: $0)).contains("Popover") }) { await shot("filters", 0.3, pop) }
         m.state.filtering = false; await wait(0.4); m.window.alphaValue = 0; l.filter = Filter()
@@ -402,8 +503,8 @@ final class WindowTest {
         l.toggle(1, range: false)
         for k in [Making.Kind.resize, .convert, .export] { m.make(k, nil); await wait(0.8); if let s = m.window.attachedSheet { if let c = s.contentView, let r = c.bitmapImageRepForCachingDisplay(in: c.bounds) { c.cacheDisplay(in: c.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("edit-\(k.rawValue).png")) }; m.window.endSheet(s) }; await wait(0.5) }
         l.clearSelection()
-        HelpWindow.shared.show("shortcuts"); let h = HelpWindow.shared.window!; h.orderBack(nil); await shot("help", 0.8, h); h.close()
-        check(book.pages.count == 9 && l.count > 0, "in \(Words.shared.language)")
+        HelpWindow.shared.show("shortcuts"); let h = HelpWindow.shared.window!; h.orderBack(nil); await shot("help", 0.8, h); book.page = "import"; await shot("help-import", 0.6, h); h.close()
+        check(book.pages.count == 10 && l.count > 0, "in \(Words.shared.language)")
         log += (NSApp.mainMenu?.items ?? []).map { "\($0.submenu?.title ?? ""): " + ($0.submenu?.items ?? []).map(\.title).joined(separator: ", ") }.joined(separator: "\n") + "\n"
     }
 
@@ -576,6 +677,233 @@ final class WindowTest {
     }
 
     /// The editor, turning, sizes and formats, with copies of the sample pictures.
+    /// A card in a reader, only read. BAMBOO_CARD=<its folder in /Volumes>, BAMBOO_EJECT=1 ejects it at the end,
+    /// BAMBOO_PULL=1 waits for somebody to pull it out during the import. The copies are left for a check from outside.
+    private func realCard() async {
+        let path = ProcessInfo.processInfo.environment["BAMBOO_CARD"] ?? "", eject = ProcessInfo.processInfo.environment["BAMBOO_EJECT"] != nil, pull = ProcessInfo.processInfo.environment["BAMBOO_PULL"] != nil
+        let fm = FileManager.default, to = out.appendingPathComponent("Imported"); try! fm.createDirectory(at: to, withIntermediateDirectories: true)
+        m.followDevices(); await until("the card is under Devices") { l.devices.contains { $0.path == path } }
+        guard let c = l.devices.first(where: { $0.path == path }) else { return }
+        var from = Date(); l.openCard(c.path, name: c.name); await until("it is read", 60) { l.card?.looking != true }
+        guard let card = l.card else { check(false, "the card went away while it was read"); return }
+        print("read in \(Date().timeIntervalSince(from)) s: \(card.files.count) files, \(card.fresh) new, others \(card.others), skipped \(card.skipped)")
+        await wait(4); await picture("card"); await shotIfAllowed("card-window")
+        func ejectIt() async { let from = Date(); defer { print("eject: \(Date().timeIntervalSince(from)) s, \(m.state.note)") }; m.state.eject(c.path); await until("it is ejected", 30) { !fm.fileExists(atPath: c.path) && !l.devices.contains(c) }; check(l.card == nil, "nothing of it is left"); await until("and told") { m.state.note.contains("can be safely removed") } }
+        if card.fresh == 0 { check(card.known.count == card.files.count && l.selection.isEmpty, "all of it is known from before: \(card.known.count)"); if eject { await ejectIt() }; return }
+        let total = l.total, files = card.files; var got: Library.Report?; let show = l.onImported; l.onImported = { got = $0; show?($0) }
+        from = Date(); l.startImport(Import(source: c.path, folder: to.path), files); await until("the import ends", 600) { got != nil && l.importing == nil }
+        guard let r = got else { return }
+        let o = r.outcome, t = ReportText(r)
+        print("import in \(Date().timeIntervalSince(from)) s: \(o.ended), done \(o.done.count), failed \(o.failed.map { "\($0.file.name) \($0.why)" }), left \(o.left), whole \(r.count(.whole)), opens \(r.count(.opens)), damaged \(r.count(.damaged)), unknown \(r.count(.unknown))\n\(t)")
+        await until("the summary") { m.window.attachedSheet != nil }; await wait(0.5); await sheet("card-report"); if let s = m.window.attachedSheet { m.window.endSheet(s) }
+        await until("the copies are in the library", 60) { l.total == total + o.done.count && !l.scanning }
+        if pull { check(o.ended == .gone && o.failed.isEmpty && o.done.count + o.left == files.count && t.trouble, "pulled out"); return }
+        check(o.ended == .finished && o.failed.isEmpty && o.done.count == files.count, "all are copied"); check(l.card?.fresh == 0, "and known: \(l.card?.fresh ?? -1)")
+        if eject { await ejectIt() }
+    }
+    private func film(_ url: URL, seconds: Int, _ w: Int, _ h: Int) {
+        try? FileManager.default.removeItem(at: url)
+        let out = try! AVAssetWriter(outputURL: url, fileType: .mov), i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h])
+        let a = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h])
+        out.add(i); out.startWriting(); out.startSession(atSourceTime: .zero)
+        for n in 0..<seconds * 25 {
+            while !i.isReadyForMoreMediaData { usleep(1000) }
+            var b: CVPixelBuffer?; CVPixelBufferPoolCreatePixelBuffer(nil, a.pixelBufferPool!, &b); CVPixelBufferLockBaseAddress(b!, [])
+            let c = CGContext(data: CVPixelBufferGetBaseAddress(b!), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b!), space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)!
+            c.setFillColor(CGColor(red: 0.1, green: 0.35, blue: 0.3, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h)); c.setFillColor(CGColor(red: 0.95, green: 0.7, blue: 0.2, alpha: 1)); c.fillEllipse(in: CGRect(x: Double(w - 200) * Double(n) / Double(seconds * 25), y: Double(h) / 2 - 100, width: 200, height: 200))
+            CVPixelBufferUnlockBaseAddress(b!, []); a.append(b!, withPresentationTime: CMTime(value: Int64(n), timescale: 25))
+        }
+        i.markAsFinished(); let done = DispatchSemaphore(value: 0); out.finishWriting { done.signal() }; done.wait()
+    }
+    /// Drawings with the real service: only when they are asked for, sharp when they are large, and without other files.
+    private func drawings() async {
+        let fm = FileManager.default, dir = out.appendingPathComponent("Drawings"), v = m.viewer, c = m.gallery.canvas!, r = reader
+        try? fm.removeItem(at: dir); try! fm.createDirectory(at: dir, withIntermediateDirectories: true); defer { try? fm.removeItem(at: dir) }
+        func svg(_ n: String, _ size: Int, _ inside: String) { try! Data("<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='\(size)' height='\(size)'>\(inside)</svg>".utf8).write(to: dir.appendingPathComponent(n)) }
+        svg("a lines.svg", 24, "<circle cx='12' cy='12' r='9' fill='none' stroke='#000' stroke-width='2'/><path d='M8 12l3 3 5-6' fill='none' stroke='#0a7d4f' stroke-width='2'/>")
+        let photo = l.picture(0)!.url      // blue sky and water
+        svg("b steals.svg", 40, "<image width='40' height='40' href='\(photo.absoluteString)' xlink:href='\(photo.absoluteString)'/>")
+        try! fm.copyItem(at: photo, to: dir.appendingPathComponent("c photo.\(photo.pathExtension)"))
+        let before = l.total, was = l.settings; l.search = ""; l.filter = Filter(); l.addFolder(dir); await until("only the photo at first", 30) { l.total == before + 1 && !l.scanning }
+        l.setDrawings(true); await until("drawings when asked for", 30) { l.total == before + 3 && !l.scanning }
+        l.scope = "folder:" + dir.path; l.setMode(.tiles); l.setSort(.name); l.setAscending(true); l.setGroup(.none); await until("three of them") { l.count == 3 && l.picture(0)?.name == "a lines.svg" }
+        guard l.count == 3 else { return }
+        let steals = l.picture(1)!, a = l.picture(0)!, i = await Task.detached { r.image(steals.path, pixels: 100, large: false) }.value
+        let bytes = i?.dataProvider?.data as Data?; check(bytes.map { d in (0..<100).allSatisfy { y in (0..<100).allSatisfy { x in let o = y * i!.bytesPerRow + x * 4; return Int(d[o]) <= Int(d[o + 2]) + 8 } } } ?? false, "a drawing gets no other file in the sandbox, only the red cross of the system")
+        await picture("drawings"); await shotIfAllowed("drawings-window")
+        click(c, middle(0)); await until("it opens") { v.active && !v.moving }; await wait(0.8); check(v.zoom == 1 && v.pictureFrame.height > 400, "as large as the window: \(v.pictureFrame)"); await shotIfAllowed("drawing-open")
+        v.zoom(by: 4, at: CGPoint(x: v.area.midX, y: v.area.midY)); await until("drawn again for the size", 20) { m.thumbs.cached(a, 8192, large: true) != nil || m.thumbs.cached(a, 4096, large: true) != nil }; await wait(0.3); await shotIfAllowed("drawing-near")
+        key("e"); await wait(0.2); check(v.editor == nil && m.state.note == "Vector images cannot be edited", "no editor: \(m.state.note)"); check(!m.menu(for: 0).items.map(\.title).contains("Edit"), "nor in the menu")
+        key("\u{1b}", 53); await until("closed") { !v.active }
+        l.setDrawings(false); await until("and gone again", 30) { l.total == before + 1 && !l.scanning }
+        l.removeFolder(dir.path); await until("as before the drawings") { l.total == before && !l.scanning }; l.scope = "all"; l.setSort(Sorting(rawValue: was.sort) ?? .taken); l.setAscending(was.ascending); l.setGroup(Grouping(rawValue: was.group) ?? .none); l.setMode(TileLayout.Mode(rawValue: was.mode) ?? .tiles)
+    }
+    /// The colour of what is chosen: from the system at first, then every one of the settings, at once and everywhere.
+    private func colours() async {
+        let was = l.settings, c = m.gallery.canvas!
+        check(l.settings.highlight == "accent" && Highlight.color == .controlAccentColor, "the colour of the system at first")
+        l.scope = "all"; l.setMode(.tiles); await wait(0.4); l.toggle(0, range: false); l.toggle(2, range: false)
+        for h in HighlightColour.allCases {
+            l.setHighlight(h.rawValue); await wait(0.15)
+            check(Highlight.color == h.color && !h.title.isEmpty, "\(h.rawValue)")
+            check(c.markColour(0).map { $0 == h.color.cgColor } ?? false, "the marked tile in \(h.rawValue): \(String(describing: c.markColour(0)))")
+        }
+        for h in ["bamboo", "purple", "orange"] { l.setHighlight(h); await wait(0.4); await shotIfAllowed("colour-" + h) }
+        // A folder that is chosen while the panel has the keys: its icon must be seen on the colour of the highlight.
+        if CGPreflightScreenCaptureAccess(), let row = l.folderRows.first {
+            func table(_ v: NSView) -> NSTableView? { v as? NSTableView ?? v.subviews.lazy.compactMap(table).first }
+            l.scope = row.key; m.window.alphaValue = 1; NSApp.activate(); m.window.makeKeyAndOrderFront(nil); if let t = m.window.contentView.flatMap(table) { m.window.makeFirstResponder(t) }
+            await wait(0.4); await shot("colour-folder", 0.3); m.window.alphaValue = 0
+        }
+        m.state.openSettings(); await wait(0.6); m.settings.window.alphaValue = 1; await shot("colour-settings", 0.6, m.settings.window); m.settings.window.alphaValue = 0; m.settings.window.close()
+        l.setHighlight("nonsense"); await wait(0.15); check(Highlight.color == .controlAccentColor, "an unknown one is the colour of the system")
+        l.clearSelection(); l.setHighlight(was.highlight); l.setMode(TileLayout.Mode(rawValue: was.mode) ?? .tiles)
+    }
+    /// Videos among the pictures: tiles, the pointer, the player and another app.
+    private func filming() async {
+        let fm = FileManager.default, dir = out.appendingPathComponent("Films"), g = m.gallery, v = m.viewer, c = g.canvas!, player = v.video
+        try? fm.removeItem(at: dir); try! fm.createDirectory(at: dir, withIntermediateDirectories: true); defer { try? fm.removeItem(at: dir) }
+        film(dir.appendingPathComponent("a wide.mov"), seconds: 8, 1280, 720); film(dir.appendingPathComponent("b tall.mov"), seconds: 2, 720, 1280)
+        try! Data(repeating: 7, count: 90_000).write(to: dir.appendingPathComponent("c broken.mp4")); try! fm.copyItem(at: l.picture(0)!.url, to: dir.appendingPathComponent("d still.\(l.picture(0)!.url.pathExtension)"))
+        let before = l.total, was = l.settings; l.search = ""; l.filter = Filter(); l.setMode(.tiles); l.addFolder(dir); await until("videos are in the library", 30) { l.total == before + 4 && !l.scanning }
+        l.scope = "folder:" + dir.path; l.setSort(.name); l.setAscending(true); l.setGroup(.none); await until("four of them") { l.count == 4 && l.picture(0)?.name == "a wide.mov" }
+        guard l.count == 4 else { return }
+        let wide = l.picture(0)!, tall = l.picture(1)!
+        check(wide.width == 1280 && abs(wide.length - 8000) < 100 && tall.height == 1280 && !l.picture(2)!.readable, "read in the sandbox: \(wide.width) \(wide.length) \(tall.height)")
+        await until("frames as small pictures") { m.thumbs.cached(wide, Thumbs.step(500)) != nil || c.drawn == 3 }; await picture("films"); check(l.amount(4) == "4 items", "not all are pictures")
+        // Under the pointer
+        func point(_ i: Int) { let e = NSEvent.mouseEvent(with: .mouseMoved, location: c.convert(middle(i), to: nil), modifierFlags: [], timestamp: 0, windowNumber: m.window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!; c.mouseMoved(with: e) }
+        TileCanvas.alone = true; TileCanvas.others = 0; defer { TileCanvas.alone = false; log += "the mouse of the computer came \(TileCanvas.others) times\n" }
+        point(0); check(!c.hover.playing, "not at once"); await until("it plays under the pointer") { c.hover.playing && c.hover.shown != nil }; check(c.hover.muted && c.hover.id == wide.id, "without sound"); await shotIfAllowed("films-hover")
+        check(c.hover.shown.map { abs($0.width - l.layout.rects[0].width) < 1 } ?? false, "on its tile only: \(String(describing: c.hover.shown)) \(l.layout.rects[0])")
+        point(1); await until("the next one instead") { c.hover.playing && c.hover.id == tall.id }; await wait(2.6); check(c.hover.playing, "again and again"); point(3); check(!c.hover.playing && c.hover.id == 0 && c.hover.shown == nil, "a picture stops it")
+        point(2); await wait(0.5); check(!c.hover.playing, "a broken one does nothing"); point(0); await until("again") { c.hover.playing }
+        // Open
+        click(c, middle(0)); await until("it opens") { v.active && !v.moving }; check(!c.hover.playing, "the one in the tile stopped"); await wait(0.4)
+        check(!player.playing && !player.opened && v.model.plays && v.bars[1].alphaValue == 1, "it waits, with its controls in the bar"); await picture("film-open")
+        key(" "); await until("Space plays") { player.playing && player.time > 0.3 }; check(!player.silent && player.layer.superlayer != nil && !player.layer.isHidden, "with sound"); check(v.index == 0, "and stays on it"); await shotIfAllowed("film-plays")
+        key(" "); await until("and stops") { !player.playing }; let at = player.time; await wait(0.3); check(abs(player.time - at) < 0.15, "it stands")
+        player.scrub(true); for t in [1.0, 3, 5, 6] { player.go(t) }; await until("it moves with the bar") { abs(player.real - 6) < 0.05 }; check(!player.playing && player.time == 6, "and does not run yet"); player.scrub(false); check(!player.playing, "it was not running")
+        player.go(7.6); key(" "); await until("to the end") { !player.playing && player.time > 7.8 }; key(" "); await until("and from the start") { player.playing && player.time < 2 && player.time > 0.1 }
+        player.muted = true; check(player.silent, "the sound goes off"); player.muted = false
+        ViewerView.patience = 0.3; ViewerView.pointerAway = true; key(" "); key(" "); await until("the panel goes away while it plays") { v.quiet }; if !v.quiet { check(false, "it stayed: plays \(player.playing) at \(player.time), controls \(v.controls), details \(v.model.details)") }; ViewerView.pointerAway = false; check(v.bars[1].frame.width > 500 && v.bars.count == 3, "one bar \(v.bars[1].frame)")
+        let e = NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: 600, y: 400), modifierFlags: [], timestamp: 0, windowNumber: m.window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!; ViewerView.patience = 60; v.mouseMoved(with: e); check(!v.quiet && v.controls, "and comes with the pointer")
+        key("e"); check(v.editor == nil, "no editor"); await wait(0.2); check(m.state.note == "Videos cannot be edited" && m.noteFrame.maxY <= v.bars[1].frame.minY, "the note stands above the bar: \(m.noteFrame) \(v.bars[1].frame)"); let size = try? Data(contentsOf: wide.url).count; key("r"); await wait(0.3); check(l.work == nil && (try? Data(contentsOf: wide.url).count) == size, "not turned")
+        check(!m.menu(for: 0).items.map(\.title).contains("Edit") && m.menu(for: 0).items.map(\.title).contains("Open in Another App"), "its menu: \(m.menu(for: 0).items.map(\.title))")
+        key(right); check(!player.playing && !player.opened && player.picture?.id == tall.id, "the next one waits"); await wait(0.8); await picture("film-tall")
+        key(right); await wait(0.6); check(!v.model.plays, "no controls for a broken one"); await picture("film-broken"); key(" "); check(!player.playing, "nor does it play")
+        key(right); await wait(0.6); check(!v.model.plays && player.picture == nil, "nor for a picture"); check(ViewerDetails.rows(v.model.picture, Facts()).contains { $0.title == "Kind" && $0.text == l.picture(3)!.url.pathExtension.uppercased() }, "the kind of a picture is told: \(ViewerDetails.rows(v.model.picture, Facts()))"); key(left); key(left); key(" "); await until("plays") { player.playing }; key("\u{1b}", 53); check(!player.playing && !player.opened, "closing ends it"); await until("closed") { !v.active }
+        // The bar stays one row in every width
+        click(c, middle(0)); await until("open for the widths") { v.active && !v.moving }; let usual = m.window.frame.size
+        await wait(0.5); await shotIfAllowed("bar-wide"); let tall0 = v.bars[1].frame.height; m.window.setContentSize(CGSize(width: 760, height: 520)); await wait(0.7); check(v.bars[1].frame.height == tall0 && v.bars[1].frame.minX >= 9 && v.bars[1].frame.maxX <= v.area.maxX - 9, "narrow: \(v.bars[1].frame) in \(v.area)"); await shotIfAllowed("bar-narrow")
+        v.toggleDetails(); await wait(1.2); check(v.model.tight && v.bars[1].frame.height == tall0 && v.bars[1].frame.minX >= 9 && v.bars[1].fittingSize.width - FilmControls.long + FilmControls.least <= v.bars[1].frame.width && v.bars[1].frame.maxX <= v.area.maxX - 9, "with details: \(v.bars[1].frame) needs \(v.bars[1].fittingSize.width) in \(v.area)"); check(ViewerDetails.rows(v.model.picture, Facts()).contains { $0.title == "Kind" && $0.text == "MOV" }, "the kind of a video is told"); await shotIfAllowed("bar-details")
+        v.toggleDetails(); m.window.setFrame(CGRect(origin: m.window.frame.origin, size: usual), display: true); await wait(1); check(!v.model.tight, "and back"); key("\u{1b}", 53); await until("closed after the widths") { !v.active }
+        // In a list, and in another app
+        l.setMode(.list); await wait(0.5); await picture("films-list"); point(0); await until("also in the list") { c.hover.playing }; await shotIfAllowed("films-list-hover"); c.mouseExited(with: e); check(!c.hover.playing, "the pointer left")
+        l.setMode(.tiles); await wait(0.3); var asked: (URL, URL)?; FilmApps.asked = { asked = ($0, $1) }; defer { FilmApps.asked = nil }
+        l.setVideoApp("com.apple.QuickTimePlayerX"); click(c, middle(0)); check(asked?.0 == wide.url && asked?.1.lastPathComponent == "QuickTime Player.app" && !v.active, "the chosen app: \(String(describing: asked))"); asked = nil
+        click(c, middle(3)); await until("a picture opens here") { v.active && !v.moving }; check(asked == nil, "not there"); key("\u{1b}", 53); await until("closed again") { !v.active }
+        l.setVideoApp("org.example.gone"); click(c, middle(0)); await until("without that app here") { v.active && !v.moving }; check(asked == nil, "nothing was asked"); key("\u{1b}", 53); await until("closed once more") { !v.active }; l.setVideoApp("")
+        check(!FilmApps.all.isEmpty && !FilmApps.all.contains { $0.id == Bundle.main.bundleIdentifier }, "apps to choose from: \(FilmApps.all.map(\.name))")
+        let other = m.menu(for: 0).items.first { $0.title == "Open in Another App" }?.submenu, names = other?.items.map(\.title) ?? []
+        check(names.first?.hasSuffix(" (default)") == true && names.last == "Another App…" && Set(names.filter { !$0.isEmpty }).count == names.filter { !$0.isEmpty }.count, "apps to open it in: \(names)")
+        check(!FilmApps.all.contains { $0.id == "com.apple.iBooksX" } && !names.contains { $0.hasPrefix("Books") }, "no reader of books: \(names)")
+        l.setVideoApp("com.apple.QuickTimePlayerX"); let quick = m.menu(for: 0).items.first { $0.title == "Open in Another App" }?.submenu; check(quick?.items.first?.title == "QuickTime Player (default)" && quick?.items.filter { $0.title.hasPrefix("QuickTime Player") }.count == 1, "the chosen one is on top: \(quick?.items.map(\.title) ?? [])")
+        asked = nil; quick?.performActionForItem(at: 0); check(asked?.0 == wide.url && asked?.1.lastPathComponent == "QuickTime Player.app", "it opens there: \(String(describing: asked))"); l.setVideoApp("")
+        // A disk is ejected while a video on it plays, in its tile and in the viewer
+        let disk = out.appendingPathComponent("Disk"), image = out.appendingPathComponent("films.dmg"); try? fm.removeItem(at: disk); try? fm.removeItem(at: image); try! fm.createDirectory(at: disk.appendingPathComponent("DCIM/100TEST"), withIntermediateDirectories: true); defer { try? fm.removeItem(at: disk); try? fm.removeItem(at: image) }
+        try! fm.copyItem(at: wide.url, to: disk.appendingPathComponent("DCIM/100TEST/MVI_0001.MOV"))
+        func tool(_ a: [String]) async { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil"); p.arguments = a; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; try! p.run(); while p.isRunning { await wait(0.05) } }
+        await tool(["create", "-srcfolder", disk.path, "-volname", "FILMCARD", "-fs", "MS-DOS", "-ov", image.path]); m.followDevices(); await wait(0.5); let had = l.devices
+        for opened in [false, true] {
+            await tool(["attach", image.path, "-readonly"]); await until("the disk is noticed") { l.devices.count == had.count + 1 }
+            guard let d = l.devices.first(where: { !had.contains($0) }) else { break }
+            l.openCard(d.path, name: d.name); await until("its video is read") { l.card?.looking == false && l.count == 1 && l.picture(0)?.length ?? 0 > 0 }; await wait(0.5)
+            if opened { m.openPicture(0); await until("open") { v.active && !v.moving }; key(" "); await until("plays from the disk") { player.playing && player.time > 0.2 } } else { point(0); await until("plays in the tile") { c.hover.playing } }
+            m.state.eject(d.path); check(!player.opened && !c.hover.playing, "it stops first"); await until("ejected", 20) { !fm.fileExists(atPath: d.path) && l.devices == had }; await until("and told") { m.state.note.contains("can be safely removed") }
+        }
+        l.removeFolder(dir.path); await until("as before") { l.total == before && !l.scanning }; l.scope = "all"; l.setSort(Sorting(rawValue: was.sort) ?? .taken); l.setAscending(was.ascending); l.setGroup(Grouping(rawValue: was.group) ?? .none); l.setMode(TileLayout.Mode(rawValue: was.mode) ?? .tiles)
+    }
+    /// A made up card, with the real service and the real window. BAMBOO_VIDEO=<file> puts a video on it.
+    private func importing() async {
+        let fm = FileManager.default, card = out.appendingPathComponent("CARD"), dcim = card.appendingPathComponent("DCIM/100TEST"), to = out.appendingPathComponent("Imported")
+        try? fm.removeItem(at: card); try? fm.removeItem(at: to); try! fm.createDirectory(at: dcim, withIntermediateDirectories: true); try! fm.createDirectory(at: to, withIntermediateDirectories: true)
+        // The check of the data in the sandbox
+        var sample: [String: URL] = [:]
+        for i in 0..<l.count { let p = l.picture(i)!; if p.bytes > 60_000, sample[p.kind] == nil { sample[p.kind] = p.url } }
+        if let f = ProcessInfo.processInfo.environment["BAMBOO_VIDEO"] { sample["mov"] = URL(fileURLWithPath: f) }
+        for kind in ["jpg", "heic", "png", "mov"] {
+            guard let u = sample[kind] else { check(false, "no large sample of \(kind)"); continue }
+            let data = try! Data(contentsOf: u), bad = out.appendingPathComponent("bad." + kind), r = reader
+            var broken = data; broken.replaceSubrange(data.count / 2..<data.count / 2 + 12_000, with: Data(count: 12_000)); try! broken.write(to: bad)
+            let said = await Task.detached { (r.check(u.path, kind: kind), r.check(bad.path, kind: kind)) }.value
+            check(said == (.whole, .damaged), "\(kind) in the sandbox: \(said)"); try? fm.removeItem(at: bad)
+        }
+        // Different pictures: the library must not know them.
+        var n = 0; let films = sample["mov"] == nil ? 0 : 1
+        for i in 0..<l.count where n < 14 { let p = l.picture(i)!; guard p.kind == "jpg", p.readable, var d = try? Data(contentsOf: p.url) else { continue }; n += 1; d.append(UInt8(n)); try! d.write(to: dcim.appendingPathComponent(String(format: "IMG_%04d.JPG", n))) }
+        try! fm.copyItem(at: l.picture(0)!.url, to: dcim.appendingPathComponent("KNOWN.\(l.picture(0)!.url.pathExtension)"))
+        if let v = sample["mov"] { try! fm.copyItem(at: v, to: dcim.appendingPathComponent("MVI_0001.MOV")) }
+        let state = { (fm.enumerator(atPath: card.path)!.allObjects as! [String]).sorted().map { "\($0) \((try! fm.attributesOfItem(atPath: card.path + "/" + $0))[.modificationDate]!)" } }, before = state(), total = l.total
+        l.openCard(card.path, name: "EOS_DIGITAL"); await until("the card is read") { l.card?.looking == false }
+        await wait(1.5)
+        check(l.count == n + films + 1 && l.selection.count == n + films && l.card!.known.count == 1 && l.total == total, "\(l.count) on the card, \(l.selection.count) new"); await picture("import-card"); await shotIfAllowed("import-card")
+        check(m.menu(for: 0).items.map(\.title) == ["Open", "", "Export…", "Show in Finder", "Copy"], "nothing in the menu changes the card: \(m.menu(for: 0).items.map(\.title))")
+        m.gallery.takeKeys(); key("\u{7f}", 51); key("r"); l.clearSelection(); m.gallery.touch(0); await until("opened") { m.viewer.active && !m.viewer.moving }; key("\u{7f}", 51); key("e"); await wait(0.5); check(m.viewer.editor == nil, "no editor"); await shotIfAllowed("import-viewer"); key("\u{1b}", 53); await until("closed") { !m.viewer.active }
+        check(state() == before, "the card is as it was"); l.selectNew()
+        let old = UserDefaults.standard.string(forKey: "importFolder"); UserDefaults.standard.set(to.path, forKey: "importFolder"); defer { UserDefaults.standard.set(old, forKey: "importFolder") }
+        m.importChosen(); await until("the sheet") { m.window.attachedSheet != nil }; await wait(0.4); await sheet("import-sheet")
+        let d = ImportDialog(l)!; m.window.endSheet(m.window.attachedSheet!); d.folder = to.path; d.folders = .day
+        let two = out.appendingPathComponent("Second"); try? fm.removeItem(at: two); try! fm.createDirectory(at: two, withIntermediateDirectories: true); defer { for k in ["importSecond", "importNames", "importPattern"] { UserDefaults.standard.removeObject(forKey: k) } }
+        d.second = two.path; d.names = .date; d.album = -1; check(d.problem != nil, "an album needs a name"); d.newAlbum = "Trip"; d.names = .custom; d.pattern = "Tour"; d.add(.date); d.add(.number); check(d.pattern == "Tour_[Date]_[Photo Number]" && d.plan.pattern == "Tour_{date}_{number}" && ImportDialog.shown(d.plan.pattern) == d.pattern, "a name put together: \(d.pattern)"); d.show(over: m.window); await wait(0.6); await sheet("import-sheet-all"); d.names = .date; check(m.window.attachedSheet!.frame.height < 760, "it fits: \(m.window.attachedSheet!.frame.size)")
+        check(d.problem == nil && d.joins, "it can begin: \(d.problem ?? "")"); var got: Library.Report?; let show = l.onImported; l.onImported = { got = $0; show?($0) }; defer { l.onImported = show }; d.close(true)
+        check(l.importing != nil, "it runs"); await until("the summary", 60) { m.window.attachedSheet != nil && l.importing == nil }; await wait(0.4); await sheet("import-report")
+        if var r = got {
+            var t = ReportText(r); check(t.title == "Done" && t.lines.isEmpty && t.names.isEmpty && t.good, "all is well, and one word says so: \(t)")
+            r.others = ["wav": 2]; t = ReportText(r); check(t.title == "Done" && t.lines.count == 1 && t.lines[0].hasSuffix("WAV") && !t.good && !t.trouble, "what stays is told: \(t)")
+        } else { check(false, "a report") }
+        let files = (fm.enumerator(atPath: to.path)!.allObjects as! [String]).filter { ["jpg", "mov"].contains(($0 as NSString).pathExtension.lowercased()) }
+        check(files.count == n + (sample["mov"] == nil ? 0 : 1), "\(files.count) files: \(files.prefix(2))"); m.window.endSheet(m.window.attachedSheet!)
+        let there = (fm.enumerator(atPath: two.path)!.allObjects as! [String]).filter { ["jpg", "mov"].contains(($0 as NSString).pathExtension.lowercased()) }
+        check(there.count == files.count && Set(there) == Set(files) && there.allSatisfy { fm.contentsEqual(atPath: two.path + "/" + $0, andPath: to.path + "/" + $0) }, "the same in the second place: \(there.count)"); check(files.allSatisfy { ($0 as NSString).lastPathComponent.hasPrefix("20") }, "named by date")
+        await until("in the library") { l.total == total + n + films && !l.scanning }; check(l.albumTree.contains { $0.name == "Trip" && $0.count == n + films }, "in the new album"); check(state() == before && l.card!.fresh == 0 && l.selection.isEmpty, "all of the card is known now"); await picture("import-after"); await shotIfAllowed("import-after")
+        l.closeCard(card.path); check(l.scope == "all" && l.count == total + n + films, "and shown with the others: \(l.scope) \(l.count) of \(total + n), total \(l.total), search “\(l.search)”, filters \(l.limits.active)")
+        // A real disk, as a disk image. BAMBOO_CARD=<image with DCIM>
+        guard let image = ProcessInfo.processInfo.environment["BAMBOO_CARD"] else { return }
+        func tool(_ a: [String]) async { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil"); p.arguments = a; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; try! p.run(); while p.isRunning { await wait(0.05) } }
+        m.followDevices(); await wait(0.5); let had = l.devices
+        await tool(["attach", image, "-readonly"]); await until("the card is noticed") { l.devices.count == had.count + 1 }
+        guard let c = l.devices.first(where: { d in !had.contains(d) }) else { return }
+        l.openCard(c.path, name: c.name); await until("it is read") { l.card?.looking == false }; check(l.count > 0 && l.card!.fresh > 0, "\(l.count) pictures on it"); await shotIfAllowed("import-device")
+        m.state.eject(c.path); check(m.state.note.hasPrefix("Ejecting"), "it is told at once: \(m.state.note)"); m.state.eject(c.path); await until("it is ejected") { !fm.fileExists(atPath: c.path) && l.devices == had }; check(l.card == nil && l.scope == "all", "nothing of it is left"); await until("and told") { m.state.note.contains("can be safely removed") }
+        // Pulled out in the middle
+        await tool(["attach", image, "-readonly"]); await until("noticed again") { l.devices.count == had.count + 1 }
+        l.openCard(c.path, name: c.name); await until("read again") { l.card?.looking == false }
+        let away = out.appendingPathComponent("Pulled"); try? fm.removeItem(at: away); try! fm.createDirectory(at: away, withIntermediateDirectories: true)
+        let all = l.card!.files, count = l.total; var report: Library.Report?; let tell = l.onImported; l.onImported = { report = $0 }
+        l.startImport(Import(source: c.path, folder: away.path), all); await until("some are there") { (l.importing?.files ?? 99) >= 2 }
+        await tool(["detach", c.path, "-force"]); await until("the end", 30) { report != nil }; l.onImported = tell
+        if let o = report?.outcome {
+            check(o.ended == .gone && o.failed.isEmpty && o.done.count >= 2 && o.done.count + o.left == all.count && !report!.allSafe, "pulled out: \(o.ended), \(o.done.count) done, \(o.left) left, \(o.failed.count) failed")
+            let there = (fm.enumerator(atPath: away.path)!.allObjects as! [String]).filter { var d: ObjCBool = false; fm.fileExists(atPath: away.path + "/" + $0, isDirectory: &d); return !d.boolValue }
+            check(there.count == o.done.count && o.done.allSatisfy { Copies.sum($0.copy, $0.file.bytes, whole: true) { false } == $0.past.whole }, "only whole copies: \(there.count)"); let t = ReportText(report!); check(t.trouble && t.title == "The card was disconnected" && t.lines.count == 2, "and it is told: \(t)"); await until("they are in the library") { l.total == count + o.done.count && !l.scanning }
+            ReportSheet(report!).show(over: m.window); await wait(0.5); await sheet("import-report-gone"); if let s = m.window.attachedSheet { m.window.endSheet(s) }
+            // Pulled out while it is only looked at
+            await tool(["attach", image, "-readonly"]); await until("noticed once more") { l.devices.count == had.count + 1 }
+            l.openCard(c.path, name: c.name); await until("some of it is read") { l.card?.files.isEmpty == false }; m.state.note = ""
+            await tool(["detach", c.path, "-force"]); await until("it is told that the card is gone") { l.card == nil && l.scope == "all" && m.state.note == "The card was disconnected" }
+        }
+    }
+    private func shotIfAllowed(_ name: String) async { if CGPreflightScreenCaptureAccess() { m.window.alphaValue = 1; await shot(name, 0.3); m.window.alphaValue = 0 } }
+    private func sheet(_ name: String) async {
+        guard let v = m.window.attachedSheet?.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        // Without its window a sheet has no background, and light text would lie on nothing.
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r)
+        v.effectiveAppearance.performAsCurrentDrawingAppearance { NSColor.windowBackgroundColor.setFill(); v.bounds.fill() }
+        NSGraphicsContext.restoreGraphicsState()
+        v.cacheDisplay(in: v.bounds, to: r)
+        try? r.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent(name + ".png"))
+    }
     private func editing() async {
         let v = m.viewer, fm = FileManager.default, own = out.appendingPathComponent("edited"), before = l.total
         try? fm.removeItem(at: own); try! fm.createDirectory(at: own, withIntermediateDirectories: true)
@@ -601,6 +929,29 @@ final class WindowTest {
         e.begin(); for n in 1...20 { e.change { $0.look.contrast = Double(n) } }; e.end(); e.undo(); check(e.edits.look.contrast == 0, "one pull of a slider is one step")
         key("b", 11); await wait(0.3); check(e.before, "the original is seen"); await picture("edit-before"); key("b", 11); check(!e.before, "and the edited one")
         e.automatic(); await wait(0.5); check(e.edits.look != Edits.Look() && e.edits.look.warmth == 25, "Auto leaves the warmth: \(e.edits.look)"); e.undo()
+        // The new ones
+        await until("a histogram") { e.histogram.count == 1024 }
+        for k in ["editorCurve", "editorShades", "editorDetail"] { UserDefaults.standard.set(true, forKey: k) }
+        e.change { $0.look.clarity = 30; $0.look.vibrance = 40; $0.look.curves.all = [.init(x: 0, y: 0), .init(x: 0.3, y: 0.2), .init(x: 0.7, y: 0.82), .init(x: 1, y: 1)]; $0.look.shades = [Edits.Look.Shade](repeating: .init(), count: 8); $0.look.shades[5].lightness = -30 }
+        await wait(0.6)
+        do {    // the curve under a real mouse, in a window high enough to show it
+            let old = m.window.contentLayoutRect.size, points = e.edits.look.curves.all; m.window.setContentSize(CGSize(width: 1280, height: 1560)); await wait(0.8)
+            func scroller(_ v: NSView) -> NSScrollView? { v as? NSScrollView ?? v.subviews.lazy.compactMap(scroller).first }
+            if let s = scroller(v.editSide) { s.contentView.scroll(to: CGPoint(x: 0, y: 330)); s.reflectScrolledClipView(s.contentView) } else { check(false, "the panel scrolls") }
+            await wait(0.5); await picture("edit-panel")
+            if let s = scroller(v.editSide) { await wait(0.1); let f = CurveView.frame; check(f.minY > 0 && f.maxY < m.window.contentView!.bounds.height, "the curve is seen: \(f) \(s.documentVisibleRect)") }
+            if let s = scroller(v.editSide) { s.contentView.scroll(to: CGPoint(x: 0, y: 720)); s.reflectScrolledClipView(s.contentView); await wait(0.4); await picture("edit-panel-end"); s.contentView.scroll(to: CGPoint(x: 0, y: 330)); s.reflectScrolledClipView(s.contentView); await wait(0.3) }
+            let f = CurveView.frame, high = m.window.contentView!.bounds.height
+            func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: f.minX + x * f.width, y: high - f.minY - (1 - y) * f.height) }
+            func pull(_ a: CGPoint, _ b: CGPoint) async { mouse(.leftMouseDown, a); await wait(0.05); for k in 1...4 { mouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * Double(k) / 4, y: a.y + (b.y - a.y) * Double(k) / 4)); await wait(0.03) }; mouse(.leftMouseUp, b); await wait(0.1) }
+            await pull(at(0.5, Edits.Look.Curves.line(points)(0.5)), at(0.5, 0.75)); let p = e.edits.look.curves.all
+            check(p.count == 5 && abs(p[2].x - 0.5) < 0.03 && abs(p[2].y - 0.75) < 0.03, "a point is added to the line and pulled: \(p) in \(f)")
+            e.undo(); check(e.edits.look.curves.all == points, "in one step"); await pull(at(0.5, 0.05), at(0.5, 0.3)); check(e.edits.look.curves.all == points, "a click beside the line does nothing"); m.window.setContentSize(old); await wait(0.5)
+        }
+        await picture("edit-all"); let set = e.edits.look; e.automatic(); await wait(0.5); check(e.edits.look.curves == set.curves && e.edits.look.shades == set.shades && e.edits.look.clarity == 30 && e.edits.look.vibrance == 40, "Auto leaves the new ones"); e.undo(); e.undo()
+        e.picking = true; check(v.marks.hitTest(v.marks.superview!.convert(CGPoint(x: v.marks.picture.midX, y: v.marks.picture.midY), from: v.marks)) === v.marks, "the click goes to the picture"); key("\u{1b}", 53); check(!e.picking && v.editor != nil, "Esc ends the choice of grey only")
+        let was = e.edits.look; e.picking = true; let q = CGPoint(x: v.marks.picture.midX, y: v.marks.picture.midY); drag(q, q); check(!e.picking, "one click"); await wait(0.4); check(e.edits.look != was || m.state.note == "That place is too dark or too bright to tell", "the click sets warmth and tint, or says why not: \(e.edits.look.warmth) \(m.state.note)"); if e.edits.look != was { e.undo() }; check(e.edits.look == was, "one step back")
+        for k in ["editorCurve", "editorShades", "editorDetail"] { UserDefaults.standard.removeObject(forKey: k) }
 
         for own in [1.5, 1.49993, 0.75, 1, 1.7] { let s = EditorPanel.shapes(own).map(\.ratio); check(Set(s).count == 10 && s.allSatisfy { a in s.filter { EditorPanel.same(a, $0) }.count == 1 }, "each shape has its own value: \(own)") }
         e.mode = .crop; await wait(0.5); await picture("edit-crop")
@@ -610,7 +961,8 @@ final class WindowTest {
         drag(CGPoint(x: r.midX, y: r.midY), CGPoint(x: r.midX - r.width, y: r.midY)); check(e.edits.crop.x == 0, "it is moved, but not out: \(e.edits.crop)")
         e.straighten(8); await wait(0.2); check(Edits.filled(e.edits.crop, 8, e.edits.turned(e.size)), "straightened without empty corners"); await picture("edit-straighten")
         let kept = e.edits.crop; e.straighten(0); check(abs(e.edits.crop.w - kept.w) > 0 || kept == e.edits.crop, "the crop comes back"); e.straighten(4)
-        e.turn(clockwise: true); await wait(0.5); r = v.marks.picture; check(r.width < r.height, "turned in the editor: \(r)"); await picture("edit-turned"); e.turn(clockwise: false)
+        let once = await stretched(v) { e.turn(clockwise: true) } done: { v.showing.map { $0.width < $0.height } ?? false }; check(once.0 == 0 && once.1 == 1, "a turn in the editor is one change too: \(once)")
+        await wait(0.5); r = v.marks.picture; check(r.width < r.height, "turned in the editor: \(r)"); await picture("edit-turned"); e.turn(clockwise: false)
         key("\u{1b}", 53); check(e.mode == .light && v.editor != nil, "Esc leaves the crop first"); await wait(0.5); await picture("edit-cropped")
 
         e.mode = .cover; await wait(0.4); r = v.marks.picture
@@ -631,7 +983,9 @@ final class WindowTest {
         if at("wide.jpg") == 0 { key(right, 124) } else { key(left, 123) }; await until("the next one is edited") { v.editor?.ready == true && v.editor!.picture.name == "tall.jpg" }
         await until("and the last one is kept") { saved("wide.jpg")?.look.saturation == -100 }; check(v.editor!.edits.nothing, "the next one starts without edits"); await wait(0.4); await picture("edit-tall")
         v.editor!.revert(); v.endEditing(); await wait(0.4); check(saved("tall.jpg") == nil, "nothing changed, nothing written")
-        key("r", 15); await until("R turns") { now("tall.jpg").width > now("tall.jpg").height }; await wait(0.6); await picture("edit-rotated"); check(saved("tall.jpg") == nil, "by the mark in the file")
+        await until("the large picture is there") { v.sharp }
+        let still = await stretched(v) { key("r", 15) } done: { v.showing.map { $0.width > $0.height } ?? false }; check(still.0 == 0 && still.1 == 1, "a turn is one change, never the old picture in the new shape: \(still)")
+        check(now("tall.jpg").width > now("tall.jpg").height, "R turns"); await wait(0.6); await picture("edit-rotated"); check(saved("tall.jpg") == nil, "by the mark in the file")
         v.close(); await until("closed") { !v.active }; await wait(0.3); await picture("edit-tiles")
         let shown = m.thumbs.cached(now("wide.jpg"), 320) ?? m.thumbs.cached(now("wide.jpg"), 640); let small: Double = shown.map(ratio) ?? now("wide.jpg").aspect; check(abs(small - now("wide.jpg").aspect) < 0.03, "the small picture is edited too")
 
@@ -648,6 +1002,37 @@ final class WindowTest {
         await until("with a way back") { m.state.noteUndo }; await wait(0.2); await picture("edit-replaced"); m.undoTrash(); await until("the original is back") { now("wide.jpg").width == Int(size.width) }
         check(try! Data(contentsOf: own.appendingPathComponent("wide.jpg")) == data, "byte for byte")
         l.revert(at("wide.jpg")); await until("reverted") { now("wide.jpg").width == w0 && now("wide.jpg").height == h0 && saved("wide.jpg") == nil }
+        // Details
+        do {
+            check(!l.settings.map, "no map before it is asked for")
+            let a = l.createAlbum("In the details", parent: 0); l.addToAlbum(a, at("wide.jpg")); check(l.albums(of: now("wide.jpg").id).map(\.name).contains("In the details") && !l.albums(of: now("tall.jpg").id).map(\.name).contains("In the details"), "its albums")
+            // A picture with all of it
+            let d = CGImageDestinationCreateWithURL(own.appendingPathComponent("placed.jpg") as CFURL, "public.jpeg" as CFString, 1, nil)!, i = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(own.appendingPathComponent("tall.jpg") as CFURL, nil)!, 0, nil)!
+            CGImageDestinationAddImage(d, i, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifFNumber: 2.8, kCGImagePropertyExifExposureTime: 0.004, kCGImagePropertyExifISOSpeedRatings: [200], kCGImagePropertyExifFocalLength: 35, kCGImagePropertyExifLensModel: "Test 35mm", kCGImagePropertyExifFlash: 1] as [CFString: Any], kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 50.0875, kCGImagePropertyGPSLatitudeRef: "N", kCGImagePropertyGPSLongitude: 14.4213, kCGImagePropertyGPSLongitudeRef: "E"] as [CFString: Any]] as CFDictionary); CGImageDestinationFinalize(d)
+            l.rescan(); await until("one more") { at("placed.jpg") >= 0 && !l.scanning }; l.addToAlbum(a, at("placed.jpg"))
+            let f = Facts.read(now("placed.jpg"), with: reader); check(f.exposure == "f/2.8 · 1/250 s · ISO 200 · 35 mm" && f.lens == "Test 35mm" && f.flash && f.placeText == "50.0875° N, 14.4213° E", "read through the decoder: \(f)")
+            v.open(at("placed.jpg")); await until("open with a place") { v.active && !v.moving }; v.toggleDetails(); await wait(1.2); await picture("details"); await shotIfAllowed("details"); check(!l.settings.map, "looking at the details does not turn the map on")
+            for yes in [false, true] { MapConsent.ask(l, in: m.window); await until("the app asks first") { m.window.attachedSheet != nil }; check(!l.settings.map, "nothing before the answer"); await shotIfAllowed("map-question"); if let s = m.window.attachedSheet { m.window.endSheet(s, returnCode: yes ? .alertFirstButtonReturn : .alertSecondButtonReturn) }; await until("answered") { m.window.attachedSheet == nil }; await wait(0.2); check(l.settings.map == yes, "the answer counts: \(yes)") }
+            await wait(3); await shotIfAllowed("details-map")
+            // The large map: two at one spot, one in another town and one far away
+            let far = [("near 1.jpg", 50.08751, 14.42131), ("near 2.jpg", 50.08751, 14.42131), ("town.jpg", 50.0385, 15.7792), ("south.jpg", -33.86, 151.21)]
+            for (n, a, b) in far { let d = CGImageDestinationCreateWithURL(own.appendingPathComponent(n) as CFURL, "public.jpeg" as CFString, 1, nil)!; CGImageDestinationAddImage(d, i, [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: abs(a), kCGImagePropertyGPSLatitudeRef: a < 0 ? "S" : "N", kCGImagePropertyGPSLongitude: b, kCGImagePropertyGPSLongitudeRef: "E"] as [CFString: Any]] as CFDictionary); CGImageDestinationFinalize(d) }
+            l.rescan(); await until("the placed ones are in the library") { at("south.jpg") >= 0 && !l.scanning }
+            m.showMap(CLLocationCoordinate2D(latitude: 50.0875, longitude: 14.4213)); guard let big = m.map else { check(false, "the large map"); return }
+            await until("all places are read", 60) { l.placesToRead == 0 && l.placed.count >= 5 }; await wait(3)
+            check(big.frame == m.window.contentView!.bounds && m.window.firstResponder === big, "over the whole window"); check(big.groups.first?.ids.count == 3, "three at one spot are one: \(big.groups.map(\.ids.count))"); await shotIfAllowed("map-large")
+            key("\u{7f}", 51); await wait(0.2); check(l.index(of: now("placed.jpg").id) != nil && m.map != nil, "keys do not reach the picture below")
+            big.map.region = MKCoordinateRegion(center: .init(latitude: 50.06, longitude: 15.1), latitudinalMeters: 150_000, longitudinalMeters: 150_000); await wait(2); check(big.groups.map(\.ids.count) == [3, 1], "two towns: \(big.groups.map(\.ids.count))"); await shotIfAllowed("map-towns")
+            if let g = big.groups.first { big.pick(g, big.map); await wait(0.6); check(big.listed || big.map.region.span.latitudeDelta < 0.5, "a group is parted or listed"); await shotIfAllowed("map-group") }
+            big.map.region = MKCoordinateRegion(center: .init(latitude: 50.0385, longitude: 15.7792), latitudinalMeters: 5000, longitudinalMeters: 5000); await wait(1.5)
+            if let g = big.groups.first(where: { $0.ids == [now("town.jpg").id] }) { big.pick(g, nil); await wait(0.8); check(m.map == nil && v.active && v.model.picture?.name == "town.jpg", "one opens: \(v.model.picture?.name ?? "")") } else { check(false, "the single one") }
+            m.showMap(CLLocationCoordinate2D(latitude: 50, longitude: 14)); await wait(0.5); key("\u{1b}", 53); check(m.map == nil && v.active && v.model.details, "Esc closes only the map")
+            m.showMap(CLLocationCoordinate2D(latitude: 50, longitude: 14)); await wait(0.3); l.setMap(false); await until("switched off, it closes") { m.map == nil }
+            for (n, _, _) in far { try? fm.removeItem(at: own.appendingPathComponent(n)) }; l.rescan(); await until("they are gone") { at("south.jpg") < 0 && !l.scanning }
+            l.setMap(false); await wait(0.3); check(!l.settings.map, "and off again")
+            v.show("album:\(a)"); await until("closed into the album") { !v.active }; check(l.scope == "album:\(a)" && l.count == 2, "the album is shown: \(l.scope)")
+            l.deleteAlbum(a); l.scope = "folder:" + own.path; await wait(0.3); try? fm.removeItem(at: own.appendingPathComponent("placed.jpg")); l.rescan(); await until("and gone") { !l.scanning && at("placed.jpg") < 0 }
+        }
         l.setTheme("light"); await wait(0.3); v.open(at("wide.jpg")); await until("open") { v.active && !v.moving }; v.edit(); await until("ready") { v.editor?.ready == true }; await wait(0.6); await picture("edit-day")
         m.window.setContentSize(CGSize(width: 800, height: 520)); await wait(0.5); await picture("edit-small"); m.window.setContentSize(CGSize(width: 1280, height: 800)); v.close(); await until("closed") { !v.active }; check(v.editor == nil, "and the editor with it"); l.setTheme("system")
         l.scope = "all"; l.removeFolder(own.path); await wait(0.3); try? fm.removeItem(at: own)

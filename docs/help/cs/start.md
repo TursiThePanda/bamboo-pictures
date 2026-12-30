@@ -23,7 +23,11 @@ Nové obrázky v přidaných složkách se objeví samy. Síťové složky se č
 
 ## Co se zobrazí po spuštění
 
-Nastavení > Zobrazení > Po spuštění zobrazit: všechny obrázky, poslední místo, alba, obrázky s hvězdičkou nebo jedno album či složku.
+Nastavení > Zobrazení > Po spuštění zobrazit: všechny obrázky, naposledy otevřené, alba, obrázky s hvězdičkou nebo jedno album či složku.
+
+## Barva
+
+Na Macu se v Nastavení > Zobrazení > **Barva zvýraznění** mění barva ikon v panelu, výběru a ovládacích prvků. Na začátku je to barva motivu ze systému.
 
 ## Jazyk
 

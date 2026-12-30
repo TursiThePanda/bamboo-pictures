@@ -12,7 +12,7 @@ Album to lista obrazów. Pliki zostają w swoich folderach, więc jeden obraz mo
 
 Okładką jest najnowszy obraz. Aby wybrać inny, kliknij obraz w albumie prawym przyciskiem i wybierz **Użyj jako okładki albumu**.
 
-Przeciągnij obraz w inne miejsce, a album dostanie własną kolejność. Inne sortowanie jej nie kasuje: przywraca ją **Własna kolejność albumu**.
+Przeciągnij obraz w inne miejsce, a album dostanie własną kolejność. Inne sortowanie jej nie kasuje: przywraca ją **Własna kolejność**.
 
 ## Inteligentne albumy
 

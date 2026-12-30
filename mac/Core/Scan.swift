@@ -15,7 +15,8 @@ final class Scan: @unchecked Sendable {
 
     private let had: Set<String>     // folders that are not looked into
     private let again: Bool     // also tries the pictures that could not be read
-    init(roots: [String], known: [String: Known], again: Bool, had: Set<String> = [], reader: ImageReading) { self.had = had; self.again = again; self.roots = roots; self.known = known; self.reader = reader }
+    private let kinds: Set<String>
+    init(roots: [String], known: [String: Known], again: Bool, had: Set<String> = [], kinds: Set<String> = Metadata.suffixes, reader: ImageReading) { self.kinds = kinds; self.had = had; self.again = again; self.roots = roots; self.known = known; self.reader = reader }
 
     static let never: Set<String> = ["@eaDir", "#recycle", "$RECYCLE.BIN", "System Volume Information"]
 
@@ -25,24 +26,33 @@ final class Scan: @unchecked Sendable {
         return Picture(path: path, modified: time, created: birth > 0 ? birth : time, bytes: v.fileSize ?? 0)
     }
     /// The pictures of one folder, without its subfolders. Not read yet.
-    static func inside(_ folder: String) -> [Picture] {
+    static func inside(_ folder: String, _ kinds: Set<String> = Metadata.suffixes) -> [Picture] {
         let all = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder, isDirectory: true), includingPropertiesForKeys: Array(keys))) ?? []
         let edited = Set(all.map(\.lastPathComponent).filter { $0.hasSuffix(Edits.suffix) })
         return all.compactMap { u -> Picture? in
-            guard !u.lastPathComponent.hasPrefix("._"), Metadata.suffixes.contains(u.pathExtension.lowercased()), let v = try? u.resourceValues(forKeys: keys), v.isRegularFile == true else { return nil }
+            guard !u.lastPathComponent.hasPrefix("._"), kinds.contains(u.pathExtension.lowercased()), let v = try? u.resourceValues(forKeys: keys), v.isRegularFile == true else { return nil }
             var p = fresh((folder.hasSuffix("/") ? folder : folder + "/") + u.lastPathComponent, v)
             if edited.contains(u.lastPathComponent + Edits.suffix) { p.edited = Edits.stamp(p.path) }
             return p
         }
     }
 
-    /// `found` gets new and changed pictures in batches.
-    func run(found: @escaping @Sendable ([Picture]) -> Void) -> Result {
-        var result = Result(), batch: [Picture] = []
+    /// So many are read before they are shown: few at first, more where the disk is fast, so that something new comes about every second.
+    /// A video takes much longer than a picture, on a network disk above all.
+    static let least = 12, most = 200, films = 12, pause = 1.0
+    static func next(_ size: Int, took: Double) -> Int { took < 0.5 ? min(most, size * 2) : took > 1.5 ? max(least, size / 2) : size }
+
+    /// `found` gets new and changed pictures in batches; `begun` is told before the first of them is read.
+    func run(begun: @escaping @Sendable () -> Void = {}, found: @escaping @Sendable ([Picture]) -> Void) -> Result {
+        var result = Result(), batch: [Picture] = [], films = 0, first = true, sent = Date(), size = Self.least * 2
         func send() {
             guard !batch.isEmpty, !stop else { return }
             let part = batch
             batch = []
+            films = 0
+            if first { first = false; begun() }
+            let start = Date(), full = part.count >= size
+            defer { sent = Date(); if full || sent.timeIntervalSince(start) > 1.5 { size = Self.next(size, took: sent.timeIntervalSince(start)) } }
             let out = UnsafeMutableBufferPointer<Picture>.allocate(capacity: part.count)
             _ = out.initialize(from: part)
             nonisolated(unsafe) let slots = out
@@ -77,7 +87,7 @@ final class Scan: @unchecked Sendable {
                     }
                     continue
                 }
-                guard v.isRegularFile == true, Metadata.suffixes.contains(entry.pathExtension.lowercased()) else { continue }
+                guard v.isRegularFile == true, kinds.contains(entry.pathExtension.lowercased()) else { continue }
                 result.seen.insert(path)
                 var p = Self.fresh(path, v)
                 if edited.contains(name + Edits.suffix) { p.edited = Edits.stamp(path) }
@@ -86,7 +96,8 @@ final class Scan: @unchecked Sendable {
                     continue
                 }
                 batch.append(p)
-                if batch.count >= 200 { send() }
+                if p.video { films += 1 }
+                if batch.count >= size || films >= Self.films || Date().timeIntervalSince(sent) > Self.pause { send() }
             }
         }
         send()

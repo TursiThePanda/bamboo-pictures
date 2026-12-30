@@ -13,7 +13,7 @@
 
 ## Ein geöffnetes Bild
 
-- ← →: voriges und nächstes; auch die Leertaste führt zum nächsten
+- ← →: voriges und nächstes; auch die Leertaste führt zum nächsten; bei einem Video startet und pausiert sie (Mac)
 - + und −: vergrößern und verkleinern
 - 0: das ganze Bild
 - 1: Originalgröße
@@ -37,6 +37,7 @@
 ## Nur auf dem Mac
 
 - ⌘O: Ordner hinzufügen
+- ⇧⌘I: aus einem Ordner importieren
 - ⌘N: neues Album
 - ⌘E: bearbeiten
 - ⌘L und ⌘R: nach links und rechts drehen

@@ -61,7 +61,7 @@ ApplicationWindow {
         function onFileOpened(index) { settings.close(); sidebar.clearSearch(); viewer.show(index) }
         function onTrashed(count, canUndo) { note.show(count === 1 ? qsTr("Moved to Trash") : qsTr("%n pictures moved to Trash", "", count), canUndo) }
         function onDeleted(count) { note.show(count === 1 ? qsTr("Deleted") : qsTr("%n pictures deleted", "", count)) }
-        function onRestored(index, count) { if (viewer.active && index >= 0) viewer.show(index); note.show(count === 1 ? qsTr("Brought back from the Trash") : qsTr("%n pictures brought back from the Trash", "", count)) }
+        function onRestored(index, count) { if (viewer.active && index >= 0) viewer.show(index); note.show(count === 1 ? qsTr("Restored from the Trash") : qsTr("%n pictures restored from the Trash", "", count)) }
         function onFolderRelocated(path) { note.show(qsTr("Now in %1").arg(path)) }
         function onFolderRenamed(name) { note.show(qsTr("Renamed to %1").arg(name)) }
         function onFolderScanned(name, fresh, readable) { note.show(!readable ? qsTr("%1 cannot be read now").arg(name) : !fresh ? qsTr("No new pictures in %1").arg(name) : fresh === 1 ? qsTr("1 new picture in %1").arg(name) : qsTr("%n new pictures in %1", "", fresh).arg(name)) }

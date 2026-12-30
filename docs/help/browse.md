@@ -6,7 +6,7 @@ The four buttons under the search field switch between tiles, squares, a list an
 
 ## Order and groups
 
-The button with the arrows sorts by date taken, created or modified, by the date added to the library, by name, size, kind or dimensions. It can also group the pictures by hour, day, week, month, year or folder.
+The button with the arrows sorts by date taken, created or modified, by the date added to the library, by name, size, kind or dimensions. It can also group the pictures by hour, day, week, month, year or folder. By folder, on the Mac, each heading also shows the folders above it.
 
 **Include subfolders** decides whether a folder also shows what is in the folders inside it.
 

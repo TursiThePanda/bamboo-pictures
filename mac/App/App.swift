@@ -29,7 +29,7 @@ final class App: NSObject, NSApplicationDelegate {
         let reader = DecoderClient(), files = FileManager.default
         let caches = data?.appendingPathComponent("thumbnails") ?? files.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(Bundle.main.bundleIdentifier ?? "bamboo-pictures")
         library = Library(data: data ?? files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Bamboo Pictures"), reader: reader)
-        main = MainWindow(library: library, thumbs: Thumbs(folder: caches, reader: reader))
+        main = MainWindow(library: library, thumbs: Thumbs(folder: caches, reader: reader, room: Thumbs.allowed(library.settings.cache)))
         NSApp.mainMenu = menu()
         asked = args.filter { $0.hasPrefix("/") }.map { URL(fileURLWithPath: $0) } + asked
 #if TESTING
@@ -46,10 +46,20 @@ final class App: NSObject, NSApplicationDelegate {
         NSApp.activate()
         library.goToStart()
         open(asked)
+        main.followDevices()
         if data == nil { Updates.shared.start() }
     }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows v: Bool) -> Bool { if !v { main.window.makeKeyAndOrderFront(nil) }; return true }
-    func applicationWillTerminate(_ n: Notification) { library.stop() }
+    func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
+        guard library?.importing != nil else { return .terminateNow }
+        let a = NSAlert()
+        a.messageText = tr("An import is running")
+        a.informativeText = tr("What was copied so far stays. The rest is only on the card.")
+        a.addButton(withTitle: tr("Continue the Import"))
+        a.addButton(withTitle: tr("Quit"))
+        return a.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+    }
+    func applicationWillTerminate(_ n: Notification) { library.stop(); if let main { Removal.finish(library, main.thumbs) } }
     func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
     /// Pictures and folders opened from the Finder or dropped on the icon. At the start they come before the window.
     func application(_ a: NSApplication, open urls: [URL]) {
@@ -85,7 +95,7 @@ final class App: NSObject, NSApplicationDelegate {
         _ = top("Bamboo Pictures", [item(tr("About Bamboo Pictures"), #selector(NSApplication.orderFrontStandardAboutPanel(_:))), item(tr("Check for Updates…"), #selector(Updates.check(_:)), to: Updates.shared), line(), item(tr("Settings…"), #selector(MainWindow.openSettings(_:)), ",", to: w), line(),
                                     item(tr("Hide Bamboo Pictures"), #selector(NSApplication.hide(_:)), "h"), item(tr("Hide Others"), #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
                                     item(tr("Show All"), #selector(NSApplication.unhideAllApplications(_:))), line(), item(tr("Quit Bamboo Pictures"), #selector(NSApplication.terminate(_:)), "q")])
-        _ = top(tr("File"), [item(tr("Add Folder…"), #selector(MainWindow.addFolder(_:)), "o", to: w), item(tr("New Album"), #selector(MainWindow.newAlbum(_:)), "n", to: w), item(tr("Look for New Pictures"), #selector(MainWindow.rescan(_:)), "r", [.command, .shift], to: w), line(),
+        _ = top(tr("File"), [item(tr("Add Folder…"), #selector(MainWindow.addFolder(_:)), "o", to: w), item(tr("Import from Folder…"), #selector(MainWindow.importFrom(_:)), "i", [.command, .shift], to: w), item(tr("New Album"), #selector(MainWindow.newAlbum(_:)), "n", to: w), item(tr("Scan for New Pictures"), #selector(MainWindow.rescan(_:)), "r", [.command, .shift], to: w), line(),
                          item(tr("Move to Trash"), #selector(MainWindow.moveToTrash(_:)), "\u{8}", to: w), line(), item(tr("Close"), #selector(NSWindow.performClose(_:)), "w")])
         _ = top(tr("Edit"), [item(tr("Undo"), Selector(("undo:")), "z"), item(tr("Redo"), Selector(("redo:")), "Z"), line(), item(tr("Cut"), #selector(NSText.cut(_:)), "x"), item(tr("Copy"), #selector(NSText.copy(_:)), "c"),
                          item(tr("Paste"), #selector(NSText.paste(_:)), "v"), item(tr("Select All"), #selector(NSResponder.selectAll(_:)), "a"), line(), item(tr("Find"), #selector(MainWindow.find(_:)), "f", to: w)])

@@ -12,7 +12,7 @@ Un album è un elenco di immagini. I file restano nelle loro cartelle, quindi un
 
 La copertina è l’immagine più recente. Per sceglierne un’altra, fai clic destro su un’immagine dell’album e scegli **Usa come copertina**.
 
-Trascina un’immagine in un altro punto e l’album avrà un ordine proprio. Un altro ordinamento non lo cancella: **Ordine proprio di questo album** lo riporta.
+Trascina un’immagine in un altro punto e l’album avrà un ordine proprio. Un altro ordinamento non lo cancella: **Ordine personalizzato** lo riporta.
 
 ## Album smart
 

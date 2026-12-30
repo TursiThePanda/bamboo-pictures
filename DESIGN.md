@@ -34,6 +34,8 @@ of Bamboo Files, not a replacement for its picture viewer.
   systems (David, 2026-12-29; before that a picture in a bamboo frame, with a tile only on the Mac).
 - Colours and font follow the system: the KDE colour scheme, the Windows accent colour, the macOS appearance.
   The bamboo green stays only in the icon; the fixed greens and greys of the mock-up are not used.
+  Changed on the Mac by David on 2026-12-30: "Highlight colour" in Settings offers the colours of Bamboo Files, bamboo green among them. The accent
+  colour of the system is still the one at first.
 - Pointing at a picture shows its file name and path.
 - On the Mac the area behind the pictures is frosted glass.
 
@@ -86,7 +88,7 @@ backup, and on a real Immich connection. More editing filters would not set it a
   are compared by SHA-256 of the first 64 KB, then of the whole file. The app proposes the one to keep.
   Before a copy goes to the Trash both files are compared byte by byte, and two paths to one file do not
   count as copies. One of each group always stays and gets the star, albums and covers of the others.
-- C, later: similar pictures, map, faces. Faces and smart search come from Immich when
+- C, later: similar pictures, faces. Faces and smart search come from Immich when
   it is connected; no own recognition models in the first versions.
 
 ### Import
@@ -104,6 +106,42 @@ backup, and on a real Immich connection. More editing filters would not set it a
   copies are; cloud folders do not count as a verified copy (see Backup).
 - C: motion photos and HDR gain maps from the Pixel are copied byte for byte.
 - C, later: import over Wi-Fi without a cable.
+
+How it is made on the Mac (0.3, 2026-12-30), from cards, disks and folders. Android phones, conversion during import and "Free up phone"
+are not made yet:
+
+- A removable disk with a DCIM folder appears under Devices in the panel. Any other disk or folder is opened from the File menu. The card is not
+  added to the library and is never written to.
+- What is new is decided by the content: size, then the SHA-256 of the first 64 KB, then of the whole file. The table `imports` keeps the sums of the
+  originals, so a picture that was renamed, rotated or deleted later is still known.
+- A copy is written to a hidden file, read back past the cache and compared. Only then it gets its name, never over another file. The second copy is made
+  from the checked first one and read back too.
+- The content of each file is checked in the sandboxed service (`Decoder/FileCheck.swift`), because an equal copy of a damaged file is still damaged. ImageIO
+  opens cut and overwritten files as good ones, so it cannot be asked. Of most RAW kinds only that they open is known.
+- D (2026-12-30): an import that went well says only "Done". Talk of checked copies would suggest that something could have gone wrong.
+- D (2026-12-30): own file names put together from the original name, date, time, photo number and a counter.
+- Ejecting tries again for some seconds, because small pictures may still be read from a slow card.
+
+### Videos
+
+On the Mac since 0.3 (David, 2026-12-30).
+
+- D: videos stand among the pictures. Under the pointer one plays without sound on its tile; started in the viewer it plays with sound.
+- D: the controls are part of the bottom bar of the viewer, in one row at every width, set apart by a line.
+- D: a setting chooses the app that opens videos. Videos are not edited, and nothing is ever written to them.
+- D (2026-12-30): "Open in Another App" is a list of the apps that open the file, the default one on top and marked. Before, it opened the default one
+  and nobody could tell which that was.
+- D: Live Photos stay two items for now.
+- The sandboxed service reads the length, the date and one frame. Playing needs AVPlayer, which opens the file in the app.
+- The date is QuickTime CreationDate with its zone, else CreateDate as UTC, else the time of the file.
+
+### Kinds of files
+
+- The Mac also reads PSD, JPEG 2000, TGA, EXR, HDR and more RAW kinds through ImageIO (0.3). The new RAW kinds were not tried with real files.
+- SVG, ICO and ICNS are shown only with a switch in Settings, off at first. Turning it off hides them; stars and albums come back with them.
+- ImageIO does not read SVG, so NSImage draws it, only in the sandboxed service. Outside a sandbox an SVG can bring in other files of the disk; the window
+  test checks that it cannot here.
+- A PSD is never replaced by an edit, because its layers would be lost.
 
 ### Editing
 
@@ -124,11 +162,19 @@ backup, and on a real Immich connection. More editing filters would not set it a
 - Not planned: layers, generative editing.
 - An edited or converted picture loses its HDR gain map. The editor says so.
 
+- D (2026-12-30): vibrance, white balance by a click on grey, histogram, curves (all, red, green, blue), hue, saturation and
+  lightness of eight colours, black and white with those eight as its mixer, clarity, haze, noise, vignette.
+
 How it is made on the Mac (0.2, 2026-12-29):
 
 - Edits are in `<picture>.bamboo` beside the picture, JSON with a version. darktable does the same with `<name>.<ext>.xmp`.
   A file from a newer version is never written over. The index keeps the time of that file, so edits made on another
   computer appear with the next scan.
+- The settings that came later need version 2 of that file. An edit that uses none of them is still written as version 1, so an
+  older app refuses only what it would show wrongly.
+- Order of light and colour: noise, exposure with white balance and saturation, haze, clarity, curves, single colours (a cube
+  worked out in OKLCh), sharpness, vignette. The formulas are in `mac/Core/Edits.swift` and `mac/Core/LookMore.swift`, for the
+  Qt version to do the same. Sizes follow the uncut picture, so a small copy looks like the large one.
 - Order: covers, mirror, turns, straighten, crop, light and colour. All sizes are parts of the picture, 0 to 1.
 - The sandboxed service decodes and writes files; the app computes with Core Image in between. 16 bits per channel are
   kept for PNG, TIFF, HEIC and AVIF when the source has more than 8.
@@ -342,6 +388,35 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
   2026-12-28). They stay hidden while going to other pictures with the arrow keys. In the editor a
   click hides nothing.
 - Details slide in from the right as a side panel, 290 wide, and the picture moves beside it (David, 2026-12-28).
+- Details also show lens, exposure in one line, exposure correction and flash when there was one, an unusual colour profile, what
+  was edited, and the albums, which open with a click (David, 2026-12-30). They are read when the panel opens.
+- D (2026-12-30): a map of where a picture was taken, from Apple on the Mac and from OpenStreetMap on Windows and Linux. The
+  details show the coordinates. A click on them or on the button first asks, because the place then goes to Apple or to
+  OpenStreetMap. Nothing is loaded before the user agrees, and a switch in Settings turns the map off again. The Qt version
+  shows the attribution of OpenStreetMap and keeps to its tile usage policy.
+- D (2026-12-30): Settings > Storage shows how much the small pictures and the library take, says that they are only on this
+  Mac, deletes the small pictures, and removes the app with all it keeps. macOS tells an app nothing when it is dragged to the
+  Trash, so only this button can leave nothing behind. The library goes to the Trash instead of being deleted, because stars and
+  albums cannot be made again. The files with edits belong to the pictures and stay. One empty folder of the sandboxed decoder in
+  `~/Library/Containers` stays too, macOS protects it.
+- D (2026-12-30): the user chooses the most the thumbnail cache may take: 500 MB, 1, 2 (default), 5, 10 or 20 GB. Measured: 102 kB
+  for one of 640 px, so 1 GB holds about 10 000. Below 500 MB the pictures would be read again too often. Settings
+  recommends the smallest size that takes the whole library, and the choice stays with the user. The limit is also kept
+  while the app runs. The least recently used go first; one that nobody has seen yet counts as old as its picture.
+- D (2026-12-30): the texts use the names people know from other photo apps: Thumbnail cache, Noise Reduction, Colour Mixer,
+  Redact, Pixelate, Aspect Ratio, Custom Order, Location. Rejected: plain words made up here (Small pictures, Less Noise, Single
+  Colours, Cover a Part, Shape), because nobody could tell what they were. This holds for every language, not only English.
+- D (2026-12-30): with grouping by folder, the folders above stand behind the number of pictures, from the added folder down. A
+  folder named by a date does not say where it is from. What does not fit is cut from the left, so that the nearest one stays.
+- D (2026-12-30): small pictures are made ahead in the background, 640 px, the newest first and videos last, four at a
+  time. Files on a server are read whole: mapped, they came in small pieces and each one waited for the server (7 pictures per
+  second against 17, measured over SMB). The
+  work waits while anything on the screen is being read and in Low Power Mode, and stops at 80 % of the room the small pictures
+  may take. After they were deleted in Settings it starts again only with the next start of the app.
+- A picture that is turned keeps its place until the new one is ready, then both change in one step.
+- D (2026-12-30): the map can be enlarged over the whole window. It then shows all pictures of the library with a place as small
+  pictures, near ones as one with their count. The places are read from the files when this map is first opened, never
+  before, and kept in the table `places`. The small pictures stay in the app.
 - The pictures of the viewer lie beside each other on a reel (David, 2026-12-29: "more fluid, like going through pictures on
   a phone"). Two fingers on a touchpad pull it directly; on release it goes on or comes back, by speed or by half the way.
   Keys, buttons and the wheel move it by one in 0.35 s. Steps less than 0.15 s apart change without moving. Neighbours are
@@ -387,7 +462,9 @@ Mock-up, fourteen screens: https://claude.ai/artifact/Lqzo5gKDbBxGucgkwjdap7 (pr
   materials meant for this place (`underWindowBackground`, `sidebar`) are nearly solid. A thin dark or light veil lies on
   the glass, because without it the text of a dark window could not be read above a white one. The glass also stays when
   another window is in front. Settings > View has a slider for its transparency (David, 2026-12-28): 60 % is the usual
-  value, 0 is a solid window. It is off when Reduce Transparency is on in macOS.
+  value, 0 is a solid window. The veil has one colour at every value (2026-12-30): before, it also grew darker as it thinned,
+  so a dark window went from grey 54 to 24 and back to 29 above black. The glass itself takes the colour of what is behind the
+  window, that is how macOS draws it. It is off when Reduce Transparency is on in macOS.
 - On the full screen of the Mac the window is solid, dark or light as the interface, and an open picture lies on black with
   dark controls (David, 2026-12-28). Nothing is behind the window there, so glass showed only its own blue grey tint.
 - When the viewer closes, the other pictures are there the whole time (David, 2026-12-28); only the open one moves.
@@ -417,11 +494,11 @@ Every stage ends with a build David tries on all three systems.
    not work, the technology choice is reopened here.
 1. 0.1 Look and sort: folders, viewer, albums, grouping by date, favourites, search.
 2. 0.2 Albums: overview with covers, own order, stars for albums and folders, smart albums, the start screen.
-3. 0.3 Import: phone, card, folder, duplicates, verified copy.
+3. 0.3 Import: phone, card, folder, duplicates, verified copy. Card and folder are made on the Mac (2026-12-30), with videos and more kinds of files.
 4. 0.4 Immich and backup: Immich library with basic management, upload, folders, NAS, cloud folders.
 5. Edit: non-destructive edits, several pictures at once, export. Moved into 0.2 on the Mac (David, 2026-12-29); Windows and Linux follow.
 6. 0.5 AI: MCP server, reading and tagging first, then albums and actions with approval.
-7. Later: map, tags and ratings, slideshow (agreed); similar pictures, RAW development (proposals).
+7. Later: tags and ratings, slideshow (agreed); similar pictures, RAW development (proposals).
 
 Import and Immich come next because that is where existing apps leave a gap.
 
@@ -508,7 +585,7 @@ The Mac version (folder `mac/`, started 2026-12-28 after David said "start with 
 
 ## Publishing
 
-Not public yet. The first release is 0.2.0, for the Mac only (David, 2026-12-29: basic editing has to be in it, Windows and
+Public since 2026-12-29. The first release was 0.2.0, for the Mac only (David, 2026-12-29: basic editing has to be in it, Windows and
 Linux wait). The page red-panda.cz/bamboo-pictures/ uses the template of Bamboo Files (English and Czech). Lists where
 Bamboo Files is or was sent:
 
@@ -535,6 +612,12 @@ All of these but AlternativeTo are for the Mac only. Windows and Linux need list
 - Own closed library as in Apple Photos: ties pictures to the app.
 - Short date groups side by side in one row: would save room, David prefers them one under another.
 - Nested albums on Immich as one top album with all pictures: the division would be lost.
+- Adding a card to the library as a folder: it would stay there as missing after the card is taken out.
+- Name, size and date as the only test for "already imported": cameras start their numbers again, and files get renamed.
+- Importing by itself when a card is put in, and deleting from the card afterwards: nobody asked for the first, the second risks too much.
+- A second panel or a second row for the controls of a video: David wants one row (2026-12-30).
+- An own video decoder such as FFmpeg: large, and one more part that reads foreign files.
+- Drawings and icons shown from the start: folders with programs would put hundreds of icons among the photos.
 - Two-way sync of folders and backups: a deletion or a bug spreads to all copies. Only Immich is two-way.
 
 ## Open questions

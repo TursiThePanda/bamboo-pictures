@@ -12,7 +12,7 @@ Un album est une liste d’images. Les fichiers restent dans leurs dossiers : un
 
 L’image la plus récente sert de couverture. Pour en choisir une autre, faites un clic droit sur une image de l’album et choisissez **Utiliser comme couverture**.
 
-Faites glisser une image à une autre place pour donner à l’album son ordre propre. Un autre tri ne l’efface pas : **Ordre propre à cet album** le ramène.
+Faites glisser une image à une autre place pour donner à l’album son ordre propre. Un autre tri ne l’efface pas : **Ordre personnalisé** le ramène.
 
 ## Albums intelligents
 

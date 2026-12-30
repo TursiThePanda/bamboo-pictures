@@ -23,7 +23,11 @@ Nowe obrazy w dodanych folderach pojawiają się same. Foldery sieciowe są czyt
 
 ## Co widać po uruchomieniu
 
-Ustawienia > Widok > Po uruchomieniu pokaż: wszystkie obrazy, ostatnie miejsce, albumy, obrazy z gwiazdką albo jeden album lub folder.
+Ustawienia > Widok > Po uruchomieniu pokaż: wszystkie obrazy, ostatnio otwarte, albumy, obrazy z gwiazdką albo jeden album lub folder.
+
+## Kolor
+
+Na Macu Ustawienia > Widok > **Kolor wyróżnienia** zmienia kolor ikon w panelu, zaznaczenia i przycisków. Na początku jest to kolor akcentu systemu.
 
 ## Język
 

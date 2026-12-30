@@ -15,13 +15,16 @@ final class Tile {
 #if TESTING
     var drawn: Bool { art.contents != nil }
     var pillOnPicture: Bool { pill.map { !$0.isHidden && art.frame.contains($0.frame) } ?? false }
+    var markColour: CGColor? { ring.borderColor }
     var told: (path: String, room: Double, need: Double) { ((facts.count > 1 && !facts[1].isHidden ? facts[1].string as? String ?? "" : "").replacingOccurrences(of: "\u{200B}", with: ""), facts.count > 1 ? facts[1].frame.height : 0, facts.count > 1 ? max(Self.height(facts[1].string as? String ?? "", facts[1].frame.width), Self.height(facts[2].string as? String ?? "", facts[2].frame.width) - facts[2].frame.height + facts[1].frame.height) : 0) }
 #endif
     private let art = StillLayer(), ring = StillLayer(), row = StillLayer()
     private var caption: CALayer?, nameText: CATextLayer?, folderText: CATextLayer?, star: CALayer?, pill: CALayer?, pillText: CATextLayer?, pillBox: CALayer?, pillTick: CALayer?, circle: CALayer?, checkmark: CALayer?, unreadable: CATextLayer?
+    private var length: CALayer?, lengthText: CATextLayer?
+    private weak var film: CALayer?
     private var cells: [CATextLayer] = [], facts: [CATextLayer] = []
 
-    struct Look { var kind: Kind; var radius: Double; var marked: Bool; var hot: Bool; var cursor: Bool; var current: Bool; var ghost: Bool; var scale: Double; var moment = 0; var copy = Library.CopyState.none }
+    struct Look { var kind: Kind; var radius: Double; var marked: Bool; var hot: Bool; var cursor: Bool; var current: Bool; var ghost: Bool; var scale: Double; var moment = 0; var copy = Library.CopyState.none; var old = false }
 
     init() {
         art.masksToBounds = true
@@ -49,7 +52,9 @@ final class Tile {
         return l
     }
 
-    func clear() { index = -1; shownKey = ""; ticket?.cancel(); ticket = nil; art.contents = nil; isHidden = true }
+    /// The video that plays here lies over its still picture.
+    func hold(_ f: CALayer) { film = f; f.frame = art.frame; f.cornerRadius = art.cornerRadius; layer.insertSublayer(f, above: art) }
+    func clear() { film?.removeFromSuperlayer(); index = -1; shownKey = ""; ticket?.cancel(); ticket = nil; art.contents = nil; isHidden = true }
 
     func show(_ i: Int, _ p: Picture, frame f: CGRect, look: Look, thumbs: Thumbs) {
         index = i
@@ -58,10 +63,11 @@ final class Tile {
         let line = look.kind == .line, tile = look.kind == .tile
         art.frame = line ? Self.linePicture(bounds) : bounds
         art.cornerRadius = tile ? look.radius : 4
-        art.opacity = look.ghost ? 0 : look.kind == .strip && !look.current ? 0.72 : look.copy == .goes ? 0.6 : 1
+        art.opacity = look.ghost ? 0 : look.kind == .strip && !look.current ? 0.72 : look.copy == .goes ? 0.6 : look.old ? 0.35 : 1
+        if let film { film.frame = art.frame; film.cornerRadius = art.cornerRadius }
         row.frame = bounds
         row.isHidden = !line
-        row.backgroundColor = look.marked ? NSColor.controlAccentColor.withAlphaComponent(0.35).cgColor : look.hot ? NSColor.labelColor.withAlphaComponent(0.08).cgColor : nil
+        row.backgroundColor = look.marked ? Highlight.color.withAlphaComponent(0.35).cgColor : look.hot ? NSColor.labelColor.withAlphaComponent(0.08).cgColor : nil
 
         // The tile is filled, so the picture has to be large enough on its shorter side too.
         let side = max(art.bounds.width, art.bounds.height * p.aspect, art.bounds.height, art.bounds.width / p.aspect) * look.scale
@@ -73,7 +79,7 @@ final class Tile {
         ring.frame = look.kind == .strip ? bounds.insetBy(dx: -3, dy: -3) : bounds
         ring.cornerRadius = look.kind == .strip ? 6 : art.cornerRadius
         ring.borderWidth = look.cursor && !look.marked ? 2 : 3
-        ring.borderColor = look.marked || look.kind == .strip ? NSColor.controlAccentColor.cgColor : NSColor.keyboardFocusIndicatorColor.cgColor
+        ring.borderColor = look.marked || look.kind == .strip ? Highlight.color.cgColor : Highlight.color.withAlphaComponent(0.6).cgColor
 
         let bad = tile && (failed || !p.readable) && !look.ghost
         if bad && unreadable == nil { unreadable = Self.text(12, .regular, .end); unreadable!.alignmentMode = .center; layer.addSublayer(unreadable!) }
@@ -101,10 +107,30 @@ final class Tile {
             let h = min(52, bounds.height)
             c.frame = CGRect(x: 0, y: bounds.height - h, width: bounds.width, height: h)
             c.cornerRadius = art.cornerRadius
-            n.string = p.name; d.string = p.shownFolder
+            n.string = p.name; d.string = look.old ? tr("Already imported") : p.shownFolder
             n.contentsScale = look.scale; d.contentsScale = look.scale
             n.frame = CGRect(x: 10, y: 8, width: bounds.width - 20, height: 17)
             d.frame = CGRect(x: 10, y: 27, width: bounds.width - 20, height: 16)
+        }
+
+        let timed = p.length > 0 && !look.ghost && art.frame.width > 40
+        if timed && length == nil {
+            let l = StillLayer(), t = Self.text(11, .semibold, .end)
+            l.backgroundColor = CGColor(gray: 0.05, alpha: 0.65)
+            l.cornerRadius = 4
+            t.alignmentMode = .center
+            t.foregroundColor = .white
+            l.addSublayer(t)
+            layer.addSublayer(l)
+            length = l; lengthText = t
+        }
+        length?.isHidden = !timed
+        if timed, let l = length, let t = lengthText {
+            let small = !tile, text = p.lengthText, font = NSFont.monospacedDigitSystemFont(ofSize: small ? 9 : 11, weight: .semibold), h = small ? 13.0 : 17.0
+            let w = ceil((text as NSString).size(withAttributes: [.font: font]).width) + (small ? 6 : 10), e = small ? 2.0 : 7.0
+            t.font = font; t.fontSize = font.pointSize; t.string = text; t.contentsScale = look.scale
+            t.frame = CGRect(x: 0, y: small ? 1 : 1.5, width: w, height: h - 2)
+            l.frame = CGRect(x: art.frame.maxX - w - e, y: art.frame.maxY - h - e - (talks ? min(52, bounds.height) : 0), width: w, height: h)
         }
 
         let stays = look.copy != .none && line && !look.ghost, on = look.copy == .stays
@@ -124,7 +150,7 @@ final class Tile {
             t.string = text
             t.contentsScale = look.scale
             t.frame = CGRect(x: 26, y: 4, width: w - 34, height: 16)
-            l.backgroundColor = on ? NSColor.controlAccentColor.cgColor : CGColor(gray: 0.05, alpha: 0.65)
+            l.backgroundColor = on ? Highlight.color.cgColor : CGColor(gray: 0.05, alpha: 0.65)
             l.borderWidth = on ? 0 : 1
             if pillBox == nil {
                 let b = StillLayer(), k = Self.symbol("checkmark", 9, .white, look.scale)
@@ -159,7 +185,7 @@ final class Tile {
         circle?.isHidden = !choice
         if choice, let c = circle, let k = checkmark {
             c.frame = circleFrame(line)
-            c.backgroundColor = look.marked ? NSColor.controlAccentColor.cgColor : CGColor(gray: 0.05, alpha: 0.5)
+            c.backgroundColor = look.marked ? Highlight.color.cgColor : CGColor(gray: 0.05, alpha: 0.5)
             c.borderWidth = look.marked ? 0 : 1.5
             k.position = CGPoint(x: 12, y: 12)
             k.isHidden = !look.marked

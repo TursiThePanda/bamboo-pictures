@@ -5,9 +5,21 @@ La modification existe pour l’instant dans la version Mac seulement. Ouvrez un
 - **Auto** propose la lumière et la couleur. Les curseurs changent chaque valeur, un double clic sur un nom la rétablit.
 - **Préréglages** garde vos propres réglages de lumière et de couleur. On peut aussi les copier et les coller sur d’autres images, ici ou par un clic droit.
 - **Recadrer et redresser** : faites glisser les coins, les côtés ou tout le cadre. « Format » garde les proportions.
-- **Masquer une partie** cache un visage, une plaque ou un texte sous du noir ou de gros pixels. Pour un texte, le noir est plus sûr. L’original à côté montre toujours tout, donnez donc une image exportée.
+- **Caviarder** cache un visage, une plaque ou un texte sous du noir ou de gros pixels. Pour un texte, le noir est plus sûr. L’original à côté montre toujours tout, donnez donc une image exportée.
 - **Avant** montre un instant l’original. **Rétablir** annule toutes les modifications.
 - Ctrl+Z revient d’un pas. Échap ou **Terminé** enregistre et ferme, tout comme le passage à l’image suivante.
+
+## Couleurs et détails dans l’éditeur
+
+La courbe tout en haut, l’histogramme, montre combien l’image a de parties sombres et de parties claires.
+
+- **Balance des blancs à la pipette** : cliquez sur un endroit qui devrait être gris ou blanc. La chaleur et la teinte se règlent pour qu’il le soit.
+- **Vibrance** renforce les couleurs pâles plus que les vives et ménage la peau.
+- **Courbe** : un clic sur la ligne ajoute un point, que vous pouvez faire glisser. Un double clic l’enlève. Il y a une courbe pour tout, et une pour le rouge, le vert et le bleu.
+- **Mélangeur de couleurs** : choisissez l’une des huit couleurs et changez sa nuance, sa saturation et sa luminosité. Avec **Noir et blanc**, les mêmes couleurs décident de la clarté de chacune.
+- **Détails et effets** contient la netteté, la clarté, le voile, le bruit et le vignettage.
+
+Une version plus ancienne de l’app ne peut pas montrer les images ainsi modifiées et le dit.
 
 ## Pivoter
 

@@ -8,20 +8,22 @@ final class EditorModel: ObservableObject {
     enum Mode { case light, crop, cover }
     let picture: Picture, saved: Edits
     @Published private(set) var edits: Edits
-    @Published var mode = Mode.light { didSet { if mode != oldValue { before = false; chosen = nil; draw(); onShape?(true) } } }
-    @Published var before = false { didSet { if before != oldValue { draw(); onShape?(false) } } }
+    @Published var mode = Mode.light { didSet { if mode != oldValue { picking = false; before = false; chosen = nil; laid = nil; draw(); onShape?(true) } } }
+    @Published var before = false { didSet { if before != oldValue { redraw(from: shape(before: oldValue)) } } }
     @Published private(set) var ready = false
     @Published private(set) var hdr = false     // the file has a part for bright screens, which edits do not have
     @Published var pixels = false               // how the next cover looks
     @Published var picked: Int?                 // a cover
     @Published var ratio = 0.0                  // of a crop, width to height; 0 = free
+    @Published var picking = false { didSet { if picking != oldValue { onShape?(false) } } }        // the next click says what is grey
+    @Published private(set) var histogram: [Int] = []       // see Drawing.histogram
     private(set) var size: CGSize               // of the original as it stands upright
     private var undone: [Edits] = [], done: [Edits] = [], start: Edits?
     private var chosen: Part?                   // the crop before it was straightened, so that turning the dial back gives it back
     private var source: CGImage?
     private let queue = DispatchQueue(label: "editor", qos: .userInteractive), turn = Turn()
     private final class Turn: @unchecked Sendable { private let l = NSLock(); private var n = 0; func next() -> Int { l.withLock { n += 1; return n } }; var now: Int { l.withLock { n } } }
-    var onImage: ((CGImage) -> Void)?, onShape: ((_ moves: Bool) -> Void)?, onProblem: ((String) -> Void)?
+    var onImage: ((CGImage) -> Void)?, onShape: ((_ moves: Bool) -> Void)?, onProblem: ((String) -> Void)?, onSay: ((String) -> Void)?
 
     init(_ p: Picture, _ e: Edits, reader: ImageReading, pixels: Int) {
         picture = p; saved = e; edits = e
@@ -45,14 +47,34 @@ final class EditorModel: ObservableObject {
 
     var changed: Bool { edits != saved }
     /// The size of what is shown now.
-    var shown: CGSize { before ? size : mode == .crop ? edits.turned(size) : edits.result(size) }
+    var shown: CGSize { laid ?? shape(before: before) }
+    private func shape(before: Bool) -> CGSize { before ? size : mode == .crop ? edits.turned(size) : edits.result(size) }
+    /// The size of the picture that is still on the screen, while one of another shape is being drawn. The two change
+    /// together, or the old picture would be pressed into the new shape for a moment.
+    private var laid: CGSize?
+    private func redraw(from old: CGSize) {
+        if laid == nil, source != nil, shape(before: before) != old { laid = old }
+        draw()
+        if laid == nil { onShape?(false) }
+    }
 
     private func draw() {
         guard let source else { return }
-        let n = turn.next(), e = before ? Edits() : edits, whole = mode == .crop && !before, turn = turn
+        let n = turn.next(), e = before ? Edits() : edits, whole = mode == .crop && !before, turn = turn, form = shape(before: before)
         queue.async { [weak self] in
-            guard turn.now == n, let i = Drawing.image(source, e, whole: whole) else { return }     // only the newest wish
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.onImage?(i) } }
+            guard turn.now == n else { return }     // only the newest wish
+            let i = Drawing.image(source, e, whole: whole)
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                guard let self else { return }
+                let waits = self.laid != nil
+                if waits, self.shape(before: self.before) != form { return }      // a newer one of another shape is coming
+                self.laid = nil
+                if let i { self.onImage?(i) }
+                if waits { self.onShape?(false) }
+            } }
+            guard let i else { return }
+            let h = Drawing.histogram(i)
+            DispatchQueue.main.async { MainActor.assumeIsolated { if turn.now == n { self?.histogram = h } } }
         }
     }
 
@@ -63,19 +85,18 @@ final class EditorModel: ObservableObject {
     func end() { if let s = start, s != edits { undone.append(s); done = [] }; start = nil }
     func change(_ work: (inout Edits) -> Void) {
         guard ready else { return }
-        let old = edits
+        let old = edits, size = shape(before: before)
         work(&edits)
         guard edits != old else { return }
-        if before { before = false }
         if start == nil { undone.append(old); done = [] }
-        draw()
-        onShape?(false)
+        if before { before = false }
+        redraw(from: size)
     }
     var canUndo: Bool { !undone.isEmpty }
     var canRedo: Bool { !done.isEmpty }
     func undo() { guard let e = undone.popLast() else { return }; done.append(edits); put(e) }
     func redo() { guard let e = done.popLast() else { return }; undone.append(edits); put(e) }
-    private func put(_ e: Edits) { edits = e; chosen = nil; picked = nil; draw(); onShape?(false) }
+    private func put(_ e: Edits) { let old = shape(before: before); edits = e; chosen = nil; picked = nil; redraw(from: old) }
 
     func turn(clockwise: Bool) { chosen = nil; if ratio != 0 { ratio = 1 / ratio }; change { $0.turn(clockwise: clockwise) } }
     func mirror() { chosen = nil; change { $0.mirror() } }
@@ -101,7 +122,20 @@ final class EditorModel: ObservableObject {
         queue.async { [weak self] in
             let l = Edits.Look.proposed(Drawing.spread(source, e))
             DispatchQueue.main.async { MainActor.assumeIsolated {
-                self?.change { let old = $0.look; $0.look = l; $0.look.warmth = old.warmth; $0.look.tint = old.tint; $0.look.sharpness = old.sharpness }
+                self?.change { $0.look.exposure = l.exposure; $0.look.highlights = l.highlights; $0.look.shadows = l.shadows; $0.look.contrast = l.contrast; $0.look.saturation = l.saturation }
+            } }
+        }
+    }
+    /// A place that should be grey, 0 to 1 of what is shown.
+    func grey(at p: CGPoint) {
+        guard let source else { return }
+        picking = false
+        let e = edits
+        queue.async { [weak self] in
+            let c = Drawing.colour(source, e, at: p), b = Edits.Look.balance(c.0, c.1, c.2)
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                guard let b else { self?.onSay?(tr("That place is too dark or too bright to tell")); return }
+                self?.change { $0.look.warmth = b.warmth; $0.look.tint = b.tint }
             } }
         }
     }
@@ -134,7 +168,7 @@ final class EditorFrame: NSView {
     private func onScreen(_ c: Part) -> CGRect { CGRect(x: picture.minX + c.x * picture.width, y: picture.minY + c.y * picture.height, width: c.w * picture.width, height: c.h * picture.height) }
     private func part(_ p: CGPoint) -> CGPoint { CGPoint(x: min(1, max(0, (p.x - picture.minX) / picture.width)), y: min(1, max(0, (p.y - picture.minY) / picture.height))) }
 
-    override func hitTest(_ point: NSPoint) -> NSView? { editor?.mode == .light || isHidden ? nil : super.hitTest(point) }
+    override func hitTest(_ point: NSPoint) -> NSView? { editor?.mode == .light && editor?.picking != true || isHidden ? nil : super.hitTest(point) }
 
     override func draw(_ dirty: NSRect) {
         guard let e = editor, !e.before, let c = NSGraphicsContext.current?.cgContext else { return }
@@ -161,7 +195,7 @@ final class EditorFrame: NSView {
             for (n, k) in e.covered.enumerated() {
                 let r = onScreen(Part(x: k.minX, y: k.minY, w: k.width, h: k.height)).intersection(picture)
                 guard !r.isNull else { continue }
-                c.setStrokeColor(n == e.picked ? NSColor.controlAccentColor.cgColor : CGColor(gray: 1, alpha: 0.7))
+                c.setStrokeColor(n == e.picked ? Highlight.color.cgColor : CGColor(gray: 1, alpha: 0.7))
                 c.setLineWidth(n == e.picked ? 3 : 1.5); c.stroke(r)
             }
             if let d = drawn { c.setFillColor(CGColor(gray: 0, alpha: 0.5)); c.fill(d); c.setStrokeColor(.white); c.setLineWidth(1.5); c.stroke(d) }
@@ -178,6 +212,7 @@ final class EditorFrame: NSView {
     }
     override func resetCursorRects() {
         guard let e = editor else { return }
+        if e.picking { addCursorRect(picture, cursor: .crosshair); return }
         if e.mode == .cover { addCursorRect(picture, cursor: .crosshair) }
         guard e.mode == .crop else { return }
         let r = onScreen(e.edits.crop), n = 12.0
@@ -192,6 +227,7 @@ final class EditorFrame: NSView {
         window?.makeFirstResponder(superview)
         guard let m = editor, m.ready else { return }
         from = convert(e.locationInWindow, from: nil)
+        if m.picking { if picture.contains(from) { m.grey(at: part(from)) } else { m.picking = false }; return }
         was = m.edits.crop
         grip = grip(at: from)
         if m.mode == .crop, grip != nil { m.begin() }
@@ -256,6 +292,11 @@ struct EditorPanel: View {
     let done: () -> Void, export: () -> Void
     @State private var naming = false
     @State private var name = ""
+    @AppStorage("editorCurve") private var curveOpen = false
+    @AppStorage("editorShades") private var shadesOpen = false
+    @AppStorage("editorDetail") private var detailOpen = true
+    @State private var channel = CurveChannel.all
+    @State private var shade = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -268,7 +309,7 @@ struct EditorPanel: View {
                 tool("rotate.left", tr("Rotate Left")) { model.turn(clockwise: false) }
                 tool("rotate.right", tr("Rotate Right")) { model.turn(clockwise: true) }
                 tool("arrow.left.and.right.righttriangle.left.righttriangle.right", tr("Flip")) { model.mirror() }
-                tool("rectangle.dashed", tr("Cover a Part"), on: model.mode == .cover) { model.mode = model.mode == .cover ? .light : .cover }
+                tool("rectangle.dashed", tr("Redact"), on: model.mode == .cover) { model.mode = model.mode == .cover ? .light : .cover }
             }
             ScrollView {
                 Group {
@@ -281,14 +322,14 @@ struct EditorPanel: View {
                 .padding(.trailing, 8)
             }
             .scrollBounceBehavior(.basedOnSize).padding(.trailing, -8)
-            if model.hdr { note(tr("This picture has an HDR part for bright screens. The edited picture is shown and exported without it.")) }
+            if model.hdr { note(tr("This picture contains HDR. The edited picture is shown and exported without it.")) }
             HStack(spacing: 6) {
                 wide(tr("Before"), on: model.before) { model.before.toggle() }.disabled(model.edits.nothing)
                 wide(tr("Revert")) { model.revert() }.disabled(model.edits.nothing)
             }
             HStack(spacing: 6) {
                 wide(tr("Export…"), action: export)
-                Button(action: done) { Text(tr("Done")).font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large)
+                Button(action: done) { Text(tr("Done")).font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large).highlighted()
             }
         }
         .padding(.horizontal, 18).padding(.vertical, 16)
@@ -304,11 +345,11 @@ struct EditorPanel: View {
     private func note(_ t: String) -> some View { Text(t).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
     private func tool(_ symbol: String, _ help: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 15, weight: .medium)).frame(maxWidth: .infinity).frame(height: 32)
-            .background(RoundedRectangle(cornerRadius: 8).fill(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(0.1)))).foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)).contentShape(Rectangle()) }
+            .background(RoundedRectangle(cornerRadius: 8).fill(on ? AnyShapeStyle(Color(nsColor: Highlight.color)) : AnyShapeStyle(.primary.opacity(0.1)))).foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)).contentShape(Rectangle()) }
             .buttonStyle(.plain).help(help).accessibilityLabel(help)
     }
-    private func wide(_ t: String, on: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(t).font(.system(size: 13, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large).tint(on ? .accentColor : nil)
+    private func wide(_ t: String, symbol: String? = nil, on: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) { HStack(spacing: 6) { if let symbol { Image(systemName: symbol) }; Text(t).lineLimit(1) }.font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large).tint(on ? Color(nsColor: Highlight.color) : nil)
     }
 
     private var light: some View {
@@ -326,18 +367,88 @@ struct EditorPanel: View {
                 }
                 .menuStyle(.button).buttonStyle(.bordered).controlSize(.large).buttonSizing(.flexible).font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity)
             }
+            if !model.histogram.isEmpty { HistogramView(counts: model.histogram).frame(height: 64).padding(.top, 2) }
             head(tr("Lighting"))
             slider(tr("Exposure"), \.exposure, -3...3, 0.05)
             slider(tr("Highlights"), \.highlights)
             slider(tr("Shadows"), \.shadows)
             slider(tr("Contrast"), \.contrast)
             head(tr("Colour"))
-            slider(tr("Warmth"), \.warmth)
-            slider(tr("Tint"), \.tint)
+            wide(model.picking ? tr("Click a neutral grey area") : tr("Pick White Balance"), symbol: "eyedropper", on: model.picking) { model.picking.toggle() }.help(tr("Click on something that should be grey or white. Warmth and tint follow it."))
+            slider(tr("Warmth"), \.warmth, balance(model.edits.look.warmth))
+            slider(tr("Tint"), \.tint, balance(model.edits.look.tint))
             slider(tr("Saturation"), \.saturation)
-            slider(tr("Sharpness"), \.sharpness, 0...100)
+            slider(tr("Vibrance"), \.vibrance)
+            fold(tr("Curve"), $curveOpen, used: model.edits.look.curves != .init()) { curve }
+            fold(tr("Colour Mixer"), $shadesOpen, used: model.edits.look.mono || !model.edits.look.shades.isEmpty) { shades }
+            fold(tr("Detail and Effects"), $detailOpen, used: [\Edits.Look.sharpness, \.clarity, \.dehaze, \.noise, \.vignette].contains { model.edits.look[keyPath: $0] != 0 }) {
+                slider(tr("Sharpness"), \.sharpness, 0...100)
+                slider(tr("Clarity"), \.clarity)
+                slider(tr("Dehaze"), \.dehaze)
+                slider(tr("Noise Reduction"), \.noise, 0...100)
+                slider(tr("Vignette"), \.vignette)
+            }
         }
     }
+    /// The slider gets longer when a click on grey went further than it.
+    private func balance(_ v: Double) -> ClosedRange<Double> { abs(v) > 100 ? -200...200 : -100...100 }
+    /// A part that can be closed. The dot tells that something in it is set.
+    private func fold<C: View>(_ t: String, _ open: Binding<Bool>, used: Bool, @ViewBuilder _ inside: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Button { open.wrappedValue.toggle() } label: {
+                HStack(spacing: 6) {
+                    Text(t).font(.system(size: 13, weight: .semibold))
+                    if used { Circle().fill(Color(nsColor: Highlight.color)).frame(width: 6, height: 6) }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).rotationEffect(.degrees(open.wrappedValue ? 90 : 0))
+                }
+                .frame(height: 24).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityValue(open.wrappedValue ? tr("Expanded") : tr("Collapsed"))
+            if open.wrappedValue { inside() }
+        }
+        .padding(.top, 2)
+    }
+    private var curve: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("", selection: $channel) { ForEach(CurveChannel.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden().buttonSizing(.flexible).highlighted()
+            CurveView(model: model, channel: channel).aspectRatio(1.25, contentMode: .fit)
+            note(tr("Click on the line to add a point. A double click takes it away."))
+            wide(tr("Reset Curve")) { model.change { $0.look.curves[keyPath: channel.key] = [] } }.disabled(model.edits.look.curves[keyPath: channel.key].isEmpty)
+        }
+    }
+    private var shades: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Toggle(isOn: Binding(get: { model.edits.look.mono }, set: { v in model.change { $0.look.mono = v } })) { Text(tr("Black and White")).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading) }.toggleStyle(.switch).controlSize(.mini).highlighted()
+            HStack(spacing: 0) {
+                ForEach(0..<8, id: \.self) { i in
+                    Button { shade = i } label: {
+                        Circle().fill(Self.colour(i)).frame(width: 20, height: 20)
+                            .overlay(Circle().strokeBorder(.primary.opacity(0.25), lineWidth: 1))
+                            .padding(3).overlay(Circle().strokeBorder(.primary, lineWidth: i == shade ? 2 : 0))
+                            .overlay(alignment: .bottom) { if model.edits.look.shades.indices.contains(i) && model.edits.look.shades[i] != .init() { Circle().fill(.primary).frame(width: 4, height: 4).offset(y: 6) } }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).frame(maxWidth: .infinity).help(Self.names[i]).accessibilityLabel(Self.names[i]).accessibilityAddTraits(i == shade ? .isSelected : [])
+                }
+            }
+            .padding(.bottom, 5)
+            if !model.edits.look.mono { shadeDial(tr("Hue"), \.hue); shadeDial(tr("Saturation"), \.saturation) }
+            shadeDial(tr("Lightness"), \.lightness)
+        }
+    }
+    private func shadeDial(_ title: String, _ key: WritableKeyPath<Edits.Look.Shade, Double>) -> some View {
+        let s = model.edits.look.shades, v = s.indices.contains(shade) ? s[shade][keyPath: key] : 0, i = shade
+        return Dial(title: title, value: v, text: v == 0 ? "0" : String(format: "%+.0f", v), range: -100...100, step: 1, begin: model.begin, end: model.end) { n in
+            model.change {
+                var all = $0.look.shades.count == 8 ? $0.look.shades : [Edits.Look.Shade](repeating: .init(), count: 8)
+                all[i][keyPath: key] = n
+                $0.look.shades = all.allSatisfy { $0 == .init() } ? [] : all
+            }
+        }
+    }
+    static var names: [String] { [tr("Red"), tr("Orange"), tr("Yellow"), tr("Green"), tr("Aqua"), tr("Blue"), tr("Purple"), tr("Pink")] }
+    static func colour(_ i: Int) -> Color { [Color(red: 0.88, green: 0.22, blue: 0.2), Color(red: 0.93, green: 0.52, blue: 0.16), Color(red: 0.92, green: 0.8, blue: 0.2), Color(red: 0.3, green: 0.7, blue: 0.27), Color(red: 0.2, green: 0.74, blue: 0.75), Color(red: 0.2, green: 0.5, blue: 0.92), Color(red: 0.56, green: 0.36, blue: 0.88), Color(red: 0.9, green: 0.36, blue: 0.68)][i] }
     private func head(_ t: String) -> some View { Text(t).font(.system(size: 13, weight: .semibold)).padding(.top, 4) }
     private func slider(_ title: String, _ key: WritableKeyPath<Edits.Look, Double>, _ range: ClosedRange<Double> = -100...100, _ step: Double = 1) -> some View {
         let v = model.edits.look[keyPath: key]
@@ -348,14 +459,14 @@ struct EditorPanel: View {
     static func shapes(_ own: Double) -> [(name: String, ratio: Double)] {
         let pairs = [(1.0, 1.0), (3, 2), (4, 3), (5, 4), (16, 9)]
         let known = (pairs + pairs.dropFirst().map { ($0.1, $0.0) }).map { (name: "\(Int($0.0)) : \(Int($0.1))", ratio: $0.0 / $0.1) }
-        return known + [(tr("As the picture"), known.contains { same($0.ratio, own) } ? own * 1.00002 : own)]
+        return known + [(tr("Original"), known.contains { same($0.ratio, own) } ? own * 1.00002 : own)]
     }
     static func same(_ a: Double, _ b: Double) -> Bool { abs(a / b - 1) < 1e-6 }
     private var crop: some View {
         let t = model.edits.turned(model.size), shapes = Self.shapes(t.width / max(1, t.height))
         return VStack(alignment: .leading, spacing: 12) {
             Dial(title: tr("Straighten"), value: model.edits.angle, text: model.edits.angle == 0 ? "0°" : String(format: "%+.1f°", model.edits.angle), range: -45...45, step: 0.1, begin: model.begin, end: model.end) { model.straighten($0) }
-            head(tr("Shape"))
+            head(tr("Aspect Ratio"))
             Picker("", selection: Binding(get: { shapes.first { Self.same($0.ratio, model.ratio) }?.ratio ?? 0 }, set: { model.setRatio($0) })) {
                 Text(tr("Free")).tag(0.0)
                 if let own = shapes.last { Text(own.name).tag(own.ratio) }
@@ -370,12 +481,12 @@ struct EditorPanel: View {
             note(tr("Draw over a face, a plate or a text that nobody should see."))
             Picker("", selection: Binding(get: { model.picked.flatMap { model.edits.covers.indices.contains($0) ? model.edits.covers[$0].pixels : nil } ?? model.pixels },
                                           set: { v in model.pixels = v; if let i = model.picked { model.change { if $0.covers.indices.contains(i) { $0.covers[i].pixels = v } } } })) {
-                Text(tr("Black")).tag(false); Text(tr("Large pixels")).tag(true)
+                Text(tr("Black")).tag(false); Text(tr("Pixelate")).tag(true)
             }
-            .pickerStyle(.segmented).labelsHidden().controlSize(.large).buttonSizing(.flexible)
+            .pickerStyle(.segmented).labelsHidden().controlSize(.large).buttonSizing(.flexible).highlighted()
             note(tr("Black is safer for text and plates."))
-            wide(tr("Remove Cover")) { model.uncover(model.picked) }.disabled(model.picked == nil)
-            wide(tr("Remove All Covers")) { model.uncover(nil) }.disabled(model.edits.covers.isEmpty)
+            wide(tr("Remove Redaction")) { model.uncover(model.picked) }.disabled(model.picked == nil)
+            wide(tr("Remove All Redactions")) { model.uncover(nil) }.disabled(model.edits.covers.isEmpty)
         }
     }
 }
@@ -393,7 +504,7 @@ private struct Dial: View {
                 let n = (v / step).rounded() * step
                 set(abs(n) < (range.upperBound - range.lowerBound) * 0.012 ? 0 : n)      // rests at nothing
             }), in: range, neutralValue: 0) { Text(title) } currentValueLabel: { Text(text) } onEditingChanged: { $0 ? begin() : end() }
-                .controlSize(.small).labelsHidden().accessibilityLabel(title)
+                .controlSize(.small).labelsHidden().accessibilityLabel(title).highlighted()
         }
     }
 }

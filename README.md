@@ -16,9 +16,9 @@ I also make [Bamboo Files](https://github.com/TursiThePanda/bamboo-files), a fil
 
 Most photo apps want your pictures in their own library, and the work you do there is hard to take elsewhere. Bamboo Pictures only remembers where the pictures are. You add a folder from the computer, a USB disk or a network drive, and the app shows what is in it. If you remove the folder from the app later, the files on the disk stay as they are.
 
-The Mac app is in Swift and takes 8 MB. The version for Linux and Windows is in C++ with Qt and shares the design, texts and rules with it.
+The Mac app is in Swift and takes 10 MB. The version for Linux and Windows is in C++ with Qt and shares the design, texts and rules with it.
 
-You do not need an account, and nothing about you or your pictures leaves the computer. Once a day the app asks GitHub whether there is a newer version. You can turn that off in Settings.
+You do not need an account, and your pictures stay on your computer. The app goes online for two things. Once a day it asks GitHub whether there is a newer version, which you can turn off in Settings. If you open the map, the place of the picture goes to Apple. The app asks you first, and the map can be turned off.
 
 ## What it does
 
@@ -32,9 +32,24 @@ You do not need an account, and nothing about you or your pictures leaves the co
 
 ![Tiles without any gap between them](docs/screenshots/no-gaps.webp)
 
+**Import** (Mac)
+- Copies pictures and videos from a memory card, a disk or a folder. What you already have is marked, also when it has another name now
+- Each copy is read back and compared with the original. Nothing on the card is changed
+- Sorts the copies into folders by day, by month or under your own name, and can rename the files
+- Can save everything to a second folder at the same time, and put the new pictures into an album
+
+![The pictures of a memory card, the new ones are ticked](docs/screenshots/import.webp)
+
+**Videos** (Mac)
+- Videos stand among the pictures. Point at one and it plays without sound
+- An open video plays with sound, with a position bar and a button for the sound. You can also choose another app for videos
+
+![An open video, its controls are in the same bar](docs/screenshots/video.webp)
+
 **One picture**
 - Click the picture to hide everything around it, and click again to bring it back
-- Zoom, actual size, fit or fill, a film strip, and a panel with the date, size, camera and folder
+- Zoom, actual size, fit or fill, a film strip, and a panel with the date, size, camera, lens, exposure, folder and albums
+- A map of where the picture was taken, which can be enlarged to show all pictures that have a place (Mac). The map comes from Apple, so the app asks before it loads anything
 - The background stays dark, also in the light theme
 
 ![An open picture with its details on the right and the film strip below](docs/screenshots/viewer.webp)
@@ -62,7 +77,11 @@ You do not need an account, and nothing about you or your pictures leaves the co
 ![Copies of the same picture in rows, each with a tick for the one that stays](docs/screenshots/duplicates.webp)
 
 **Editing**
-- Light, highlights, shadows, contrast, warmth, tint, saturation and sharpness, with automatic adjustment and your own presets
+- Light, highlights, shadows, contrast, warmth, tint, saturation and vibrance, with automatic adjustment and your own presets
+- White balance by a click on something grey
+- A histogram and curves, for everything or for red, green and blue
+- Hue, saturation and lightness of eight colours, and black and white
+- Sharpness, clarity, haze, noise and vignette
 - Crop in any shape, straighten, rotate and flip
 - Cover a face, a number plate or a text with black or large pixels
 - The app saves the edits in a small readable file beside the picture and does not change the original. They move with the folder, and you can go back at any time
@@ -79,19 +98,21 @@ You do not need an account, and nothing about you or your pictures leaves the co
 - Delete moves a picture to the Trash of the system, with Undo. On a disk without a Trash the app asks before it deletes for good
 - The app changes your files only when you delete, replace or rotate a picture or rename a folder. Rotating sets a mark in the file and leaves the picture data alone
 
-**Formats:** JPEG, PNG, HEIC, AVIF, WebP, TIFF, GIF, BMP, JPEG XL, and RAW files DNG, CR2, CR3, NEF, ARW, RAF, ORF and RW2. Of the RAW files I have tried only DNG and CR2 with real pictures so far.
+**Formats:** JPEG, PNG, HEIC, AVIF, WebP, TIFF, GIF, BMP, JPEG XL, and RAW files DNG, CR2, CR3, NEF, ARW, RAF, ORF and RW2. The Mac version also opens PSD, JPEG 2000, TGA, EXR, HDR, 13 more kinds of RAW files, and videos (MOV, MP4, M4V, 3GP, MTS, M2TS, AVI and MPG, as far as macOS can play them). SVG drawings and ICO and ICNS icons can be turned on in Settings. Of the RAW files I have tried only DNG and CR2 with real pictures so far.
 
-The app is in English, Czech, German, French, Polish, Spanish and Italian, and it follows the light or dark theme and the colour of the system.
+The app is in English, Czech, German, French, Polish, Spanish and Italian, and it follows the light or dark theme and the colour of the system. On the Mac you can also choose a colour of your own.
+
+![The library with purple as the chosen colour](docs/screenshots/colour.webp)
 
 ## What comes next
 
 | Version | What it brings |
 |---|---|
 | Windows and Linux | An installer, a package and editing for both |
-| 0.3 Import | Import from an Android phone, a camera, a memory card or a folder. Only new pictures are offered, the copy is checked, and then the phone can be freed up |
+| 0.3 Import | Import from a memory card, a disk or a folder is done on the Mac. Still to come: import from an Android phone, and freeing up the phone after the copies are checked |
 | 0.4 Immich and backup | Browse and manage an [Immich](https://immich.app) server and upload to it. Backup to folders, disks and network drives |
 | 0.5 AI | An MCP server, so an AI assistant can search and tag your pictures, and change something only after you approve it |
-| Later | Slideshow, also on a TV; a map; tags and ratings; similar pictures; RAW development; an Android app |
+| Later | Slideshow, also on a TV; tags and ratings; similar pictures; RAW development; an Android app |
 
 I may still change the order.
 
@@ -101,7 +122,7 @@ This is an early version. I have tested it on macOS 27.
 
 **Mac:** Apple Silicon with macOS 26 or newer. Download the DMG from the [latest release](https://github.com/TursiThePanda/bamboo-pictures/releases/latest) and drag Bamboo Pictures to Applications. The app is not signed with a paid Apple certificate, so the first launch needs System Settings > Privacy & Security > Open Anyway once.
 
-**Windows and Linux:** there is no release for them yet. The versions in this repository work and can be [built](#build-on-linux), but they cannot edit pictures so far.
+**Windows and Linux:** there is no release for them yet. The versions in this repository work and can be [built](#build-on-linux), but they cannot edit or import pictures or show videos so far.
 
 ## Help
 

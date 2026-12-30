@@ -19,9 +19,28 @@ enum ImageDecoding {
         return Data(bytesNoCopy: p, count: size, deallocator: .unmap)
     }
 
-    /// The source and the mapped bytes it reads; keep the Data alive while the source is used.
-    static func open(_ file: FileHandle) -> (source: CGImageSource, data: Data)? {
-        guard let data = map(file),
+    /// The whole file in memory, when it lies on a server: mapped bytes come from there in small pieces, each with a wait of its own.
+    /// Not for files that begin as TIFF, which most raw pictures do: of those only the preview in them is read.
+    static func fetch(_ file: FileHandle, local: Bool = false, most: Int = 64 << 20) -> Data? {
+        let fd = file.fileDescriptor
+        var fs = statfs(), st = stat(), head = [UInt8](repeating: 0, count: 4)
+        guard fstatfs(fd, &fs) == 0, local || fs.f_flags & UInt32(MNT_LOCAL) == 0, fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_size > 4, st.st_size <= most,
+              pread(fd, &head, 4, 0) == 4, head != [0x49, 0x49, 0x2A, 0], head != [0x4D, 0x4D, 0, 0x2A] else { return nil }
+        let size = Int(st.st_size)
+        guard let p = malloc(size) else { return nil }
+        var at = 0
+        while at < size {
+            let n = pread(fd, p + at, min(4 << 20, size - at), off_t(at))
+            if n < 0 && errno == EINTR { continue }
+            guard n > 0 else { free(p); return nil }
+            at += n
+        }
+        return Data(bytesNoCopy: p, count: size, deallocator: .free)
+    }
+
+    /// The source and the bytes it reads; keep the Data alive while the source is used.
+    static func open(_ file: FileHandle, whole: Bool = false) -> (source: CGImageSource, data: Data)? {
+        guard let data = (whole ? fetch(file) : nil) ?? map(file),
               let s = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         return (s, data)
     }
@@ -46,11 +65,20 @@ enum ImageDecoding {
         }
     }
 
+    /// An icon holds itself in many sizes: the largest one. Everything else begins with the picture itself.
+    static func main(_ s: CGImageSource) -> Int {
+        guard let type = CGImageSourceGetType(s) as String?, ["com.microsoft.ico", "com.apple.icns"].contains(type) else { return 0 }
+        func wide(_ i: Int) -> Int { (CGImageSourceCopyPropertiesAtIndex(s, i, nil) as? [CFString: Any])?[kCGImagePropertyPixelWidth] as? Int ?? 0 }
+        return (0..<min(256, CGImageSourceGetCount(s))).max { wide($0) < wide($1) } ?? 0
+    }
+
     static func info(_ file: FileHandle) -> Data? {
-        guard let opened = open(file) else { return nil }
+        guard let opened = open(file), let type = CGImageSourceGetType(opened.source) as String? else {
+            guard let (w, h) = DrawingDecoding.size(file) else { return nil }
+            return try? PropertyListSerialization.data(fromPropertyList: [kCGImagePropertyPixelWidth as String: w, kCGImagePropertyPixelHeight as String: h, "bamboo.type": "public.svg-image", "bamboo.count": 1], format: .binary, options: 0)
+        }
         let source = opened.source
-        guard let type = CGImageSourceGetType(source) as String?,
-              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else { return nil }
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, main(source), nil) as? [String: Any] else { return nil }
         var budget = 4000
         guard var clean = plain(props, budget: &budget) as? [String: Any] else { return nil }
         clean["bamboo.type"] = type
@@ -62,10 +90,10 @@ enum ImageDecoding {
     }
 
     static func decode(_ file: FileHandle, maxPixels: Int, fromImageAlways: Bool, deep: Bool = false) -> (IOSurface, Int, Int)? {
-        guard let opened = open(file) else { return nil }
+        guard let opened = open(file, whole: true), CGImageSourceGetType(opened.source) != nil else { return deep ? nil : DrawingDecoding.decode(file, maxPixels: maxPixels).map { ($0, $0.width, $0.height) } }
         defer { withExtendedLifetime(opened.data) {} }
-        let source = opened.source
-        let p = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let source = opened.source, main = main(source)
+        let p = CGImageSourceCopyPropertiesAtIndex(source, main, nil) as? [CFString: Any]
         let w = p?[kCGImagePropertyPixelWidth] as? Int ?? 0, h = p?[kCGImagePropertyPixelHeight] as? Int ?? 0
         guard w <= 1 << 18, h <= 1 << 18, w * h <= 500_000_000 else { return nil }     // only what comes out has to be small: a long panorama is fine
         let longest = max(w, h)
@@ -76,7 +104,7 @@ enum ImageDecoding {
             kCGImageSourceThumbnailMaxPixelSize: longest > 0 ? min(longest, cap) : cap,
             kCGImageSourceShouldCacheImmediately: true,
         ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, main, options as CFDictionary),
               image.width > 0, image.height > 0, image.width <= largestDecode, image.height <= largestDecode,
               let surface = IOSurface(properties: [
                 .width: image.width, .height: image.height, .bytesPerElement: deep ? 8 : 4,

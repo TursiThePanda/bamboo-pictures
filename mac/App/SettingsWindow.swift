@@ -9,12 +9,12 @@ final class SettingsWindow {
     private let tabs = Tabs()
     static let width = 460.0
 
-    init(library: Library, state: WindowState) {
+    init(library: Library, state: WindowState, thumbs: Thumbs) {
         window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
         tabs.tabStyle = .toolbar
         func tab(_ title: String, _ symbol: String, _ view: some View) {
             // The window follows the height of what is in the tab, see Tabs.fit.
-            let n = tabs.tabViewItems.count, whole = view.frame(width: Self.width).fixedSize(horizontal: false, vertical: true)
+            let n = tabs.tabViewItems.count, whole = view.neutral().frame(width: Self.width).fixedSize(horizontal: false, vertical: true)
             tabs.heights.append(NSHostingController(rootView: whole).sizeThatFits(in: CGSize(width: Self.width, height: 10_000)).height)
             let c = NSHostingController(rootView: whole.onGeometryChange(for: Double.self) { $0.size.height } action: { [weak tabs] in tabs?.changed(n, $0) }
                 .frame(maxHeight: .infinity, alignment: .top))
@@ -27,6 +27,7 @@ final class SettingsWindow {
         }
         tab(tr("View"), "eye", ViewSettings(library: library, state: state))
         tab(tr("Folders"), "folder", FolderSettings(library: library, state: state))
+        tab(tr("Storage"), "internaldrive", StorageSettings(library: library, thumbs: thumbs))
         tab(tr("Updates"), "arrow.triangle.2.circlepath", UpdateSettings())
         window.contentViewController = tabs
         window.toolbarStyle = .preference
@@ -97,17 +98,20 @@ private struct ViewSettings: View {
                     Text(tr("Light")).tag("light")
                     Text(tr("Dark")).tag("dark")
                 }
+                Picker(tr("Highlight colour"), selection: Binding(get: { HighlightColour(rawValue: library.settings.highlight) ?? .accent }, set: { library.setHighlight($0.rawValue) })) {
+                    ForEach(HighlightColour.allCases) { c in Label { Text(c.title) } icon: { Image(nsImage: c.sample) }.tag(c) }
+                }
                 LanguageSettings()
                 LabeledContent(tr("Transparency")) {
                     HStack {
-                        Slider(value: Binding(get: { library.settings.glass }, set: { library.setGlass($0) }), in: 0...1).accessibilityLabel(tr("Transparency of the window"))
+                        Slider(value: Binding(get: { library.settings.glass }, set: { library.setGlass($0) }), in: 0...1).accessibilityLabel(tr("Transparency of the window")).highlighted()
                         Text("\(Int((library.settings.glass * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 56, alignment: .trailing)
                     }
                 }
                 .disabled(solid)
-                Picker(tr("After start show"), selection: Binding(get: { library.settings.start }, set: { library.setStart($0) })) {
+                Picker(tr("Show at launch"), selection: Binding(get: { library.settings.start }, set: { library.setStart($0) })) {
                     Text(tr("All Pictures")).tag("all")
-                    Text(tr("Last place")).tag("last")
+                    Text(tr("Last location")).tag("last")
                     Text(tr("Albums")).tag("albums")
                     Text(tr("Starred")).tag("starred")
                     if !library.albumTree.isEmpty { Divider() }
@@ -121,19 +125,19 @@ private struct ViewSettings: View {
             Section {
                 LabeledContent(tr("Gaps between pictures")) {
                     HStack {
-                        Slider(value: Binding(get: { library.settings.gap }, set: { state.setGap($0) }), in: 0...24).accessibilityLabel(tr("Gaps between pictures"))
+                        Slider(value: Binding(get: { library.settings.gap }, set: { state.setGap($0) }), in: 0...24).accessibilityLabel(tr("Gaps between pictures")).highlighted()
                         Text(library.settings.gap == 0 ? tr("None") : "\(Int(library.settings.gap)) pt").foregroundStyle(.secondary).monospacedDigit().frame(width: 56, alignment: .trailing)
                     }
                 }
                 LabeledContent(tr("Size of tiles")) {
                     HStack {
-                        Slider(value: Binding(get: { library.settings.tileSize }, set: { state.setTileSize($0) }), in: 0.4...2.4).accessibilityLabel(tr("Size of tiles"))
+                        Slider(value: Binding(get: { library.settings.tileSize }, set: { state.setTileSize($0) }), in: 0.4...2.4).accessibilityLabel(tr("Size of tiles")).highlighted()
                         Text("\(Int((library.settings.tileSize * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 56, alignment: .trailing)
                     }
                 }
                 LabeledContent(tr("Size of list rows")) {
                     HStack {
-                        Slider(value: Binding(get: { library.settings.rowSize }, set: { state.setRowSize($0) }), in: 0.7...5).accessibilityLabel(tr("Size of list rows"))
+                        Slider(value: Binding(get: { library.settings.rowSize }, set: { state.setRowSize($0) }), in: 0.7...5).accessibilityLabel(tr("Size of list rows")).highlighted()
                         Text("\(Int((library.settings.rowSize * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit().frame(width: 56, alignment: .trailing)
                     }
                 }
@@ -148,11 +152,13 @@ private struct ViewSettings: View {
                     Text(tr("Fill the window")).tag("fill")
                     Text(tr("Actual size")).tag("actual")
                 }
-                Picker(tr("Scrolling an open picture"), selection: Binding(get: { library.settings.wheel }, set: { library.setWheel($0) })) {
+                Picker(tr("Scroll wheel on an open picture"), selection: Binding(get: { library.settings.wheel }, set: { library.setWheel($0) })) {
                     Text(tr("Next or previous picture")).tag("step")
                     Text(tr("Zoom")).tag("zoom")
                 }
-                Toggle(tr("Animations"), isOn: Binding(get: { library.settings.slides }, set: { library.setSlides($0) }))
+                FilmAppSetting(library: library)
+                Toggle(tr("Show a map in the details"), isOn: Binding(get: { library.settings.map }, set: { if $0 { MapConsent.ask(library, in: NSApp.keyWindow) } else { library.setMap(false) } })).highlighted()
+                Toggle(tr("Animations"), isOn: Binding(get: { library.settings.slides }, set: { library.setSlides($0) })).highlighted()
             } footer: {
                 Text(tr("Fit shows the whole picture and never enlarges it, so a small one stays sharp. Fill enlarges small ones to the window. At actual size a large picture reaches over the edges and is moved by dragging. A pinch on the trackpad, or ⌃ or ⌘ and the mouse wheel, always zooms."))
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
@@ -209,16 +215,22 @@ private struct FolderSettings: View {
                 }
                 HStack {
                     Button(tr("Add Folder…")) { state.addFolder() }
-                    if !library.settings.autoLook { Button(tr("Look for New Pictures")) { library.rescan() }.disabled(library.roots.isEmpty || library.scanning) }
+                    if !library.settings.autoLook { Button(tr("Scan for New Pictures")) { library.rescan() }.disabled(library.roots.isEmpty || library.scanning) }
                 }
             } footer: {
                 Text(tr("Pictures stay where they are. A removed folder only leaves the library; its stars and albums come back when you add it again."))
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
             Section {
-                Toggle(tr("Look for new pictures automatically"), isOn: Binding(get: { library.settings.autoLook }, set: { library.setAutoLook($0) }))
+                Toggle(tr("Scan for new pictures automatically"), isOn: Binding(get: { library.settings.autoLook }, set: { library.setAutoLook($0) })).highlighted()
             } footer: {
                 Text(tr("The folders are watched and also read every five minutes, because network folders do not report what other computers change."))
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+            }
+            Section {
+                Toggle(tr("Show vector images and icons"), isOn: Binding(get: { library.settings.drawings }, set: { library.setDrawings($0) })).highlighted()
+            } footer: {
+                Text(tr("SVG, ICO and ICNS. Folders with programs and web pages can hold many of them."))
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
             }
         }

@@ -34,3 +34,7 @@ Aby zmienić nazwę folderu, kliknij go prawym przyciskiem i wybierz **Zmień na
 ## Formaty
 
 JPEG, PNG, HEIC, AVIF, WebP, TIFF, GIF, BMP i JPEG XL oraz pliki RAW: DNG, CR2, CR3, NEF, ARW, RAF, ORF i RW2.
+
+Na Macu także PSD, JPEG 2000, TGA, EXR i HDR, pliki RAW: CRW, NRW, SR2, SRF, RWL, PEF, SRW, 3FR, FFF, IIQ, DCR, ERF i MRW oraz filmy MOV, MP4, M4V, 3GP, MTS, M2TS, AVI i MPG.
+
+Grafiki wektorowe i ikony, czyli pliki SVG, ICO i ICNS, pojawiają się na Macu po włączeniu **Pokazuj grafiki wektorowe i ikony** w Ustawienia > Foldery. Grafika SVG pozostaje ostra po przybliżeniu. Nie można jej edytować.

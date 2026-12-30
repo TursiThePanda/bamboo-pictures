@@ -13,11 +13,16 @@ struct LocalReader: ImageReading {
         guard let d = ImageDecoding.info(f) else { return nil }
         return try? PropertyListSerialization.propertyList(from: d, format: nil) as? [String: Any]
     }
+    func film(_ path: String) throws -> [String: Any]? {
+        guard let f = FileHandle(forReadingAtPath: path) else { throw NotAsked() }
+        return try FilmDecoding.info(f, kind: (path as NSString).pathExtension.lowercased()).flatMap { try PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any] }
+    }
     func image(_ path: String, pixels: Int, large: Bool) -> CGImage? { nil }
     func original(_ path: String, pixels: Int, deep: Bool) -> CGImage? {
         guard let f = FileHandle(forReadingAtPath: path), let s = ImageDecoding.decode(f, maxPixels: pixels, fromImageAlways: true, deep: deep)?.0 else { return nil }
         return Drawing.context.createCGImage(CIImage(ioSurface: s, options: [.colorSpace: Drawing.p3]), from: CGRect(x: 0, y: 0, width: s.width, height: s.height), format: deep ? .RGBAh : .BGRA8, colorSpace: Drawing.p3)
     }
+    func check(_ path: String, kind: String) -> Health { FileHandle(forReadingAtPath: path).flatMap { Health(rawValue: FileCheck.check($0, kind: kind).rawValue) } ?? .unknown }
     func turn(_ path: String, orientation: Int, to: String) -> Bool { ImageDecoding.turn(FileHandle(forReadingAtPath: path)!, to: FileHandle(forWritingAtPath: to)!, orientation: orientation) }
     func write(_ pixels: IOSurface, _ e: Encoding, details path: String, to: String) -> Bool { ImageDecoding.write(pixels, details: FileHandle(forReadingAtPath: path)!, to: FileHandle(forWritingAtPath: to)!, how: e.how) }
 }
@@ -47,7 +52,15 @@ func same<T: Equatable>(_ a: T, _ b: T, line: Int = #line) { check(a == b, "\(a)
 let onlyEdits = ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "edits"     // the rest takes most of a minute
 let temp = FileManager.default.temporaryDirectory.appendingPathComponent("bamboo-pictures-test-\(UUID().uuidString)")
 @MainActor func folder(_ n: String) -> URL { let u = temp.appendingPathComponent(n); try! FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u }
-if onlyEdits { editTests(); try? FileManager.default.removeItem(at: temp); print(bad == 0 ? "ALL PASSED (\(good) checks)" : "FAILED \(bad) of \(good + bad)"); exit(bad == 0 ? 0 : 1) }
+if let from = ProcessInfo.processInfo.environment["BAMBOO_COPY_FROM"], let to = ProcessInfo.processInfo.environment["BAMBOO_COPY_TO"] {     // started and killed by importTests
+    var p = Import(source: from, folder: to); p.second = ProcessInfo.processInfo.environment["BAMBOO_COPY_SECOND"] ?? ""
+    _ = p.run(Import.look(from).files, with: LocalReader(), stop: CopyStop(), each: { _ in }, progress: { _ in })
+    exit(0)
+}
+if ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "import" { importTests(); try? FileManager.default.removeItem(at: temp); print(bad == 0 ? "ALL PASSED (\(good) checks)" : "FAILED \(bad) of \(good + bad)"); exit(bad == 0 ? 0 : 1) }
+if ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "films" { filmTests(); try? FileManager.default.removeItem(at: temp); print(bad == 0 ? "ALL PASSED (\(good) checks)" : "FAILED \(bad) of \(good + bad)"); exit(bad == 0 ? 0 : 1) }
+if ProcessInfo.processInfo.environment["BAMBOO_ONLY"] == "formats" { formatTests(); try? FileManager.default.removeItem(at: temp); print(bad == 0 ? "ALL PASSED (\(good) checks)" : "FAILED \(bad) of \(good + bad)"); exit(bad == 0 ? 0 : 1) }
+if onlyEdits { editTests(); factTests(); placeTests(); leftoverTests(); try? FileManager.default.removeItem(at: temp); print(bad == 0 ? "ALL PASSED (\(good) checks)" : "FAILED \(bad) of \(good + bad)"); exit(bad == 0 ? 0 : 1) }
 
 func ms(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12) -> Int { Grouping.exif(String(format: "%04d:%02d:%02d %02d:05:00", y, m, d, h))! }
 
@@ -212,6 +225,12 @@ do {
             try! f.createDirectory(atPath: root + "/Twin/Inner", withIntermediateDirectories: true); try! f.copyItem(atPath: l.picture(find(l, "a.jpg"))!.path, toPath: root + "/Twin/Inner/twin.jpg")
             l.rescan(); until { l.total == n + 1 && l.layout.headings.count == t.count + 1 }
             check(titles().contains("Deep / Inner") && titles().contains("Twin / Inner") && !titles().contains("Inner"), "twins: \(titles())")
+            do {        // where they are, from the added folder down
+                let hs = l.layout.headings.filter { l.headingName($0) == "Inner" }, top = (l.roots[0] as NSString).lastPathComponent
+                same(hs.count, 2); check(Set(hs.map { l.headingPlace($0).suffix(1) }) == [["Deep"], ["Twin"]] && hs.allSatisfy { l.headingPlace($0).first == top }, "places: \(hs.map(l.headingPlace))")
+                check(l.layout.headings.filter { l.picture($0.first)!.folder == l.roots[0] }.allSatisfy { l.headingPlace($0).isEmpty && l.headingName($0) == top }, "the added folder itself has none")
+                l.setGroup(.day); check(l.layout.headings.allSatisfy { l.headingPlace($0).isEmpty }, "a day has no place"); l.setGroup(.folder)
+            }
             // Only one folder: what is new or gone elsewhere is not looked at
             var said: [Library.News] = []; let old2 = l.onNews; l.onNews = { said.append($0) }; l.setAutoLook(false)
             let a = l.picture(find(l, "a.jpg"))!.path; func has(_ n: String) -> Bool { names(l).contains(n) }
@@ -286,7 +305,7 @@ do {
         let l = Library(data: data, reader: LocalReader()); var said = ""
         l.onNews = { if case .failed(let t) = $0 { said = t } }
         until { !l.scanning }
-        l.setStart("album:\(inner)"); l.deleteAlbum(inner); l.goToStart(); same(l.scope, "all"); same(said, "The album chosen for the start is gone")
+        l.setStart("album:\(inner)"); l.deleteAlbum(inner); l.goToStart(); same(l.scope, "all"); same(said, "The album chosen to show at launch no longer exists")
         l.removeFolder(root); l.scope = "starred"; same(l.cards.count, 0); l.stop()
     }
 }
@@ -832,10 +851,16 @@ do {
     searched(l); l.undo(); until { restored == 4 }
 }
 editTests()
+factTests()
+placeTests()
+leftoverTests()
+importTests()
+filmTests()
+formatTests()
 // Every setting comes back from the disk
 do {
     var s = Library.Settings()
-    s.mode = "film"; s.group = "day"; s.theme = "dark"; s.sort = "name"; s.ascending = true; s.gap = 1; s.tileSize = 2; s.rowSize = 3; s.glass = 0.1; s.wheel = "zoom"; s.viewerFilm = true
+    s.mode = "film"; s.group = "day"; s.theme = "dark"; s.highlight = "pink"; s.cache = 500; s.map = true; s.sort = "name"; s.ascending = true; s.gap = 1; s.tileSize = 2; s.rowSize = 3; s.glass = 0.1; s.wheel = "zoom"; s.viewerFilm = true; s.videoApp = "org.example"; s.drawings = true
     s.pictureSize = "fill"; s.autoLook = false; s.slides = false; s.panelWidth = 300; s.hiddenSections = ["x"]; s.subfolders = false; s.flipped = ["y"]; s.start = "last"; s.last = "starred"; s.looks = [.init(name: "Warm", look: .init())]; s.quietCopies = ["/z"]
     let plain = Mirror(reflecting: Library.Settings()).children.map { "\($0.value)" }
     for (n, c) in Mirror(reflecting: s).children.enumerated() { check("\(c.value)" != plain[n], "\(c.label!) is not tested here") }

@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CoreLocation
 import SwiftUI
 
 final class FlippedView: NSView {
@@ -36,7 +37,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     let edge = Edge()
     let library: Library, thumbs: Thumbs, state = WindowState()
     let window: NSWindow
-    private(set) lazy var settings = SettingsWindow(library: library, state: state)
+    private(set) lazy var settings = SettingsWindow(library: library, state: state, thumbs: thumbs)
     let gallery: GalleryView, viewer: ViewerView
     private let root = FlippedView(), side = Frost(Frost.text), back = Frost(Frost.open), black = NSView()
     private let bar: Floating, note: QuietHost, empty: Floating, workBar: Floating
@@ -45,14 +46,23 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     private var bag: Set<AnyCancellable> = []
     private var panelHidden = false, panel = NSView()
 
+    /// Once the folders are read.
+    private func prepareSmall() {
+        guard !library.scanning else { return }
+#if TESTING
+        guard Thumbs.early else { return }
+#endif
+        thumbs.prepare(library.present)
+    }
+
     init(library: Library, thumbs: Thumbs) {
         self.library = library
         self.thumbs = thumbs
         window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1280, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
         gallery = GalleryView(library: library, thumbs: thumbs)
         viewer = ViewerView(library: library, thumbs: thumbs)
-        bar = Floating(SelectionBar(library: library).environmentObject(state))
-        copyBar = Floating(CopyBar(library: library).environmentObject(state))
+        bar = Floating(SelectionBar(library: library).environmentObject(state).highlighted())
+        copyBar = Floating(CopyBar(library: library).environmentObject(state).highlighted())
         workBar = Floating(WorkBar(library: library))
         note = QuietHost(rootView: NoteView(state: state))
         empty = Floating(EmptyNote(library: library, state: state))
@@ -70,7 +80,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         window.delegate = self
         gallery.host = self
         viewer.host = self
-        let panel = NSHostingView(rootView: Panel(library: library, state: state))
+        let panel = NSHostingView(rootView: Panel(library: library, state: state).highlighted())
         self.panel = panel
         panel.sizingOptions = []
         panel.safeAreaRegions = []
@@ -105,18 +115,27 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         }
         state.trashCopies = { [weak self] in self?.askCopies() }
         state.trash = { [weak self] in self?.trash(nil) }
+        state.eject = { [weak self] in self?.eject($0) }
+        state.importChosen = { [weak self] in self?.importChosen() }
+        library.onImported = { [weak self] in self?.imported($0) }
         state.undo = { [weak self] in self?.undoTrash() }
         library.onNews = { [weak self] in self?.tell($0) }
         library.$selection.map(\.count).removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
         for p in [library.$copySearch, library.$comparing] { p.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag) }
         for p in [library.$shownSpare, library.$copiesRead] { p.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag) }
         library.layoutChanged.sink { [weak self] in self?.root.needsLayout = true }.store(in: &bag)
+        library.$importing.map { $0 != nil }.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
+        library.$card.map { $0?.looking }.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
         library.$work.map { $0 != nil }.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
         state.make = { [weak self] in self?.make($0, nil) }
         library.$scanning.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
+        library.$scanning.debounce(for: .seconds(3), scheduler: RunLoop.main).sink { [weak self] _ in self?.prepareSmall() }.store(in: &bag)
         state.$note.receive(on: RunLoop.main).sink { [weak self] _ in self?.root.needsLayout = true }.store(in: &bag)
+        library.$settings.map(\.map).removeDuplicates().filter { !$0 }.receive(on: RunLoop.main).sink { [weak self] _ in self?.closeMap() }.store(in: &bag)
         library.$settings.map(\.slides).removeDuplicates().sink { Motion.on = $0 }.store(in: &bag)
         library.$settings.map(\.glass).removeDuplicates().sink { [weak self] in self?.setGlass($0) }.store(in: &bag)
+        library.$settings.map(\.highlight).removeDuplicates().sink { Highlight.shared.choice = HighlightColour(rawValue: $0) ?? .accent }.store(in: &bag)
+        Highlight.shared.$color.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.gallery.refresh(); self?.viewer.recolour() }.store(in: &bag)
         library.$settings.map(\.theme).removeDuplicates().sink { NSApp.appearance = $0 == "light" ? NSAppearance(named: .aqua) : $0 == "dark" ? NSAppearance(named: .darkAqua) : nil }.store(in: &bag)
     }
 
@@ -145,6 +164,9 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
             viewer.needsLayout = true
         }
     }
+#if TESTING
+    var noteFrame: CGRect { note.frame }
+#endif
     var onBlack: Bool { full && black.alphaValue == 1 }
 
     private func place() {
@@ -159,15 +181,16 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         edge.isHidden = viewer.active || panelHidden
         gallery.frame = CGRect(x: w, y: 0, width: b.width - w, height: b.height)
         viewer.frame = b
+        map?.frame = b
         let s = bar.fittingSize, n = note.fittingSize, e = empty.fittingSize, middle = w + (b.width - w) / 2
-        bar.isHidden = library.selection.isEmpty || viewer.active
+        bar.isHidden = library.selection.isEmpty && !library.cardShown || viewer.active
         bar.frame = CGRect(x: (middle - s.width / 2).rounded(), y: b.height - s.height - (library.film ? 122 : 24), width: s.width, height: s.height)
         let c = copyBar.fittingSize
         copyBar.isHidden = !copyBarShown || viewer.active
         copyBar.frame = CGRect(x: (middle - c.width / 2).rounded(), y: b.height - c.height - (library.film ? 122 : 24), width: c.width, height: c.height)
         note.frame = CGRect(x: ((viewer.active ? b.midX : middle) - n.width / 2).rounded(), y: b.height - 90 - viewer.lift - n.height, width: n.width, height: n.height)
         let q = workBar.fittingSize
-        workBar.isHidden = library.work.map { $0.total < 2 && $0.kind == "turn" } ?? true
+        workBar.isHidden = library.importing == nil && library.work.map { $0.total < 2 && $0.kind == "turn" } ?? true
         workBar.frame = CGRect(x: ((viewer.active ? b.midX : middle) - q.width / 2).rounded(), y: 60, width: q.width, height: q.height)
         empty.isHidden = library.count > 0 || !library.cards.isEmpty
         empty.frame = CGRect(x: (middle - e.width / 2).rounded(), y: ((b.height - e.height) / 2).rounded(), width: e.width, height: e.height)
@@ -177,7 +200,57 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
 
     // MARK: Viewer
 
-    func openPicture(_ index: Int) { viewer.open(index) }
+    /// Videos may open in another app, see the settings. When it is gone, they open here.
+    func openPicture(_ index: Int) {
+        guard let p = library.picture(index), p.video, let app = FilmApps.place(library.settings.videoApp) else { viewer.open(index); return }
+        let id = p.id
+        FilmApps.open(p.url, in: app) { [weak self] in if let self, let i = self.library.index(of: id) { self.viewer.open(i) } }
+    }
+    /// The apps that open this video, the usual one on top.
+    func outsideMenu(_ index: Int, before: @escaping @MainActor () -> Void) -> NSMenu {
+        let menu = NSMenu()
+        guard let file = library.picture(index)?.url else { return menu }
+        func open(_ app: URL) { before(); FilmApps.open(file, in: app) { NSWorkspace.shared.activateFileViewerSelecting([file]) } }
+        let chosen = library.settings.videoApp, apps = FilmApps.list(file, chosen: chosen)
+        for (i, app) in apps.enumerated() {
+            let usual = i == 0 && FilmApps.usual(app, file, chosen: chosen), item = ActionItem(usual ? tr("%1 (default)", FilmApps.name(app)) : FilmApps.name(app), "app") { open(app) }
+            let icon = NSWorkspace.shared.icon(forFile: app.path)
+            icon.size = NSSize(width: 16, height: 16)
+            item.image = icon
+            menu.addItem(item)
+            if usual, apps.count > 1 { menu.addItem(.separator()) }
+        }
+        if !apps.isEmpty { menu.addItem(.separator()) }
+        menu.addItem(ActionItem(tr("Another App…"), "ellipsis.circle") { FilmApps.pick { open($0) } })
+        return menu
+    }
+    // MARK: The large map
+
+    private(set) var map: PictureMap?
+    func showMap(_ at: CLLocationCoordinate2D) {
+        guard map == nil, library.settings.map else { return }
+        let m = PictureMap(library: library, thumbs: thumbs, at: at)
+        m.close = { [weak self] in self?.closeMap() }
+        m.open = { [weak self] in self?.openFromMap($0) }
+        map = m
+        root.addSubview(m, positioned: .above, relativeTo: viewer)
+        root.needsLayout = true
+        window.makeFirstResponder(m)
+    }
+    func closeMap() {
+        guard let m = map else { return }
+        map = nil
+        library.stopPlaces()
+        m.removeFromSuperview()
+        if viewer.active { window.makeFirstResponder(viewer) } else { gallery.takeKeys() }
+    }
+    /// It may be outside of what is shown now. Then the whole library is.
+    private func openFromMap(_ id: Int) {
+        closeMap()
+        if library.index(of: id) == nil { library.search = ""; library.filter = Filter(); library.scope = "all" }
+        guard let i = library.index(of: id) else { return }
+        if let now = viewer.index { viewer.step(i - now) } else { viewer.open(i) }
+    }
     func tileFrame(_ index: Int) -> CGRect { gallery.convert(gallery.frameOf(index), to: viewer) }
     func viewerChanged(_ index: Int?) {
         gallery.opened = index
@@ -187,7 +260,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         panelHidden = open
         edge.isHidden = open
         gallery.busy = open
-        bar.isHidden = open || library.selection.isEmpty
+        bar.isHidden = open || library.selection.isEmpty && !library.cardShown
         copyBar.isHidden = open || !copyBarShown
         if !open { side.isHidden = false; gallery.isHidden = false }
         NSAnimationContext.runAnimationGroup { c in
@@ -226,7 +299,9 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
     func undoTrash() { library.undo() }
     /// Asks what to make of them.
     func make(_ kind: Making.Kind, _ index: Int?) {
-        let all = library.pictures(index).filter(\.readable)
+        let chosen = library.pictures(index), all = chosen.filter(\.editable)
+        if all.isEmpty, chosen.contains(where: \.video) { state.say(tr("Videos cannot be edited")); return }
+        if all.isEmpty, chosen.contains(where: \.vector) { state.say(tr("Vector images cannot be edited")); return }
         guard !all.isEmpty, window.attachedSheet == nil else { return }
         let ids = all.map(\.id)
         MakingDialog(kind, all) { [weak self] m in
@@ -254,7 +329,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         board.clearContents()
         board.writeObjects(all.map { $0.url as NSURL })
         state.say(all.count == 1 ? tr("Copied") : trn("%n pictures copied", all.count))
-        guard all.count == 1, let p = all.first, p.readable else { return }
+        guard all.count == 1, let p = all.first, p.editable else { return }
         let mine = board.changeCount
         _ = thumbs.load(p, 8192, large: true) { image in
             guard let image, board.changeCount == mine else { return }
@@ -272,7 +347,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         case .deleted(let n): state.say(n == 1 ? tr("Deleted") : trn("%n pictures deleted", n))
         case .restored(let i, let n):
             if viewer.active, let i { viewer.show(i) }
-            state.say(n == 1 ? tr("Brought back from the Trash") : trn("%n pictures brought back from the Trash", n))
+            state.say(n == 1 ? tr("Restored from the Trash") : trn("%n pictures restored from the Trash", n))
         case .failed(let text): state.say(text)
         case .relocated(let path): state.say(tr("Now in %1", path))
         case .renamed(let name): state.say(tr("Renamed to %1", name))
@@ -286,7 +361,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         case .cannotTrash(let n, let name):
             let a = NSAlert()
             a.messageText = n == 1 ? tr("Delete “%1” permanently?", name) : trn("Delete %n pictures permanently?", n)
-            a.informativeText = tr("There is no Trash on that disk. A deleted picture cannot be brought back.")
+            a.informativeText = tr("There is no Trash on that disk. A deleted picture cannot be restored.")
             a.addButton(withTitle: tr("Cancel"))
             a.addButton(withTitle: tr("Delete Permanently")).hasDestructiveAction = true
             a.beginSheetModal(for: window) { [weak self] r in if r == .alertSecondButtonReturn { self?.library.deleteForever() } }
@@ -315,6 +390,13 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
             add(tr("Keep All Copies"), "checkmark.rectangle.stack", one { $0.library.keepAllCopies($1) })
             m.addItem(.separator())
         }
+        if library.cardShown {      // nothing on it is changed
+            m.addItem(.separator())
+            if !library.pictures(many ? nil : index).allSatisfy({ $0.video || $0.vector }) { add(tr("Export…"), "square.and.arrow.up", on { $0.make(.export, $1) }) }
+            add(tr("Show in Finder"), "folder", one { if let p = $0.library.picture($1) { NSWorkspace.shared.activateFileViewerSelecting([p.url]) } })
+            add(tr("Copy"), "doc.on.doc", on { $0.copy($1) })
+            return m
+        }
         if library.scope != "opened" {      // what is not in the library has no stars and albums
         add(tr("Add or Remove Star"), "star", on { $0.library.star($1) })
         let item = NSMenuItem(title: tr("Add to Album"), action: nil, keyEquivalent: ""), albums = NSMenu()
@@ -331,7 +413,15 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         if library.scopeAlbum != 0 { add(tr("Use as Album Cover"), "photo", one { w, i in w.library.setCover(w.library.scopeAlbum, i); w.state.say(tr("This is the cover of %1 now", w.library.albumName(w.library.scopeAlbum))) }) }
         if library.album(library.scopeAlbum)?.rule == nil, library.scopeAlbum != 0 { add(tr("Remove from This Album"), "minus.circle", on { $0.library.removeFromAlbum($0.library.scopeAlbum, $1) }) }
         }
+        let films = library.pictures(many ? nil : index).allSatisfy(\.video), fixed = library.pictures(many ? nil : index).allSatisfy { $0.video || $0.vector }
+        if films, !many {
+            let other = NSMenuItem(title: tr("Open in Another App"), action: nil, keyEquivalent: "")
+            other.submenu = outsideMenu(index) { [weak self] in self?.viewer.video.pause() }
+            other.image = NSImage(systemSymbolName: "arrow.up.forward.app", accessibilityDescription: nil)
+            m.addItem(other)
+        }
         m.addItem(.separator())
+        if !fixed {
         if !many { add(tr("Edit"), "slider.horizontal.3", one { w, i in if w.viewer.active { w.viewer.edit() } else { w.viewer.show(i); w.viewer.edit() } }) }
         add(tr("Rotate Left"), "rotate.left", on { $0.library.turn($1, clockwise: false) })
         add(tr("Rotate Right"), "rotate.right", on { $0.library.turn($1, clockwise: true) })
@@ -347,6 +437,7 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         add(tr("Convert…"), "arrow.triangle.2.circlepath", on { $0.make(.convert, $1) })
         add(tr("Export…"), "square.and.arrow.up", on { $0.make(.export, $1) })
         m.addItem(.separator())
+        }
         add(tr("Show in Finder"), "folder", one { if let p = $0.library.picture($1) { NSWorkspace.shared.activateFileViewerSelecting([p.url]) } })
         add(tr("Copy"), "doc.on.doc", on { $0.copy($1) })
         add(tr("Copy Path"), "link", one { if let p = $0.library.picture($1) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.path, forType: .string) } })
@@ -397,6 +488,65 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         a.addButton(withTitle: tr("Cancel"))
         a.beginSheetModal(for: window) { [weak self] r in if r == .alertFirstButtonReturn { self?.library.deleteAlbum(row.album) } }
     }
+    // MARK: Import
+
+    func followDevices() {
+        let n = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
+            n.publisher(for: name).receive(on: RunLoop.main).sink { [weak self] note in
+                guard let self else { return }
+                if name != NSWorkspace.didMountNotification, let u = (note.userInfo?[NSWorkspace.volumeURLUserInfoKey] ?? note.userInfo?[NSWorkspace.oldVolumeURLUserInfoKey]) as? URL {
+                    // Pulled out while it was open. An import tells it in its summary, and an eject closed the card before.
+                    if name == NSWorkspace.didUnmountNotification, self.library.importing == nil, let c = self.library.card, c.path == u.path || isUnder(c.path, u.path) { self.state.say(tr("The card was disconnected")) }
+                    self.library.closeCard(u.path)
+                }
+                self.library.lookForDevices()
+            }.store(in: &bag)
+        }
+        library.lookForDevices()
+    }
+    private var ejecting: Set<String> = []
+    private func eject(_ path: String) {
+        if ejecting.contains(path) { return }       // a slow card takes a while, and a second click must not end in an error
+        if library.importing != nil { state.say(tr("An import is running")); return }
+        viewer.close()
+        gallery.canvas.hover.stop()       // a playing video keeps its file open
+        library.closeCard(path)
+        let name = (path as NSString).lastPathComponent
+        ejecting.insert(path)
+        state.say(tr("Ejecting %1…", name))
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            // Small pictures that were being read keep files of a slow card open for a few seconds more.
+            var problem: String?, tries = 0
+            repeat {
+                if tries > 0 { usleep(1_000_000) }
+                tries += 1; problem = nil
+                do { try NSWorkspace.shared.unmountAndEjectDevice(at: URL(fileURLWithPath: path)) } catch { problem = error.localizedDescription; NSLog("eject, try %d: %@", tries, "\(error as NSError)") }
+            } while problem != nil && tries < 15 && FileManager.default.fileExists(atPath: path)
+            if !FileManager.default.fileExists(atPath: path) { problem = nil }
+            let text = problem
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.ejecting.remove(path); self?.state.say(text ?? tr("%1 can be safely removed", name)); self?.library.lookForDevices() } }
+        }
+    }
+    @objc func importFrom(_ s: Any?) {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true; p.canChooseFiles = false
+        p.message = tr("Choose a card, a disk or a folder to import from. Nothing on it is changed.")
+        p.prompt = tr("Choose")
+        window.makeKeyAndOrderFront(nil)
+        p.beginSheetModal(for: window) { [weak self] r in
+            guard r == .OK, let u = p.url, let self else { return }
+            self.viewer.close()
+            self.library.openCard(u.standardizedFileURL.path, name: FileManager.default.displayName(atPath: u.path))
+        }
+    }
+    func importChosen() {
+        guard window.attachedSheet == nil, library.importing == nil, library.card?.looking == false else { return }
+        ImportDialog(library)?.show(over: window)
+    }
+    private func imported(_ r: Library.Report) {
+        if window.attachedSheet == nil { ReportSheet(r).show(over: window) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.imported(r) } }
+    }
     @objc func newAlbum(_ s: Any?) { window.makeKeyAndOrderFront(nil); viewer.close(); state.newAlbum() }
     @objc func find(_ s: Any?) { window.makeKeyAndOrderFront(nil); viewer.close(); state.searchFocus += 1 }
     @objc func openSettings(_ s: Any?) { settings.show(over: window) }
@@ -412,7 +562,12 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         else { gallery.resizeTiles(f, at: CGPoint(x: gallery.bounds.midX, y: gallery.bounds.midY)) }
     }
     @objc func rescan(_ s: Any?) { library.rescan() }
+    private var nothingToEdit: Bool {
+        if viewer.active { return viewer.model.picture.map { $0.video || $0.vector } ?? false }
+        switch pointed { case .nothing: return false; case .one(let i): return library.picture(i).map { $0.video || $0.vector } ?? false; case .selection: return library.pictures(nil).allSatisfy { $0.video || $0.vector } }
+    }
     func validateMenuItem(_ i: NSMenuItem) -> Bool {
+        if map != nil { return i.action == #selector(openSettings(_:)) }      // the picture under the map is not seen
         switch i.action {
         case #selector(rescan(_:)): i.isHidden = library.settings.autoLook; return !library.scanning
         case #selector(setView(_:)): i.state = TileLayout.Mode.allCases[i.tag] == library.mode ? .on : .off; return !viewer.active && !library.copiesShown
@@ -420,6 +575,8 @@ final class MainWindow: NSObject, NSWindowDelegate, GalleryHost, ViewerHost, NSM
         case #selector(setSort(_:)): i.state = Sorting.allCases[i.tag] == library.sorting ? .on : .off; return !viewer.active
         case #selector(setAscending(_:)): i.state = (i.tag == 1) == library.settings.ascending ? .on : .off; return !viewer.active
         case #selector(setSubfolders(_:)): i.state = library.settings.subfolders ? .on : .off; return !viewer.active
+        case #selector(rotateLeft(_:)) where library.cardShown, #selector(rotateRight(_:)) where library.cardShown, #selector(resizePictures(_:)) where library.cardShown, #selector(convertPictures(_:)) where library.cardShown, #selector(editPicture(_:)) where library.cardShown, #selector(moveToTrash(_:)) where library.cardShown: return false
+        case #selector(rotateLeft(_:)) where nothingToEdit, #selector(rotateRight(_:)) where nothingToEdit, #selector(resizePictures(_:)) where nothingToEdit, #selector(convertPictures(_:)) where nothingToEdit, #selector(exportPictures(_:)) where nothingToEdit, #selector(editPicture(_:)) where nothingToEdit: return false
         case #selector(rotateLeft(_:)), #selector(rotateRight(_:)), #selector(resizePictures(_:)), #selector(convertPictures(_:)), #selector(exportPictures(_:)): return window.attachedSheet == nil && pointed != .nothing && !(window.firstResponder is NSText) && (viewer.editor == nil || i.action == #selector(rotateLeft(_:)) || i.action == #selector(rotateRight(_:)))
         case #selector(editPicture(_:)): return window.attachedSheet == nil && viewer.editor == nil && (viewer.active || library.selection.count == 1 || library.selection.isEmpty && pointed != .nothing) && !(window.firstResponder is NSText)
         case #selector(moveToTrash(_:)) where viewer.editor != nil: return false

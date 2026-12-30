@@ -27,10 +27,12 @@ class Frost: NSVisualEffectView {
 final class Veil: NSView {
     var alpha = 1.0 { didSet { if alpha != oldValue { needsDisplay = true } } }
     var black = false { didSet { if black != oldValue { needsDisplay = true } } }
+    /// The same at every transparency. It once grew darker as it thinned, and the window was darkest in the middle of the slider.
+    static func tone(_ night: Bool) -> Double { night ? 0.12 : 0.93 }
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
         let night = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        layer?.backgroundColor = black ? .black : CGColor(gray: night ? 0.12 * alpha : 1 - 0.07 * alpha, alpha: alpha)
+        layer?.backgroundColor = black ? .black : CGColor(gray: Self.tone(night), alpha: alpha)
     }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

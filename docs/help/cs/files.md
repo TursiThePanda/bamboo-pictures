@@ -34,3 +34,7 @@ Složku přejmenujete přes pravé tlačítko a **Přejmenovat…**. Nové jmén
 ## Formáty
 
 JPEG, PNG, HEIC, AVIF, WebP, TIFF, GIF, BMP a JPEG XL a soubory RAW: DNG, CR2, CR3, NEF, ARW, RAF, ORF a RW2.
+
+Na Macu navíc PSD, JPEG 2000, TGA, EXR a HDR, soubory RAW: CRW, NRW, SR2, SRF, RWL, PEF, SRW, 3FR, FFF, IIQ, DCR, ERF a MRW a videa MOV, MP4, M4V, 3GP, MTS, M2TS, AVI a MPG.
+
+Vektorové obrázky a ikony, tedy soubory SVG, ICO a ICNS, se na Macu ukážou, když v Nastavení > Složky zapnete **Zobrazovat vektorové obrázky a ikony**. Obrázek SVG zůstane při přiblížení ostrý. Upravovat ho nejde.

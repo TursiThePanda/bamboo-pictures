@@ -56,7 +56,7 @@ final class HelpWindow {
             let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 820, height: 600), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = tr("Bamboo Pictures Help")
             w.isReleasedWhenClosed = false
-            w.contentViewController = NSHostingController(rootView: HelpView(book: book))
+            w.contentViewController = NSHostingController(rootView: HelpView(book: book).highlighted())
             w.setContentSize(CGSize(width: 820, height: 600))
             w.center()
             window = w

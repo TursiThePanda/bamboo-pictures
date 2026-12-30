@@ -12,12 +12,17 @@ final class Library: ObservableObject {
         var gap = 6.0, tileSize = 1.0, rowSize = 1.0
         var glass = 0.6             // how transparent the window is, 0 is solid; only on the Mac
         var wheel = "step"          // what scrolling an open picture does: step or zoom
+        var videoApp = ""           // the id of the app that opens videos; "" = this one
         var viewerFilm = false      // small pictures under the open one
         var pictureSize = "fit"     // of an open one: fit, fill or actual
         var autoLook = true         // for new pictures
         var slides = true           // all animations; the name is from the time when only the next picture moved
         var panelWidth = 232.0      // of the left panel
         var hiddenSections: [String] = []   // of the left panel: albums, folders, and single ones as album:3 or folder:/path
+        var drawings = false        // SVG and icons
+        var highlight = "accent"    // the colour of what is chosen; only on the Mac
+        var cache = 2000            // the most the small pictures may take on the disk, in MB; only on the Mac
+        var map = false             // the details show where a picture was taken; the map comes from the net
         var subfolders = true       // a folder shows also what is in its subfolders
         var flipped: Set<String> = []
         var start = "all"         // shown after the start: all, last, albums, starred, album:3 or folder:/path
@@ -30,6 +35,7 @@ final class Library: ObservableObject {
     let reader: ImageReading
     var store: Store?
     var all: [Picture] = []
+    private(set) var hasVideos = false
     private var haystack: [[UInt8]] = []     // for the search, same order as `all`
     var inRoots: [Bool] = []
     private var byPath: [String: Int] = [:]
@@ -48,6 +54,11 @@ final class Library: ObservableObject {
     private var watch: FolderWatch?
     // Used in LibraryCopies.swift
     var sums: [Int: Sum] = [:]              // by picture
+    var spots: [Int: Spot] = [:]            // the same, see Places.swift
+    var placeStop: CopyStop?
+    @Published var placesRead = 0
+    @Published var placesToRead = 0         // 0: nothing is read
+    let spotsChanged = PassthroughSubject<Void, Never>()
     var choices: [String: [Int]] = [:]        // as in Store.choices
     var settled: Set<String> = []       // sums of those that all stayed when the duplicates were opened; a row does not jump away under the mouse
     var copies: [Copy] = [], copyOf: [Int: Int] = [:]       // id to position in `copies`
@@ -74,6 +85,7 @@ final class Library: ObservableObject {
     @Published private(set) var selection: Set<Int> = []     // ids
     @Published private(set) var scanning = false
     @Published private(set) var scanned = 0
+    @Published private(set) var readingNew = false     // the scan has found something and reads it
     @Published private(set) var settings = Settings()
 
     private(set) var layout = TileLayout()
@@ -83,7 +95,7 @@ final class Library: ObservableObject {
     let layoutChanged = PassthroughSubject<Void, Never>()
     let scopeChanged = PassthroughSubject<Void, Never>()
 
-    @Published var scope = "all" { didSet { if scope != oldValue { settled = Set(copies.filter(\.all).map(\.sum)); stopCopies(); if scope != "opened" && !copiesShown { set { $0.last = scope } }; anchor = 0; clearSelection(); refresh(); lookForCopies(); scopeChanged.send(); if scope == "starred" { lookForFolders() } } } }
+    @Published var scope = "all" { didSet { if scope != oldValue { settled = Set(copies.filter(\.all).map(\.sum)); stopCopies(); if scope != "opened" && !copiesShown && !cardShown { set { $0.last = scope } }; anchor = 0; clearSelection(); refresh(); lookForCopies(); scopeChanged.send(); if scope == "starred" { lookForFolders() } } } }
     @Published var search = "" { didSet { if search != oldValue { refresh(); scopeChanged.send() } } }
 
     @Published var filter = Filter() { didSet { if filter != oldValue { limits = filter.limits; refresh(); scopeChanged.send() } } }
@@ -113,7 +125,7 @@ final class Library: ObservableObject {
         } catch {
             problem = "\(error)"
             store = nil
-            all = []; roots = []; albums = []; inAlbum = [:]; starredFolders = []; sums = [:]     // half a library would look like lost albums
+            all = []; roots = []; albums = []; inAlbum = [:]; starredFolders = []; sums = [:]; spots = [:]     // half a library would look like lost albums
             return
         }
         // A new library beside the text of an old one: the text is all that is left of its albums, so it is put aside for good.
@@ -135,6 +147,7 @@ final class Library: ObservableObject {
         inAlbum = try store.albumPictures()
         starredFolders = try store.starredFolders()
         sums = try store.sums()
+        spots = try store.spots()
         choices = try store.choices()
         ownOrder = [:]
     }
@@ -178,6 +191,10 @@ final class Library: ObservableObject {
     var scopeAlbum: Int { scope.hasPrefix("album:") ? Int(scope.dropFirst(6)) ?? 0 : 0 }
     func picture(_ i: Int) -> Picture? { shown.indices.contains(i) ? all[shown[i]] : nil }
     func index(of id: Int) -> Int? { place[id] }
+    /// Also those that are not shown now.
+    /// Those in the added folders. `all` also has the ones of folders that were removed, for the day they come back.
+    var present: [Picture] { all.indices.filter { inRoots[$0] && all[$0].id > 0 && !all[$0].missing }.map { all[$0] } }
+    func known(_ id: Int) -> Picture? { byId[id].map { all[$0] } }
     func isSelected(_ i: Int) -> Bool { picture(i).map { selection.contains($0.id) } ?? false }
     func headingTitle(_ h: TileLayout.Heading) -> String {
         guard let p = picture(h.first) else { return "" }
@@ -186,6 +203,17 @@ final class Library: ObservableObject {
         let f = Self.folder(p.path), name = String(Self.last(f))
         return twins.contains(name) ? "\(Self.last(Self.folder(f))) / \(name)" : name     // which of them
     }
+    /// The folders above the one of a heading, from the added folder down: a folder named by a date does not tell where it is from.
+    func headingPlace(_ h: TileLayout.Heading) -> [String] {
+        guard shownGroup == .folder, !copiesShown, let p = picture(h.first) else { return [] }
+        let f = String(Self.folder(p.path))
+        guard let root = roots.filter({ isUnder(f, $0) && f != $0 }).min(by: { $0.count < $1.count }) else { return [] }
+        let name = rootNames[root] ?? Self.shownName(root); rootNames[root] = name
+        return [name] + f.dropFirst(root.count).split(separator: "/").dropLast().map(String.init)
+    }
+    /// The name alone where the folders above it are shown too.
+    func headingName(_ h: TileLayout.Heading) -> String { headingPlace(h).isEmpty ? headingTitle(h) : picture(h.first).map { String(Self.last(Self.folder($0.path))) } ?? "" }
+    private var rootNames: [String: String] = [:]
     /// macOS shows some folders under a name in the user's language. Only those of the user and the system have one, and only the
     /// disk of the system is asked: a server that does not answer would hold the window.
     private static func shownName(_ path: String) -> String {
@@ -234,6 +262,11 @@ final class Library: ObservableObject {
         let ids = albumAndInside(album.id).reduce(into: Set<Int>()) { $0.formUnion(inAlbum[$1] ?? []) }
         return { [all] in ids.contains(all[$0].id) }
     }
+    /// The albums that hold a picture, the smart ones too. Not those that only have such an album in them.
+    func albums(of id: Int) -> [Album] {
+        guard id > 0, let i = byId[id] else { return [] }
+        return albums.filter { a in a.rule == nil ? inAlbum[a.id]?.contains(id) == true : belongs("album:\(a.id)")?(i) == true }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
 
     // MARK: Albums and folders as tiles
 
@@ -245,9 +278,11 @@ final class Library: ObservableObject {
     private var wantedMode: TileLayout.Mode { copiesShown ? .list : TileLayout.Mode(rawValue: settings.mode) ?? .tiles }
     var length: Double { film ? layout.length : max(layout.length, cardLayout.bottom > 0 ? cardLayout.bottom + CardLayout.pad : 0) }
 
+    /// With videos among them they are not all pictures.
+    func amount(_ n: Int) -> String { hasVideos ? trn("%n items", n) : trn("%n pictures", n) }
     private func card(_ a: Album) -> Card {
         let count = albumTree.first { $0.album == a.id }?.count ?? 0, inside = albums.filter { $0.parent == a.id }.count
-        let pictures = count == 0 ? tr("No pictures") : trn("%n pictures", count)
+        let pictures = count == 0 ? tr("No pictures") : amount(count)
         return Card(key: "album:\(a.id)", kind: a.rule == nil ? .album : .smart, name: a.name, detail: pictures + (inside == 0 ? "" : inside == 1 ? ", 1 album" : ", \(inside) albums"),
                     count: count, cover: covers["album:\(a.id)"].flatMap { byId[$0] }.map { all[$0] }, starred: a.starred)
     }
@@ -274,7 +309,7 @@ final class Library: ObservableObject {
             new = albums.filter(\.starred).map(card) + starredFolders.filter { f in roots.contains { f == $0 || isUnder(f, $0) } }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { f in
                 let count = folderCounts[f] ?? 0
                 let gone = awayFolders.contains(f)
-                return Card(key: "folder:" + f, kind: .folder, name: (f as NSString).lastPathComponent, detail: gone ? tr("Folder, not connected") : count == 0 ? tr("Folder, no pictures") : tr("Folder") + ", " + trn("%n pictures", count),
+                return Card(key: "folder:" + f, kind: .folder, name: (f as NSString).lastPathComponent, detail: gone ? tr("Folder, not connected") : count == 0 ? tr("Folder, no pictures") : tr("Folder") + ", " + amount(count),
                             count: count, cover: covers["folder:" + f].flatMap { byId[$0] }.map { all[$0] }, starred: true, away: gone)
             }
         } else if limits.active == 0, scopeAlbum != 0 { new = albums.filter { $0.parent == scopeAlbum }.map(card) }
@@ -283,10 +318,11 @@ final class Library: ObservableObject {
     }
 
     func refresh() {
+        hasVideos = all.contains { $0.length > 0 && !$0.missing }
         makeCopies()
-        let guests = scope == "opened", guest = guest, limits = limits, words = Self.words(search), belongs = guests ? nil : belongs(scope)
+        let guests = scope == "opened" || cardShown, card = cardShown ? String(scope.dropFirst(7)) : "", guest = guest, limits = limits, words = Self.words(search), belongs = guests ? nil : belongs(scope)
         shown = scope == "albums" ? [] : all.indices.filter { i in
-            guard guests ? all[i].id < 0 && all[i].folder == guest : inRoots[i], !all[i].missing, limits.passes(all[i]) else { return false }
+            guard guests ? all[i].id < 0 && (card.isEmpty ? all[i].folder == guest : isUnder(all[i].path, card)) : inRoots[i], !all[i].missing, limits.passes(all[i]) else { return false }
             if let belongs, !belongs(i) { return false }
             return words.allSatisfy { Self.contains(haystack[i], $0) }
         }
@@ -467,6 +503,11 @@ final class Library: ObservableObject {
             return (k, a.name, a.rule != nil)
         }
     }
+    /// The library takes them up or lets them go. What was starred or in an album is only out of sight and comes back with them.
+    func setCache(_ megabytes: Int) { guard megabytes != settings.cache else { return }; set { $0.cache = megabytes } }
+    func setDrawings(_ on: Bool) { guard on != settings.drawings else { return }; set { $0.drawings = on }; rescan() }
+    var kinds: Set<String> { Metadata.kinds(drawings: settings.drawings) }
+    func setVideoApp(_ id: String) { set { $0.videoApp = id } }
     func setSlides(_ on: Bool) { set { $0.slides = on } }
     func setViewerFilm(_ on: Bool) { set { $0.viewerFilm = on } }
     func setGlass(_ g: Double) { let v = min(1, max(0, (g * 100).rounded() / 100)); set { $0.glass = abs(v - 0.6) < 0.025 ? 0.6 : v } }
@@ -478,6 +519,8 @@ final class Library: ObservableObject {
     }
     func dropLook(_ name: String) { set { $0.looks.removeAll { $0.name == name } } }
     func setTheme(_ t: String) { set { $0.theme = t } }
+    func setHighlight(_ c: String) { set { $0.highlight = c } }
+    func setMap(_ on: Bool) { set { $0.map = on } }
     func setPaneWidth(_ w: Double) {
         guard w >= 1, w != input.width else { return }
         input.width = w
@@ -670,8 +713,8 @@ final class Library: ObservableObject {
     // MARK: Smart albums
 
     /// What is searched for now, as a rule.
-    var currentRule: Rule { Rule(filter: filter, search: search.trimmingCharacters(in: .whitespaces), within: scope == "albums" || scope == "opened" || copiesShown ? "all" : scope) }
-    var canSaveRule: Bool { limits.wrong.isEmpty && scope != "opened" && !copiesShown && (limits.active > 0 || !currentRule.search.isEmpty) }
+    var currentRule: Rule { Rule(filter: filter, search: search.trimmingCharacters(in: .whitespaces), within: scope == "albums" || scope == "opened" || cardShown || copiesShown ? "all" : scope) }
+    var canSaveRule: Bool { limits.wrong.isEmpty && scope != "opened" && !cardShown && !copiesShown && (limits.active > 0 || !currentRule.search.isEmpty) }
     @discardableResult func createSmartAlbum(_ name: String, _ rule: Rule) -> Int {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         var id = 0
@@ -755,7 +798,7 @@ final class Library: ObservableObject {
         guard to != "all", problem.isEmpty else { return }
         if to.hasPrefix("album:") {
             // An album that was open last and is deleted now needs no words.
-            if album(Int(to.dropFirst(6)) ?? 0) == nil { if settings.start != "last" { onNews?(.failed(tr("The album chosen for the start is gone"))) }; return }
+            if album(Int(to.dropFirst(6)) ?? 0) == nil { if settings.start != "last" { onNews?(.failed(tr("The album chosen to show at launch no longer exists"))) }; return }
         } else if to.hasPrefix("folder:") {
             let f = String(to.dropFirst(7)), name = (f as NSString).lastPathComponent
             guard roots.contains(where: { f == $0 || isUnder(f, $0) }) else { if settings.start != "last" { onNews?(.failed(tr("%1 is not in the library any more", name))) }; return }
@@ -814,6 +857,10 @@ final class Library: ObservableObject {
         }
         anchor = p.id
         selection = s
+    }
+    func addToSelection(_ paths: [String]) {
+        let ids = paths.compactMap { guests[$0] }.map { all[$0].id }.filter { place[$0] != nil }
+        if !ids.isEmpty { selection.formUnion(ids) }
     }
     func selectAll() { selection = Set(place.keys) }
     func clearSelection() { if !selection.isEmpty { selection = [] } }
@@ -1084,19 +1131,20 @@ final class Library: ObservableObject {
         self.whole = whole
         fresh = 0
         let s = Scan(roots: folders, known: Dictionary(byPath.map { (all[$1].path, Scan.Known(id: all[$1].id, modified: all[$1].modified, bytes: all[$1].bytes, created: all[$1].created, read: all[$1].readable, edited: all[$1].edited)) }, uniquingKeysWith: { a, _ in a }),
-                     again: whole ? !triedAgain : !changes, had: had, reader: reader)
+                     again: whole ? !triedAgain : !changes, had: had, kinds: kinds, reader: reader)
         if whole { triedAgain = true }
         scan = s
         serial += 1
         if whole { scanStart = Date() }     // one folder says nothing about the time that all take
         scanning = true
         scanned = 0
+        readingNew = false
         Thread.detachNewThread { [weak self] in
-            let result = s.run { batch in DispatchQueue.main.async { MainActor.assumeIsolated { self?.take(batch) } } }
+            let result = s.run(begun: { DispatchQueue.main.async { MainActor.assumeIsolated { if let self, self.scan === s { self.readingNew = true } } } }) { batch in DispatchQueue.main.async { MainActor.assumeIsolated { self?.take(batch) } } }
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.finish(s, result) } }
         }
     }
-    func stop() { scan?.stop = true; saving?.cancel(); saveSettings() }
+    func stop() { scan?.stop = true; cardStop?.stop(); importStop?.stop(); saving?.cancel(); saveSettings() }
 
     // MARK: A picture opened from the system
 
@@ -1118,14 +1166,14 @@ final class Library: ObservableObject {
         var new = Scan.fresh(path, v)
         new.edited = Edits.stamp(path)
         let p = Metadata.read(new, with: reader), folder = p.folder
-        guard p.readable || Metadata.suffixes.contains(url.pathExtension.lowercased()) else { onNews?(.failed(tr("%1 is not a picture this app can read", name))); return }
+        guard p.readable || Metadata.kinds(drawings: true).contains(url.pathExtension.lowercased()) else { onNews?(.failed(tr("%1 is not a picture this app can read", name))); return }
         search = ""
         filter = Filter()
         // A scan leaves some folders out.
         var root = roots.first { r in isUnder(path, r) && !path.dropFirst(r.count).split(separator: "/").contains { $0.hasPrefix(".") || Scan.never.contains(String($0)) || $0.hasSuffix(".photoslibrary") } }
         // Also what it reaches only through a link or inside a package, and names it does not know: it would call the picture gone.
         if let r = root {
-            var up = path, plain = Metadata.suffixes.contains(url.pathExtension.lowercased())
+            var up = path, plain = kinds.contains(url.pathExtension.lowercased())
             while plain, isUnder(up, r) {
                 let v = try? URL(fileURLWithPath: up).resourceValues(forKeys: [.isSymbolicLinkKey, .isPackageKey])
                 if v?.isSymbolicLink == true || v?.isPackage == true { plain = false }
@@ -1175,10 +1223,10 @@ final class Library: ObservableObject {
     /// The other pictures of the folder, without those in its subfolders.
     private func readGuests() {
         guestTurn += 1
-        let turn = guestTurn, folder = guest, reader = reader
+        let turn = guestTurn, folder = guest, reader = reader, kinds = kinds
         let known = guests.values.filter { !all[$0].missing }.reduce(into: [String: [Int]]()) { $0[all[$1].path] = [all[$1].modified, all[$1].bytes, all[$1].edited] }
         Thread.detachNewThread { [weak self] in
-            let found = Scan.inside(folder), seen = Set(found.map(\.path)), new = found.filter { known[$0.path] != [$0.modified, $0.bytes, $0.edited] }
+            let found = Scan.inside(folder, kinds), seen = Set(found.map(\.path)), new = found.filter { known[$0.path] != [$0.modified, $0.bytes, $0.edited] }
             for start in stride(from: 0, through: new.count, by: 200) {
                 let part = Array(new[start..<min(new.count, start + 200)]), last = start + 200 > new.count
                 let out = UnsafeMutableBufferPointer<Picture>.allocate(capacity: part.count)
@@ -1190,7 +1238,7 @@ final class Library: ObservableObject {
                 let going = DispatchQueue.main.sync { MainActor.assumeIsolated { () -> Bool in
                     guard let self, self.guestTurn == turn else { return false }
                     self.takeGuests(read)
-                    let gone = last ? self.guests.values.map { self.all[$0] }.filter { !$0.missing && $0.folder == folder && !seen.contains($0.path) && Metadata.suffixes.contains(($0.path as NSString).pathExtension.lowercased()) }.map(\.id) : []
+                    let gone = last ? self.guests.values.map { self.all[$0] }.filter { !$0.missing && $0.folder == folder && !seen.contains($0.path) && kinds.contains(($0.path as NSString).pathExtension.lowercased()) }.map(\.id) : []
                     if !gone.isEmpty { self.setMissing(gone, true) } else if !read.isEmpty { self.refresh(); self.rebuildTrees() }
                     return true
                 } }
@@ -1224,6 +1272,13 @@ final class Library: ObservableObject {
     private var touched: Set<String> = []        // deleted or brought back while a scan runs, which does not know it
     var canUndo: Bool { !undoing.isEmpty }
 
+    // Used in LibraryImport.swift
+    @Published var devices: [Device] = []
+    @Published var card: Source?
+    @Published var importing: Import.Progress?
+    var onImported: ((Report) -> Void)?
+    var cardTurn = 0, cardStop: CopyStop?, importStop: CopyStop?
+
     // Used in LibraryEdits.swift
     @Published var copiedLook: Edits.Look?
     @Published var work: Work?
@@ -1231,6 +1286,10 @@ final class Library: ObservableObject {
     let workQueue = DispatchQueue(label: "work", qos: .userInitiated)
     func rowOf(_ path: String) -> Picture? { byPath[path].map { all[$0] } }
     func keepForUndo(_ files: [Gone]) { undoing.append(files.filter { !$0.bin.isEmpty }) }
+    func dropGuests(under folder: String) {
+        let ids = guests.filter { isUnder($0.key, folder) }.map { all[$0.value].id }
+        if !ids.isEmpty { setMissing(ids, true) }
+    }
     func hideGuest(_ id: Int) { setMissing([id], true) }
     /// The originals of what was replaced are back under their names.
     private func unmake(_ files: [Gone]) {
@@ -1260,6 +1319,7 @@ final class Library: ObservableObject {
         rebuildTrees()
     }
     func trash(_ index: Int? = nil) {
+        if refusesCard() { return }
         if copiesShown { removeCopies(Set(pictures(index).map(\.id))); return }        // the last one of the same files never goes from here
         remove(pictures(index).map { Gone(id: $0.id, path: $0.path) }, forever: false)
     }
@@ -1343,7 +1403,7 @@ final class Library: ObservableObject {
                 self.give(&files, back: true)
                 self.unmake(came)
                 if !ids.isEmpty { self.setMissing(ids, false); self.onNews?(.restored(ids.compactMap { self.index(of: $0) }.min(), ids.count)) }
-                if !name.isEmpty { self.onNews?(.failed(tr("%1 could not be brought back. Look for it in the Trash.", name))) }
+                if !name.isEmpty { self.onNews?(.failed(tr("%1 could not be restored. Look for it in the Trash.", name))) }
                 self.goOn()
             } }
         }
@@ -1437,6 +1497,7 @@ final class Library: ObservableObject {
         touched = []
         scan = nil
         scanning = false
+        readingNew = false
         if renaming != nil { toScan = []; startRename(); return }
         if whole { lookLater() } else if !s.stop, !quiet, let f = s.roots.first { onNews?(.scanned((f as NSString).lastPathComponent, fresh, !result.skipped.contains(f))) }
         if !toScan.isEmpty { start([toScan.removeFirst()], whole: false) } else if again { again = false; rescan() } else if !changed.isEmpty { lookAtChanges() } else { lookForCopies() }
@@ -1452,6 +1513,6 @@ extension Library.Settings {
         read(.mode, &mode); read(.group, &group); read(.theme, &theme); read(.sort, &sort); read(.ascending, &ascending)
         read(.glass, &glass); read(.gap, &gap); read(.tileSize, &tileSize); read(.rowSize, &rowSize)
         read(.wheel, &wheel); read(.viewerFilm, &viewerFilm); read(.subfolders, &subfolders); read(.pictureSize, &pictureSize); read(.autoLook, &autoLook); read(.slides, &slides); read(.panelWidth, &panelWidth); read(.hiddenSections, &hiddenSections); read(.flipped, &flipped)
-        read(.start, &start); read(.last, &last); read(.quietCopies, &quietCopies); read(.looks, &looks)
+        read(.start, &start); read(.last, &last); read(.videoApp, &videoApp); read(.drawings, &drawings); read(.highlight, &highlight); read(.map, &map); read(.cache, &cache); read(.quietCopies, &quietCopies); read(.looks, &looks)
     }
 }

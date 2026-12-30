@@ -80,6 +80,7 @@ final class TileCanvas: NSView {
     private let mark = StillLayer()
     let line = Floating(EmptyView())        // tells of duplicates above the pictures
     private var lineLook: CopyLine.Look?, lineWidth = 0.0
+    let hover = HoverFilm()
     private var hot: Int?, pressed: Int?, pressedAt = CGPoint.zero
     private var lib: Library { gallery.library }
 
@@ -108,6 +109,7 @@ final class TileCanvas: NSView {
 
     var active: Bool { lib.film == strip }
 #if TESTING
+    func markColour(_ i: Int) -> CGColor? { tiles[i]?.markColour }
     func told(_ i: Int) -> (path: String, room: Double, need: Double)? { tiles[i]?.told }
     func pillOnPicture(_ i: Int) -> Bool { tiles[i]?.pillOnPicture ?? false }
     var drawn: Int { tiles.values.filter { $0.drawn }.count }
@@ -135,8 +137,9 @@ final class TileCanvas: NSView {
                 var f = l.rects[i]
                 if strip { f.origin.y += 4 }
                 t.show(i, p, frame: f, look: .init(kind: strip ? .strip : lib.mode == .list ? .line : .tile, radius: lib.radius, marked: !strip && lib.isSelected(i), hot: hot == i,
-                                                   cursor: !strip && gallery.keys && gallery.current == i, current: gallery.current == i, ghost: !strip && gallery.opened == i, scale: scale, moment: lib.moment(p), copy: strip ? .none : lib.copyState(p)), thumbs: gallery.thumbs)
+                                                   cursor: !strip && gallery.keys && gallery.current == i, current: gallery.current == i, ghost: !strip && gallery.opened == i, scale: scale, moment: lib.moment(p), copy: strip ? .none : lib.copyState(p), old: !strip && lib.isKnownOnCard(p)), thumbs: gallery.thumbs)
             }
+            hover.follow(gallery.opened == nil ? hot.flatMap { lib.picture($0) } : nil, hot.flatMap { tiles[$0] })
             placeLine()
             showTitles(from, to, scale)
             showCards(from, to, scale)
@@ -164,7 +167,7 @@ final class TileCanvas: NSView {
         for (k, t) in cards where !used.contains(k) { t.clear(); cards[k] = nil }
         if let h = hotCard, !used.contains(h) { hotCard = nil }
     }
-    private func clear() { if !strip, line.superview != nil { line.removeFromSuperview() }; for t in cards.values { t.clear() }; cards = [:]; hotCard = nil; for t in tiles.values { t.clear(); spare.append(t) }; tiles = [:]; hot = nil; titles.forEach { $0.0.isHidden = true; $0.1.isHidden = true } }
+    private func clear() { hover.stop(); if !strip, line.superview != nil { line.removeFromSuperview() }; for t in cards.values { t.clear() }; cards = [:]; hotCard = nil; for t in tiles.values { t.clear(); spare.append(t) }; tiles = [:]; hot = nil; titles.forEach { $0.0.isHidden = true; $0.1.isHidden = true } }
 
     private func showTitles(_ from: Double, _ to: Double, _ scale: Double) {
         let h = lib.input.grouped ? lib.layout.headings : []
@@ -177,7 +180,7 @@ final class TileCanvas: NSView {
                     layer!.addSublayer(a); layer!.addSublayer(b)
                     titles.append((a, b))
                 }
-                let (a, b) = titles[used], text = lib.headingTitle(h[i])
+                let (a, b) = titles[used], text = strip ? lib.headingTitle(h[i]) : lib.headingName(h[i])
                 a.isHidden = !strip && i == gallery.stuck; b.isHidden = strip || a.isHidden
                 a.string = text; a.contentsScale = scale; b.contentsScale = scale
                 a.foregroundColor = (strip ? NSColor.secondaryLabelColor : NSColor.labelColor).cgColor
@@ -187,7 +190,7 @@ final class TileCanvas: NSView {
                     let room = max(30, (i + 1 < h.count ? h[i + 1].pos : lib.layout.length) - h[i].pos - 10)
                     let w = min(room, ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width) + 2)
                     a.frame = CGRect(x: max(h[i].pos, min(from + 4, h[i].pos + room - w)), y: 2, width: w, height: 16)
-                } else { place(a, b, text, h[i].count, y: h[i].pos, before: i == 0 && line.superview != nil ? line.frame.minX - 16 : .infinity) }
+                } else { place(a, b, text, h[i], y: h[i].pos, before: i == 0 && line.superview != nil ? line.frame.minX - 16 : .infinity) }
                 used += 1
                 i += 1
             }
@@ -195,18 +198,29 @@ final class TileCanvas: NSView {
         for t in titles[used...] { t.0.isHidden = true; t.1.isHidden = true }
     }
 
-    private func place(_ a: CATextLayer, _ b: CATextLayer, _ text: String, _ count: Int, y: Double, before end: Double = .infinity) {
+    private func place(_ a: CATextLayer, _ b: CATextLayer, _ text: String, _ h: TileLayout.Heading, y: Double, before end: Double = .infinity) {
         let x = max(16, lib.margin), w = min(max(40, end - x - 100), ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 15, weight: .semibold)]).width) + 2)
         a.frame = CGRect(x: x, y: y, width: w, height: 20)
-        b.string = trn("%n pictures", count)
-        b.frame = CGRect(x: x + w + 10, y: y + 3, width: 160, height: 17)
+        let room = max(0, min(end, bounds.width - x) - x - w - 10)
+        b.string = Self.line(lib.amount(h.count), lib.headingPlace(h), room)
+        b.frame = CGRect(x: x + w + 10, y: y + 3, width: max(room, 100), height: 17)
+    }
+    /// The number of pictures and where the folder is. What does not fit goes from the left: the nearest folder says the most.
+    static func line(_ amount: String, _ place: [String], _ room: Double) -> String {
+        var rest = place[...], cut = false
+        while !rest.isEmpty {
+            let s = amount + "  ·  " + (cut ? "… › " : "") + rest.joined(separator: " › ")
+            if (s as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width + 2 <= room || rest.count == 1 { return s }
+            rest = rest.dropFirst(); cut = true
+        }
+        return amount
     }
     func fill(_ s: StickyTitle, _ h: TileLayout.Heading) {
-        let text = lib.headingTitle(h), scale = window?.backingScaleFactor ?? 2
+        let text = lib.headingName(h), scale = window?.backingScaleFactor ?? 2
         effectiveAppearance.performAsCurrentDrawingAppearance {
             s.title.string = text; s.title.contentsScale = scale; s.count.contentsScale = scale
             s.title.foregroundColor = NSColor.labelColor.cgColor; s.count.foregroundColor = NSColor.secondaryLabelColor.cgColor
-            place(s.title, s.count, text, h.count, y: StickyTitle.inset)
+            place(s.title, s.count, text, h, y: StickyTitle.inset)
         }
     }
 
@@ -222,8 +236,15 @@ final class TileCanvas: NSView {
         let over = visibleRect.contains(p) && !gallery.busy
         setHot(over ? index(at: p) : nil, over ? card(at: p) : nil)
     }
-    override func mouseMoved(with e: NSEvent) { if !gallery.busy { let p = convert(e.locationInWindow, from: nil); setHot(index(at: p), card(at: p)) } }
-    override func mouseExited(with e: NSEvent) { setHot(nil) }
+#if TESTING
+    /// The mouse of the person at the computer, while a test points at a tile. Events of the test have no time.
+    static var alone = false, others = 0
+    private func foreign(_ e: NSEvent) -> Bool { guard Self.alone, e.timestamp != 0 else { return false }; Self.others += 1; return true }
+#else
+    private func foreign(_ e: NSEvent) -> Bool { false }
+#endif
+    override func mouseMoved(with e: NSEvent) { if !gallery.busy, !foreign(e) { let p = convert(e.locationInWindow, from: nil); setHot(index(at: p), card(at: p)) } }
+    override func mouseExited(with e: NSEvent) { if !foreign(e) { setHot(nil) } }
     override func mouseDown(with e: NSEvent) {
         gallery.takeKeys()
         pressedAt = convert(e.locationInWindow, from: nil)
@@ -270,7 +291,7 @@ final class TileCanvas: NSView {
         if t != target { target = t; refresh() }
         guard case .place(let i, let after) = d else { mark.isHidden = true; return }
         let r = lib.layout.rects[i], half = max(3, lib.input.gap) / 2
-        effectiveAppearance.performAsCurrentDrawingAppearance { mark.backgroundColor = NSColor.controlAccentColor.cgColor }
+        effectiveAppearance.performAsCurrentDrawingAppearance { mark.backgroundColor = Highlight.color.cgColor }
         mark.frame = lib.mode == .list ? CGRect(x: r.minX, y: (after ? r.maxY + 1 : r.minY - 1) - 1.5, width: r.width, height: 3)
             : CGRect(x: min(bounds.width - 3, max(0, (after ? r.maxX + half : r.minX - half) - 1.5)), y: r.minY, width: 3, height: r.height)
         mark.isHidden = false
@@ -314,7 +335,7 @@ final class TileCanvas: NSView {
             guard let p = lib.picture(i), let t = tiles[i], let window else { return nil }
             let e = TileElement()
             e.setAccessibilityRole(.button)
-            let copy = lib.copyState(p) == .stays ? ", " + tr("Stays") : ""
+            let copy = lib.copyState(p) == .stays ? ", " + tr("Stays") : lib.isKnownOnCard(p) ? ", " + tr("Already imported") : ""
             e.setAccessibilityLabel((p.starred ? p.name + ", " + tr("starred") : p.name) + copy)
             e.setAccessibilityHelp(p.shownFolder)
             e.setAccessibilitySelected(lib.isSelected(i))

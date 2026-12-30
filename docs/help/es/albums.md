@@ -12,7 +12,7 @@ Un álbum es una lista de imágenes. Los archivos se quedan en sus carpetas, as�
 
 La portada es la imagen más reciente. Para elegir otra, haga clic derecho en una imagen del álbum y elija **Usar como portada del álbum**.
 
-Arrastre una imagen a otro lugar y el álbum tendrá su orden propio. Ordenar de otra forma no lo borra: **Orden propio de este álbum** lo recupera.
+Arrastre una imagen a otro lugar y el álbum tendrá su orden propio. Ordenar de otra forma no lo borra: **Orden personalizado** lo recupera.
 
 ## Álbumes inteligentes
 

@@ -5,6 +5,7 @@ Bamboo Pictures muestra las imágenes de las carpetas que usted elija. Las imág
 Las mismas páginas están en la app: en el Mac, en el menú Ayuda; en Linux y Windows, abajo en el panel izquierdo. Las páginas dicen Ctrl; en el Mac es ⌘.
 
 - [Primeros pasos](start.md)
+- [Importar desde una tarjeta](import.md)
 - [Ver y buscar](browse.md)
 - [Una imagen abierta](viewer.md)
 - [Editar una imagen](edit.md)

@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CoreLocation
 import SwiftUI
 
 @MainActor
@@ -9,6 +10,8 @@ final class ViewerModel: ObservableObject {
     @Published var count = 0
     @Published var details = false
     @Published var editor: EditorModel?
+    @Published var plays = false        // a video that can be played, so its controls are in the bar
+    @Published var tight = false        // and they need the room
 }
 
 @MainActor
@@ -25,13 +28,15 @@ protocol ViewerHost: AnyObject {
     func undoTrash()
     func make(_ kind: Making.Kind, _ index: Int?)
     func say(_ text: String)
+    func showMap(_ at: CLLocationCoordinate2D)
+    func outsideMenu(_ index: Int, before: @escaping @MainActor () -> Void) -> NSMenu
 }
 
 /// One picture over the whole window. It grows from its tile and goes back into it.
 @MainActor
 final class ViewerView: NSView, NSMenuItemValidation {
     let library: Library, thumbs: Thumbs
-    let model = ViewerModel()
+    let model = ViewerModel(), video = FilmPlayer()
     weak var host: ViewerHost?
     private(set) var index: Int?
     private var pictureId = 0
@@ -62,6 +67,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
     var editor: EditorModel? { model.editor }
 #if TESTING
     var showing: CGImage? { art.contents.map { $0 as! CGImage } }
+    var shownFrame: CGRect { art.frame }
 #endif
     static let sideWidth = 290.0
     private(set) var bars: [NSView] = []
@@ -94,8 +100,8 @@ final class ViewerView: NSView, NSMenuItemValidation {
         layer!.addSublayer(message)
         isHidden = true
         addSubview(strip)
-        bars = [Floating(ViewerBack(viewer: self)), Floating(ViewerBottom(model: model, library: library, viewer: self)), Floating(ViewerTitle(model: model))]
-        let details = NSHostingView(rootView: ViewerDetails(model: model, close: { [weak self] in self?.toggleDetails() }))
+        bars = [Floating(ViewerBack(viewer: self).highlighted()), Floating(ViewerBottom(model: model, library: library, viewer: self).highlighted()), Floating(ViewerTitle(model: model).highlighted())]
+        let details = NSHostingView(rootView: ViewerDetails(model: model, library: library, close: { [weak self] in self?.toggleDetails() }, go: { [weak self] in self?.show($0) }, large: { [weak self] in self?.host?.showMap($0) }).highlighted())
         details.sizingOptions = []
         details.safeAreaRegions = []
         details.autoresizingMask = [.width, .height]
@@ -107,6 +113,10 @@ final class ViewerView: NSView, NSMenuItemValidation {
         library.$settings.map(\.pictureSize).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.free = false; self?.shift = .zero; self?.showControls() }.store(in: &bag)
         library.$settings.map(\.viewerFilm).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.showControls() }.store(in: &bag)
         library.layoutChanged.sink { [weak self] in self?.follow() }.store(in: &bag)
+        video.$playing.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.wake() }.store(in: &bag)
+        video.$failed.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] bad in if bad { self?.cannotPlay() } }.store(in: &bag)
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification).sink { [weak self] n in if let self, n.object as? NSWindow === self.window { self.video.pause() } }.store(in: &bag)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self))
         model.$details.dropFirst().removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.showControls() }.store(in: &bag)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -130,10 +140,13 @@ final class ViewerView: NSView, NSMenuItemValidation {
     var area: CGRect { editing ? CGRect(x: 24, y: 60, width: max(1, bounds.width - Self.sideWidth - 48), height: max(1, bounds.height - 60 - 84)) : CGRect(x: 0, y: 0, width: max(1, bounds.width - (aside ? Self.sideWidth : 0)), height: max(1, bounds.height - lift)) }
     /// The open picture with the size it is shown in now.
     private var shape: Picture? {
-        guard let e = editor, var p = model.picture else { return model.picture }
+        guard let e = editor, var p = model.picture else { return earlier ?? model.picture }
         p.width = max(1, Int(e.shown.width)); p.height = max(1, Int(e.shown.height))
         return p
     }
+    /// The picture as it was before it got another shape, by a turn for example. It keeps its place until the new one is
+    /// ready and both change together, or the old one would be pressed into the new shape for a moment.
+    private var earlier: Picture?
     private var fit: CGSize { fit(shape) }
     private func fit(_ p: Picture?) -> CGSize {
         let a = p?.aspect ?? 1, h = min(area.height, area.width / a)
@@ -144,7 +157,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
     var home: Double { home(shape) }
     private func home(_ p: Picture?) -> Double {
         let size = editing ? "fit" : library.settings.pictureSize, fit = fit(p)
-        guard size != "fill", let p, p.width > 0, fit.width > 0 else { return 1 }
+        guard size != "fill", let p, !(p.vector && size == "fit"), p.width > 0, fit.width > 0 else { return 1 }
         let actual = Double(p.width) / (window?.backingScaleFactor ?? 2) / fit.width
         return size == "actual" ? actual : min(1, actual)
     }
@@ -166,6 +179,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         let spareX = max(0, (fit.width * z - area.width) / 2), spareY = max(0, (fit.height * z - area.height) / 2)
         shift = CGPoint(x: min(spareX, max(-spareX, s.x)), y: min(spareY, max(-spareY, s.y)))
         art.frame = pictureFrame
+        video.layer.frame = art.bounds
         marks.picture = pictureFrame
         load()
         window?.invalidateCursorRects(for: self)
@@ -197,7 +211,12 @@ final class ViewerView: NSView, NSMenuItemValidation {
         // In the middle of the picture, as long as it does not touch the button.
         let room = wide0 - bars[0].frame.maxX - 32, wide = min(sizes[2].width, max(60, room))
         bars[2].frame = CGRect(x: max(bars[0].frame.maxX + 16, ((wide0 - wide) / 2).rounded()), y: (26 - sizes[2].height / 2).rounded(), width: wide, height: sizes[2].height)
-        bars[1].frame = CGRect(x: ((wide0 - sizes[1].width) / 2).rounded(), y: (editing ? bounds.height : a.height) - 22 - sizes[1].height, width: sizes[1].width, height: sizes[1].height)
+        // One row in every width: first the bar of the position gets shorter, then the words go.
+        if model.plays && !model.tight { roomy = sizes[1].width - FilmControls.long + FilmControls.short }
+        let tight = model.plays && wide0 - 20 < roomy
+        if tight != model.tight { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { if let self, self.model.tight != tight { self.model.tight = tight; self.needsLayout = true } } } }
+        let long = model.plays ? min(sizes[1].width, wide0 - 20) : sizes[1].width
+        bars[1].frame = CGRect(x: ((wide0 - long) / 2).rounded(), y: (editing ? bounds.height : a.height) - 22 - sizes[1].height, width: long, height: sizes[1].height)
     }
     /// Goes to the new places in one movement. What is added fades to nothing, so another change on the way does not jump.
     private func glide() {
@@ -229,12 +248,18 @@ final class ViewerView: NSView, NSMenuItemValidation {
         index = i
         pictureId = p.id
         model.picture = p; model.index = i; model.count = library.count
+        earlier = nil
         free = false; zoom = home; shift = .zero
         shownKey = ""; sharp = false
         effectiveAppearance.performAsCurrentDrawingAppearance {
             message.foregroundColor = NSColor.secondaryLabelColor.cgColor
             art.backgroundColor = p.readable ? NSColor.labelColor.withAlphaComponent(0.09).cgColor : nil
         }
+        message.string = p.video ? tr("This video cannot be played here") : tr("This picture cannot be read")
+        quiet = false
+        video.show(p)
+        if video.picture != nil { video.layer.frame = art.bounds; art.addSublayer(video.layer) }
+        if model.plays != (video.picture != nil) { model.plays = video.picture != nil }
         message.contentsScale = window?.backingScaleFactor ?? 2
         message.isHidden = p.readable
         art.contents = nil
@@ -283,15 +308,17 @@ final class ViewerView: NSView, NSMenuItemValidation {
         endSlide()
         model.details = false
         showControls()
+        video.close()
         let from = art.presentation()?.frame ?? pictureFrame
         zoom = 1; shift = .zero
         host.viewerControls(shown: true)
         move(from, host.tileFrame(i), 0, library.radius, open: false) { [weak self] in self?.gone() }
     }
     private func gone() {
+        video.close(); model.plays = false
         keepEdits()
         model.editor = nil; showEditor()
-        waiting = nil
+        waiting = nil; earlier = nil
         index = nil
         endSlide()
         leaving = false; moving = false
@@ -444,7 +471,12 @@ final class ViewerView: NSView, NSMenuItemValidation {
         let moved = i != index
         index = i
         model.index = i; model.count = library.count
-        if let old = waiting, p.edited == old {} else if model.picture != p { waiting = nil; model.picture = p }        // until they are written it stays as it was left
+        if let old = waiting, p.edited == old {} else if model.picture != p {
+            waiting = nil
+            if !p.readable || p.video { earlier = nil }
+            else if earlier == nil, editor == nil, art.contents != nil, let q = model.picture, q.width != p.width || q.height != p.height { earlier = q }
+            model.picture = p
+        }        // until they are written it stays as it was left
         if moved { host?.viewerChanged(i) }
         film.show(i, animated: false)
         film.rebuild()
@@ -458,19 +490,24 @@ final class ViewerView: NSView, NSMenuItemValidation {
         let scale = window?.backingScaleFactor ?? 2
         if art.contents == nil { art.contents = thumbs.cached(p, 1280) ?? thumbs.cached(p, 640) ?? thumbs.cached(p, 320) }
         let screen = Int((max(bounds.width, bounds.height) * scale / 512).rounded(.up)) * 512
-        let pixels = zoom > 1.2 || zoom > 1 && library.settings.pictureSize == "actual" ? 8192 : max(1024, screen), key = "\(p.id)/\(p.modified)/\(p.edited)/\(pixels)"
+        // A drawing is drawn again for the size it is shown in, in few steps.
+        let long = max(fit.width, fit.height) * zoom * scale
+        let pixels = p.vector ? [1024, 2048, 4096].first { Double($0) >= long } ?? 8192 : zoom > 1.2 || zoom > 1 && library.settings.pictureSize == "actual" ? 8192 : max(1024, screen), key = "\(p.id)/\(p.modified)/\(p.edited)/\(pixels)"
         guard key != shownKey else { return }
-        if let i = thumbs.cached(p, pixels, large: true) { put(i); shownKey = key; return }
+        if let i = thumbs.cached(p, pixels, large: true) { shownKey = key; put(i); return }
         if moving { return }
         shownKey = key
         ticket?.cancel()
         ticket = thumbs.load(p, pixels, large: true) { [weak self] i in
             guard let self, self.shownKey == key else { return }
-            if let i { self.put(i) } else if self.art.contents == nil { self.message.isHidden = false; self.art.backgroundColor = nil; self.under.isHidden = true }
+            if let i { self.put(i) } else { self.settle() }
+            if i == nil, self.art.contents == nil { self.message.isHidden = false; self.art.backgroundColor = nil; self.under.isHidden = true }
             self.prepare(screen)
         }
     }
-    private func put(_ i: CGImage) { art.contents = i; art.backgroundColor = nil; sharp = true; under.isHidden = true; under.contents = nil }
+    private func put(_ i: CGImage) { art.contents = i; art.backgroundColor = nil; sharp = true; under.isHidden = true; under.contents = nil; settle() }
+    /// The picture that is shown now gets its own shape.
+    private func settle() { if earlier != nil { earlier = nil; arrange() } }
     /// The next and the previous picture are made ready.
     private func prepare(_ pixels: Int) {
         ahead.forEach { $0.cancel() }
@@ -481,7 +518,42 @@ final class ViewerView: NSView, NSMenuItemValidation {
 
     // MARK: Controls
 
-    var controls: Bool { active && !leaving && !bare && !moving }
+    var controls: Bool { active && !leaving && !bare && !moving && !quiet }
+    /// While a video plays and the pointer rests, nothing lies over it.
+    private(set) var quiet = false
+    private var roomy = 0.0      // the least width of the bar with all its words
+    private var rest: DispatchWorkItem?
+    static var patience = 2.5
+#if TESTING
+    static var pointerAway = false      // the person at the computer may have the mouse over the window of the test
+    private var pointer: CGPoint? { Self.pointerAway ? nil : window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) } }
+#else
+    private var pointer: CGPoint? { window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) } }
+#endif
+    private func wake() {
+        rest?.cancel(); rest = nil
+        if quiet { quiet = false; fade() }
+        guard active, video.playing else { return }
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated {
+            guard let self, self.video.playing, self.controls, !self.model.details else { return }
+            if let p = self.pointer, self.bars.contains(where: { !$0.isHidden && $0.frame.contains(p) }) { self.wake(); return }
+            self.quiet = true
+            self.fade()
+        } }
+        rest = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.patience, execute: w)
+    }
+    func recolour() { film.refresh(); marks.needsDisplay = true }
+    private func fade() {
+        let on = controls
+        NSAnimationContext.runAnimationGroup { c in c.duration = Motion.time(0.2); for b in bars { b.animator().alphaValue = on ? 1 : 0 } }
+    }
+    override func mouseMoved(with e: NSEvent) { if video.playing || quiet { wake() } }
+    func playFilm() {
+        guard active, !leaving, video.picture != nil else { return }
+        video.toggle()
+    }
+    private func cannotPlay() { message.isHidden = false; message.string = tr("This video cannot be played here"); model.plays = false }
     private func showControls() {
         if active { glide() }
         let on = controls
@@ -558,13 +630,13 @@ final class ViewerView: NSView, NSMenuItemValidation {
         case .delete, .deleteForward: if !e.isARepeat { host?.trash(index) }     // a held key would take one picture after another
         default:
             switch e.charactersIgnoringModifiers?.lowercased() {
-            case "\u{1b}" where editor != nil, "\r" where editor != nil: if editor!.mode != .light { editor!.mode = .light } else { endEditing() }
+            case "\u{1b}" where editor != nil, "\r" where editor != nil: if editor!.picking { editor!.picking = false } else if editor!.mode != .light { editor!.mode = .light } else { endEditing() }
             case "e": if editor == nil { edit() } else { endEditing() }
             case "r": rotate(clockwise: !e.modifierFlags.contains(.shift))
             case "b" where editor != nil: editor!.before.toggle()
             case "i" where editor != nil, "f" where editor != nil, " " where editor != nil, "1" where editor != nil: break
             case "\u{1b}": if model.details { model.details = false } else { close() }
-            case " ": step(1)
+            case " ": if video.picture != nil { if !e.isARepeat { playFilm() } } else { step(1) }
             case "s": library.star(index)
             case "i": toggleDetails()
             case "f": toggleFilm()
@@ -591,6 +663,9 @@ final class ViewerView: NSView, NSMenuItemValidation {
 
     func rotate(clockwise: Bool) { if let e = editor { e.turn(clockwise: clockwise) } else if let i = index { library.turn(i, clockwise: clockwise) } }
     func edit() {
+        if library.refusesCard() { return }
+        if model.picture?.video == true { host?.say(tr("Videos cannot be edited")); return }
+        if model.picture?.vector == true { host?.say(tr("Vector images cannot be edited")); return }
         guard active, !leaving, editor == nil, model.picture?.readable == true else { return }
         if moving { turn += 1; moving = false; art.removeAllAnimations() }
         endSlide()
@@ -601,10 +676,10 @@ final class ViewerView: NSView, NSMenuItemValidation {
     }
     /// For the picture that is open now.
     private func openEditor() {
-        guard let p = model.picture, p.readable else { model.editor = nil; showEditor(); return }
+        guard let p = model.picture, p.editable else { model.editor = nil; showEditor(); return }
         let edits: Edits
         do { edits = try Edits.read(p.path) ?? Edits() } catch { host?.say(tr("The edits of %1 were made by a newer Bamboo Pictures", p.name)); model.editor = nil; showEditor(); return }
-        ticket?.cancel(); shownKey = ""
+        ticket?.cancel(); shownKey = ""; earlier = nil
         if art.contents == nil { art.contents = thumbs.cached(p, 1280) ?? thumbs.cached(p, 640) ?? thumbs.cached(p, 320) }
         let scale = window?.backingScaleFactor ?? 2
         let e = EditorModel(p, edits, reader: library.reader, pixels: min(4096, max(1024, Int(max(bounds.width, bounds.height) * scale))))
@@ -615,6 +690,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
             self.marks.needsDisplay = true
             self.window?.invalidateCursorRects(for: self.marks)
         }
+        e.onSay = { [weak self] t in self?.host?.say(t) }
         e.onProblem = { [weak self] t in self?.host?.say(t); self?.endEditing() }
         free = false; shift = .zero
         model.editor = e
@@ -629,7 +705,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
         grey.backgroundColor = CGColor(gray: night ? 0.17 : 0.72, alpha: 1)
         grey.opacity = editor == nil ? 0 : 1
         guard let e = editor else { return }
-        let v = NSHostingView(rootView: EditorPanel(model: e, library: library, done: { [weak self] in self?.endEditing() }, export: { [weak self] in self?.exportEdited() }))
+        let v = NSHostingView(rootView: EditorPanel(model: e, library: library, done: { [weak self] in self?.endEditing() }, export: { [weak self] in self?.exportEdited() }).neutral())
         v.sizingOptions = []
         v.safeAreaRegions = []
         v.frame = CGRect(x: 0, y: 0, width: Self.sideWidth, height: bounds.height)
@@ -675,6 +751,8 @@ final class ViewerView: NSView, NSMenuItemValidation {
     }
     private var afterEdits: (() -> Void)?
     func toggleFilm() { let on = bare || !library.settings.viewerFilm; if bare { bare = false; showControls() }; library.setViewerFilm(on) }
+    /// The picture is in that place too, so it goes into its tile there.
+    func show(_ place: String) { library.show(place); close() }
     func toggleDetails() { let on = bare || !model.details; if bare { bare = false; showControls() }; model.details = on }
 }
 
@@ -736,50 +814,30 @@ struct ViewerBottom: View {
     @ObservedObject var library: Library
     let viewer: ViewerView
     var body: some View {
-        HStack(spacing: 4) {
+        let tight = model.plays && model.tight
+        HStack(spacing: tight ? 1 : 4) {
+            if model.plays {
+                FilmControls(film: viewer.video, tight: tight)
+                Rectangle().fill(.primary.opacity(0.25)).frame(width: 1, height: 22).padding(.horizontal, tight ? 3 : 8)
+            }
             RoundButton(symbol: "chevron.left", help: tr("Previous")) { viewer.step(-1) }.disabled(model.index == 0)
             RoundButton(symbol: "chevron.right", help: tr("Next")) { viewer.step(1) }.disabled(model.index + 1 >= model.count)
             if !guest { RoundButton(symbol: model.picture?.starred == true ? "star.fill" : "star", help: model.picture?.starred == true ? tr("Remove Star") : tr("Star")) { library.star(viewer.index) } }
             if model.editor == nil {
                 RoundButton(symbol: "info", help: tr("Details"), on: model.details) { viewer.toggleDetails() }
                 RoundButton(symbol: "film", help: tr("Film Strip"), on: library.settings.viewerFilm) { viewer.toggleFilm() }
+                if model.picture?.video == true, !tight { RoundButton(symbol: "arrow.up.forward.app", help: tr("Open in Another App")) { if let i = viewer.index { viewer.host?.outsideMenu(i) { viewer.video.pause() }.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) } } }
+                if !library.cardShown {
+                if model.picture?.video != true && model.picture?.vector != true {
                 RoundButton(symbol: "rotate.right", help: tr("Rotate Right")) { viewer.rotate(clockwise: true) }
                 RoundButton(symbol: "slider.horizontal.3", help: tr("Edit")) { viewer.edit() }.disabled(model.picture?.readable != true)
+                }
                 RoundButton(symbol: "trash", help: tr("Move to Trash")) { viewer.host?.trash(viewer.index) }
-                if !guest { AlbumMenu(library: library, target: { viewer.index }).padding(.horizontal, 8) }
+                }
+                if !guest { AlbumMenu(library: library, target: { viewer.index }, small: tight).padding(.horizontal, tight ? 0 : 8) }
             }
         }
         .padding(5)
         .glassEffect(.regular, in: Capsule())
-    }
-}
-
-struct ViewerDetails: View {
-    @ObservedObject var model: ViewerModel
-    let close: () -> Void
-    private var rows: [(String, String)] {
-        guard let p = model.picture else { return [] }
-        let size = Int64(p.bytes).formatted(.byteCount(style: .file))
-        return [(tr("Name"), p.name), (tr("Folder"), p.shownFolder), (p.takenFromFile ? tr("File date") : tr("Taken"), Grouping.dateTimeText(p.taken)),
-                (tr("Size"), p.readable ? "\(p.width) × \(p.height), \(size)" : size), (tr("Camera"), p.camera)].filter { !$0.1.isEmpty }
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(tr("Details")).font(.system(size: 16, weight: .semibold))
-                Spacer()
-                Button(action: close) { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).frame(width: 26, height: 26).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).help(tr("Close Details")).accessibilityLabel(tr("Close Details"))
-            }
-            ForEach(rows, id: \.0) { r in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(r.0).font(.system(size: 12)).foregroundStyle(.secondary)
-                    Text(verbatim: r.1).font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .padding(.leading, 20).padding(.trailing, 14).padding(.top, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay(alignment: .leading) { Rectangle().fill(.separator).frame(width: 1) }
     }
 }

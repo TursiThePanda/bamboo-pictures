@@ -11,7 +11,8 @@ enum Copies {
         var wanted = true       // without one like this a group is not read
         var known = Sum()       // empty parts are not known yet
     }
-    private static let headSize = 64 * 1024, piece = 1024 * 1024
+    static let headSize = 64 * 1024
+    private static let piece = 1024 * 1024
 
     /// How the disk knows a file. One share can be connected at two places: there the disk is another one, but the number of the file
     /// or its times are the same. A copy can take over the time of the content, the time of the last change of the file it cannot.
@@ -29,7 +30,7 @@ enum Copies {
     }
 
     /// Reads a file piece by piece past the cache of the system. nil at the end means that it could not be read to its end.
-    private final class Reader {
+    final class Reader {
         private let f: Int32
         private var buffer = [UInt8](repeating: 0, count: piece)
         init?(_ path: String) { f = open(path, O_RDONLY | O_CLOEXEC); if f < 0 { return nil }; _ = fcntl(f, F_NOCACHE, 1) }
@@ -47,7 +48,9 @@ enum Copies {
         }
     }
 
-    private static func sum(_ path: String, _ bytes: Int, whole: Bool, _ stop: () -> Bool) -> String {
+    static func text(_ d: SHA256.Digest) -> String { d.map { String(format: "%02x", $0) }.joined() }
+    /// Empty when it cannot be read to its end.
+    static func sum(_ path: String, _ bytes: Int, whole: Bool, _ stop: () -> Bool) -> String {
         guard let r = Reader(path) else { return "" }
         var h = SHA256(), left = whole ? bytes : min(bytes, headSize)
         while left > 0 {
@@ -56,7 +59,7 @@ enum Copies {
             part.withUnsafeBytes { h.update(bufferPointer: $0) }
             left -= part.count
         }
-        return h.finalize().map { String(format: "%02x", $0) }.joined()
+        return text(h.finalize())
     }
 
     private static func asKnown(_ f: File) -> Bool {

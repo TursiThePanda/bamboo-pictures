@@ -23,7 +23,11 @@ Neue Bilder in den hinzugefügten Ordnern erscheinen von selbst. Netzwerkordner 
 
 ## Was nach dem Start zu sehen ist
 
-Einstellungen > Darstellung > Nach dem Start zeigen: alle Bilder, der letzte Ort, Alben, Bilder mit Stern oder ein bestimmtes Album oder ein Ordner.
+Einstellungen > Darstellung > Beim Start anzeigen: alle Bilder, zuletzt Geöffnetes, Alben, Bilder mit Stern oder ein bestimmtes Album oder ein Ordner.
+
+## Farbe
+
+Auf dem Mac ändert Einstellungen > Darstellung > **Hervorhebungsfarbe** die Farbe der Symbole links, der Auswahl und der Bedienelemente. Am Anfang ist es die Akzentfarbe des Systems.
 
 ## Sprache
 

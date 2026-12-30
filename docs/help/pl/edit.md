@@ -5,9 +5,21 @@ Edycja jest na razie tylko w wersji na Maca. Otwórz obraz i naciśnij E albo wy
 - **Automatycznie** proponuje światło i kolor. Suwaki zmieniają każdą wartość osobno, a podwójne kliknięcie nazwy ją przywraca.
 - **Ustawienia** przechowują twoje własne światło i kolor. Można je też kopiować i wklejać do innych obrazów, tutaj lub prawym przyciskiem.
 - **Przytnij i wyprostuj**: przeciągaj rogi, boki albo całą ramkę. Kształt utrzymuje proporcje boków.
-- **Zakryj fragment** ukrywa twarz, tablicę rejestracyjną lub tekst pod czernią albo dużymi pikselami. Do tekstu bezpieczniejsza jest czerń. Oryginał obok nadal pokazuje wszystko, więc przekazuj dalej eksport.
+- **Zamaż** ukrywa twarz, tablicę rejestracyjną lub tekst pod czernią albo dużymi pikselami. Do tekstu bezpieczniejsza jest czerń. Oryginał obok nadal pokazuje wszystko, więc przekazuj dalej eksport.
 - **Przed zmianą** pokazuje na chwilę oryginał. **Przywróć** cofa wszystkie zmiany.
 - Ctrl+Z cofa jeden krok. Esc lub **Gotowe** zapisuje i zamyka, podobnie jak przejście do następnego obrazu.
+
+## Kolory i szczegóły w edytorze
+
+Wykres na górze, histogram, pokazuje, ile w obrazie jest miejsc ciemnych, a ile jasnych.
+
+- **Balans bieli próbnikiem**: kliknij miejsce, które ma być szare lub białe. Ciepło i odcień ustawią się tak, żeby takie było.
+- **Jaskrawość** wzmacnia blade kolory bardziej niż mocne i oszczędza skórę.
+- **Krzywa**: kliknięcie linii dodaje punkt, który można przeciągać. Podwójne kliknięcie go usuwa. Jedna krzywa jest do wszystkiego, a po jednej mają czerwony, zielony i niebieski.
+- **Mikser kolorów**: wybierz jeden z ośmiu kolorów i zmień jego barwę, nasycenie i jasność. Gdy włączone jest **Czarno-białe**, te same kolory decydują, jak jasny będzie każdy z nich.
+- **Szczegóły i efekty** to ostrość, przejrzystość, zamglenie, szum i winieta.
+
+Starsza wersja aplikacji nie pokaże obrazów z takimi zmianami i o tym powie.
 
 ## Obracanie
 

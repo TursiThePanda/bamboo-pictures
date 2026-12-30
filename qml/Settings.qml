@@ -126,13 +126,13 @@ Window {
             Line {}
             Item {
                 width: parent.width; height: 48
-                Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("After start show") }
+                Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show at launch") }
                 Picker {
                     objectName: "start"
                     anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                    width: root.wide; height: 32; Accessible.name: qsTr("After start show")
+                    width: root.wide; height: 32; Accessible.name: qsTr("Show at launch")
                     readonly property var inLibrary: root.library.roots.map(r => "folder:" + r)
-                    readonly property var fixed: ({ all: qsTr("All Pictures"), last: qsTr("Last place"), albums: qsTr("Albums"), starred: qsTr("Starred") })
+                    readonly property var fixed: ({ all: qsTr("All Pictures"), last: qsTr("Last location"), albums: qsTr("Albums"), starred: qsTr("Starred") })
                     value: root.library.start
                     model: ["all", "last", "albums", "starred"].concat(root.library.albumTree.map(a => a.key), inLibrary, value.startsWith("folder:") && !inLibrary.includes(value) ? [value] : [])
                     show: v => { if (fixed[v]) return fixed[v]; if (v.startsWith("folder:")) return v.split("/").pop() || v.slice(7); const a = root.library.albumTree.find(a => a.key === v); return a ? "    ".repeat(a.depth) + a.name : qsTr("An album that is gone") }
@@ -162,7 +162,7 @@ Window {
             Line {}
             Item {
                 width: parent.width; height: 48
-                Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Scrolling an open picture") }
+                Label { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Scroll wheel on an open picture") }
                 Choice { choices: [["step", qsTr("Next, previous")], ["zoom", qsTr("Zoom")]]; value: root.library.wheel; onChosen: v => root.library.wheel = v }
             }
             Line {}
@@ -197,11 +197,11 @@ Window {
                 Row {
                     x: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                     TextButton { implicitHeight: 32; text: qsTr("Add Folder…"); onClicked: root.askFolder() }
-                    TextButton { implicitHeight: 32; text: qsTr("Look for New Pictures"); visible: !root.library.autoLook; enabled: list.count > 0 && !root.library.scanning; onClicked: root.library.rescan() }
+                    TextButton { implicitHeight: 32; text: qsTr("Scan for New Pictures"); visible: !root.library.autoLook; enabled: list.count > 0 && !root.library.scanning; onClicked: root.library.rescan() }
                 }
             }
         }
-        Card { Toggle { objectName: "autoLook"; width: parent.width; height: 44; text: qsTr("Look for new pictures automatically"); on: root.library.autoLook; onTurned: v => root.library.autoLook = v } }
+        Card { Toggle { objectName: "autoLook"; width: parent.width; height: 44; text: qsTr("Scan for new pictures automatically"); on: root.library.autoLook; onTurned: v => root.library.autoLook = v } }
         Note { text: qsTr("The folders are watched and also read every five minutes, because network folders do not report what other computers change.") }
         Note { text: qsTr("Pictures stay where they are. A removed folder only leaves the library; its stars and albums come back when you add it again.") }
     }

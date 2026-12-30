@@ -12,7 +12,7 @@ An album is a list of pictures. The files stay in their folders, so one picture 
 
 The newest picture is the cover. To choose another one, right-click a picture in the album and choose **Use as Album Cover**.
 
-Drag a picture to another place in an album to give the album its own order. Sorting by something else keeps that order for later: choose **Own order of this album** to bring it back.
+Drag a picture to another place in an album to give the album its own order. Sorting by something else keeps that order for later: choose **Custom Order** to bring it back.
 
 ## Smart albums
 

@@ -12,7 +12,7 @@ Ein Album ist eine Liste von Bildern. Die Dateien bleiben in ihren Ordnern, dahe
 
 Das neueste Bild ist das Titelbild. Für ein anderes klicken Sie im Album mit der rechten Maustaste auf ein Bild und wählen **Als Titelbild verwenden**.
 
-Ziehen Sie ein Bild im Album an eine andere Stelle, bekommt das Album eine eigene Reihenfolge. Eine andere Sortierung verwirft sie nicht: **Eigene Reihenfolge des Albums** holt sie zurück.
+Ziehen Sie ein Bild im Album an eine andere Stelle, bekommt das Album eine eigene Reihenfolge. Eine andere Sortierung verwirft sie nicht: **Eigene Reihenfolge** holt sie zurück.
 
 ## Intelligente Alben
 

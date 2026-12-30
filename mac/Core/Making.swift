@@ -14,14 +14,14 @@ struct Making: Sendable, Equatable {
     var replace = false             // the original goes to the Trash
     var folder = ""                 // where it is saved; empty = beside the original
 
-    enum Problem: Error { case unreadable, tooLarge, edits, frames, raw, noTrash, changed, disk(String) }
+    enum Problem: Error { case unreadable, tooLarge, edits, frames, raw, layers, noTrash, changed, disk(String) }
     struct Made: Sendable { var path: String, bin = "", side = "" }        // bin, side: the original and its edits in the Trash
 
-    static let raw: Set<String> = ["dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2"]
+    static let raw = Metadata.raw
     static let largest = 16384
 
     /// ImageIO writes no WebP and no JPEG XL.
-    static func format(_ p: Picture) -> Encoding.Format { .init(kind: p.kind) ?? (["gif", "bmp"].contains(p.kind) ? .png : .jpeg) }
+    static func format(_ p: Picture) -> Encoding.Format { .init(kind: p.kind) ?? (["gif", "bmp", "tga", "psd", "ico", "icns"].contains(p.kind) ? .png : .jpeg) }
 
     /// Blocks its thread.
     func make(_ p: Picture, with reader: ImageReading) throws -> Made {
@@ -34,6 +34,7 @@ struct Making: Sendable, Equatable {
         guard max(w, h) <= Self.largest else { throw Problem.tooLarge }
         if replace {
             if Self.raw.contains(p.kind) { throw Problem.raw }
+            if p.kind == "psd" { throw Problem.layers }
             if number("bamboo.count" as CFString) > 1 { throw Problem.frames }
         }
         let edits: Edits

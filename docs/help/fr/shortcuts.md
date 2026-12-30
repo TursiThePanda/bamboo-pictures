@@ -13,7 +13,7 @@
 
 ## Une image ouverte
 
-- ← → : précédente et suivante ; Espace passe aussi à la suivante
+- ← → : précédente et suivante ; Espace passe aussi à la suivante ; pour une vidéo, lecture et pause (Mac)
 - + et − : agrandir et réduire
 - 0 : toute l’image
 - 1 : taille réelle
@@ -37,6 +37,7 @@
 ## Sur le Mac seulement
 
 - ⌘O : ajouter un dossier
+- ⇧⌘I : importer depuis un dossier
 - ⌘N : nouvel album
 - ⌘E : modifier
 - ⌘L et ⌘R : pivoter à gauche et à droite

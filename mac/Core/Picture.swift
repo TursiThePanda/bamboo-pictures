@@ -11,6 +11,7 @@ struct Picture: Sendable, Equatable {
     var height = 0
     var taken = 0           // wall clock time at the place, ms as if it were UTC
     var takenFromFile = false   // no date in the picture, the file date is used
+    var length = 0          // of a video, ms; 0 = a picture, or not known
     var edited = 0          // time of the file with its edits, ms; 0 = none. The size is then the one after them
     var starred = false
     var missing = false
@@ -19,10 +20,21 @@ struct Picture: Sendable, Equatable {
 
     var aspect: Double { width > 0 && height > 0 ? Double(width) / Double(height) : 1 }
     var readable: Bool { width > 0 }
+    var video: Bool { Metadata.videos.contains((path as NSString).pathExtension.lowercased()) }
+    /// Videos are only shown.
+    var editable: Bool { readable && !video && !vector }
+    /// Lines and not pixels: sharp at every size, and never written.
+    var vector: Bool { (path as NSString).pathExtension.lowercased() == "svg" }
+    /// "0:07", "12:30", "1:02:03"
+    var lengthText: String { Self.time(Double(length) / 1000) }
+    static func time(_ seconds: Double) -> String {
+        let s = seconds.isFinite ? Int(max(0, seconds).rounded(.down)) : 0
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
     var name: String { (path as NSString).lastPathComponent }
     var kind: String {
         let s = (path as NSString).pathExtension.lowercased()
-        return ["jpeg": "jpg", "tif": "tiff", "heif": "heic"][s] ?? s
+        return ["jpeg": "jpg", "jpe": "jpg", "jfif": "jpg", "tif": "tiff", "heif": "heic", "hif": "heic", "j2k": "jp2", "jpf": "jp2", "jpx": "jp2"][s] ?? s
     }
     var folder: String { (path as NSString).deletingLastPathComponent }
     var url: URL { URL(fileURLWithPath: path) }

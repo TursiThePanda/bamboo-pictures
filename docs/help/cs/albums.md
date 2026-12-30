@@ -12,7 +12,7 @@ Album je seznam obrázků. Soubory zůstávají ve svých složkách, takže jed
 
 Obálkou je nejnovější obrázek. Chcete-li jiný, klikněte na něj v albu pravým tlačítkem a zvolte **Použít jako obálku alba**.
 
-Přetažením obrázku na jiné místo dostane album vlastní pořadí. Když pak řadíte podle něčeho jiného, pořadí se nezahodí: vrátíte ho volbou **Vlastní pořadí tohoto alba**.
+Přetažením obrázku na jiné místo dostane album vlastní pořadí. Když pak řadíte podle něčeho jiného, pořadí se nezahodí: vrátíte ho volbou **Vlastní pořadí**.
 
 ## Chytrá alba
 

@@ -13,7 +13,7 @@
 
 ## Otwarty obraz
 
-- ← →: poprzedni i następny; spacja też przechodzi do następnego
+- ← →: poprzedni i następny; spacja też przechodzi do następnego; film odtwarza i wstrzymuje (Mac)
 - + i −: przybliż i oddal
 - 0: cały obraz
 - 1: rozmiar rzeczywisty
@@ -37,6 +37,7 @@
 ## Tylko na Macu
 
 - ⌘O: dodaj folder
+- ⇧⌘I: importuj z folderu
 - ⌘N: nowy album
 - ⌘E: edycja
 - ⌘L i ⌘R: obróć w lewo i w prawo
