@@ -4,6 +4,8 @@ A photo library for the Mac. Your pictures stay in their own folders, and the ed
 
 I design Bamboo Pictures, decide what goes into it and test it. An AI (Claude) writes the code.
 
+[Ailurus Memory](https://github.com/TursiThePanda/ailurus-memory), another app of mine, helped a lot with the development. It is a memory for AI agents: Claude writes down how each part was built, what we decided and how a problem was solved, and looks it up the next time. That saves tokens, because it does not have to work everything out again. The memory stays on my own server in one encrypted file. It runs on the Mac, Windows and Linux, and in Docker.
+
 If you like it, please give it a star. Stars help other people find the app, and they keep me going. If something is broken or missing, [open an issue](https://github.com/TursiThePanda/bamboo-pictures/issues/new) and tell me. You can also write what you would like to see in a future release.
 
 I also make [Bamboo Files](https://github.com/TursiThePanda/bamboo-files), a file manager for the Mac. Try it if you work with servers and network folders, or if you miss Windows Explorer.
